@@ -88,7 +88,7 @@ public final class RuleSetCompiler {
             }
         }
 
-        RuleRegistry registry = RuleRegistry.ofMap(handlersByKey);
+        RuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiledRules, handlersByKey);
         return new CompiledRuleSet(compiledRules, registry);
     }
 

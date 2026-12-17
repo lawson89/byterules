@@ -1,0 +1,263 @@
+package io.byterules.agent.runtime;
+
+import io.byterules.bootstrap.RuleContext;
+import io.byterules.testtargets.TestTargets;
+import io.byterules.bootstrap.RuleDispatcher;
+import net.bytebuddy.agent.ByteBuddyAgent;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.lang.instrument.Instrumentation;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class DynamicRuleManagerTest {
+
+    private static Instrumentation instrumentation;
+    private DynamicRuleManager manager;
+
+    @BeforeAll
+    static void installAgent() {
+        instrumentation = ByteBuddyAgent.install();
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (manager != null) {
+            manager.shutdown();
+            manager = null;
+        }
+        RuleDispatcher.setAuditSink(null);
+    }
+
+    @Test
+    void instrumentsExactSupertypeRegexVoidNonVoidStaticAndContext(@TempDir Path tempDir) throws Exception {
+        Path handlersDir = tempDir.resolve("handlers");
+        Files.createDirectories(handlersDir);
+
+        String overrideHandler = String.join("\n",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleHandler;",
+                "public class OverrideReturnHandler implements RuleHandler {",
+                "    public void onExit(InvocationContext ctx) {",
+                "        ctx.setReturnValue(Integer.valueOf(((Integer) ctx.returnValue()).intValue() + 100));",
+                "    }",
+                "}"
+        );
+        Files.write(handlersDir.resolve("OverrideReturnHandler.java"), overrideHandler.getBytes(StandardCharsets.UTF_8));
+
+        String toml = String.join("\n",
+                "[[rules]]",
+                "id = 'audit-void-exact'",
+                "classes = ['" + TestTargets.AuditSampleTarget.class.getName() + "']",
+                "method = 'doWork'",
+                "expr = 'ctx.audit(ctx.currentUser() + \":\" + ctx.arg(0))'",
+                "",
+                "[[rules]]",
+                "id = 'override-int-exit'",
+                "classes = ['" + TestTargets.AuditSampleTarget.class.getName() + "']",
+                "method = 'compute'",
+                "when = 'EXIT'",
+                "handler = 'handlers/OverrideReturnHandler.java'",
+                "",
+                "[[rules]]",
+                "id = 'block-static-regex'",
+                "class_regex = '.*\\$AuditSampleTarget$'",
+                "method = 'greet'",
+                "action = 'BLOCK'",
+                "message = 'Static greet blocked'",
+                "expr = 'ctx.arg(0) == \"forbidden\"'",
+                "",
+                "[[rules]]",
+                "id = 'supertype-audit'",
+                "supertype = '" + TestTargets.PaymentGateway.class.getName() + "'",
+                "method = 'charge'",
+                "expr = 'ctx.audit(\"pay:\" + ctx.arg(0) + \":\" + ctx.arg(1))'",
+                "",
+                "[[rules]]",
+                "id = 'supertype-block'",
+                "supertype = '" + TestTargets.PaymentGateway.class.getName() + "'",
+                "method = 'charge'",
+                "action = 'BLOCK'",
+                "message = 'High amount blocked'",
+                "expr = 'ctx.arg(1) > 1000'"
+        );
+
+        Path rulesFile = tempDir.resolve("rules.toml");
+        Files.write(rulesFile, toml.getBytes(StandardCharsets.UTF_8));
+
+        List<String> audits = new ArrayList<String>();
+        RuleDispatcher.setAuditSink(audits::add);
+
+        manager = new DynamicRuleManager(instrumentation, rulesFile);
+        ReloadResult result = manager.reload();
+        assertTrue(result.isSuccess());
+        assertEquals(5, result.getActiveRuleCount());
+
+        TestTargets.AuditSampleTarget sample = new TestTargets.AuditSampleTarget();
+        try (RuleContext rc = RuleContext.open().withUser("alice")) {
+            sample.doWork("login");
+        }
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).contains("[user=alice]"));
+        assertTrue(audits.get(0).endsWith("] alice:login"));
+
+        assertEquals(106, sample.compute(5));
+        assertEquals("hello,bob", TestTargets.AuditSampleTarget.greet("bob"));
+        assertThrows(SecurityException.class, () -> TestTargets.AuditSampleTarget.greet("forbidden"));
+
+        TestTargets.PaymentGateway gateway = new TestTargets.StripeGateway();
+        assertEquals("charged:acct1:50", gateway.charge("acct1", 50));
+        assertEquals(3, audits.size());
+        assertTrue(audits.get(2).endsWith("] pay:acct1:50"));
+        assertThrows(SecurityException.class, () -> gateway.charge("acct1", 5000));
+    }
+
+    @Test
+    void hooksRealJavaBaseClassesAndRestoresOnShutdown(@TempDir Path tempDir) throws Exception {
+        String toml = String.join("\n",
+                "[[rules]]",
+                "id = 'base64-decode-audit'",
+                "classes = ['java.util.Base64$Decoder']",
+                "method = 'decode'",
+                "action = 'BLOCK'",
+                "message = 'Base64 decode blocked by ByteRules'",
+                "expr = 'ctx.argCount() == 1 && ctx.arg(0) == \"blocked\"'",
+                "",
+                "[[rules]]",
+                "id = 'process-builder-block'",
+                "classes = ['java.lang.ProcessBuilder']",
+                "method = 'start'",
+                "action = 'BLOCK'",
+                "message = 'ProcessBuilder.start blocked'",
+                "expr = 'true'"
+        );
+
+        Path rulesFile = tempDir.resolve("rules.toml");
+        Files.write(rulesFile, toml.getBytes(StandardCharsets.UTF_8));
+
+        manager = new DynamicRuleManager(instrumentation, rulesFile);
+        ReloadResult result = manager.reload();
+        assertTrue(result.isSuccess());
+
+        Base64.Decoder decoder = Base64.getDecoder();
+        byte[] ok = decoder.decode("aGVsbG8=");
+        assertEquals("hello", new String(ok, StandardCharsets.UTF_8));
+        assertThrows(SecurityException.class, () -> decoder.decode("blocked"));
+
+        ProcessBuilder pb = new ProcessBuilder("echo", "hi");
+        assertThrows(SecurityException.class, pb::start);
+
+        manager.shutdown();
+        manager = null;
+
+        // Verify clean un-instrumentation of java.util.Base64$Decoder
+        assertThrows(IllegalArgumentException.class, () -> decoder.decode("!"));
+    }
+
+    @Test
+    void hotReloadSupportsZeroRetransformLogicUpdatesRollbackAndTargetDeltas(@TempDir Path tempDir) throws Exception {
+        Path handlersDir = tempDir.resolve("handlers");
+        Files.createDirectories(handlersDir);
+
+        String handlerV1 = String.join("\n",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleHandler;",
+                "public class AlphaHandler implements RuleHandler {",
+                "    public void onExit(InvocationContext ctx) {",
+                "        ctx.setReturnValue(\"v1\");",
+                "    }",
+                "}"
+        );
+        Path handlerFile = handlersDir.resolve("AlphaHandler.java");
+        Files.write(handlerFile, handlerV1.getBytes(StandardCharsets.UTF_8));
+
+        String tomlV1 = String.join("\n",
+                "[[rules]]",
+                "id = 'alpha-rule'",
+                "classes = ['" + TestTargets.HotReloadTargetAlpha.class.getName() + "']",
+                "method = 'ping'",
+                "when = 'EXIT'",
+                "handler = 'handlers/AlphaHandler.java'"
+        );
+        Path rulesFile = tempDir.resolve("rules.toml");
+        Files.write(rulesFile, tomlV1.getBytes(StandardCharsets.UTF_8));
+
+        TestTargets.HotReloadTargetAlpha alpha = new TestTargets.HotReloadTargetAlpha();
+        TestTargets.HotReloadTargetBeta beta = new TestTargets.HotReloadTargetBeta();
+        assertEquals("alpha-orig", alpha.ping());
+        assertEquals("beta-orig", beta.pong());
+
+        manager = new DynamicRuleManager(instrumentation, rulesFile);
+        ReloadResult r1 = manager.reload();
+        assertTrue(r1.isSuccess());
+        assertTrue(r1.isTargetsChanged());
+        assertTrue(r1.getRetransformedClasses().contains(TestTargets.HotReloadTargetAlpha.class.getName()));
+        assertFalse(r1.getRetransformedClasses().contains(TestTargets.HotReloadTargetBeta.class.getName()));
+        assertEquals("v1", alpha.ping());
+
+        long retransformsBeforeLogicEdit = manager.getRetransformationCount();
+
+        // 1. Logic-only edit -> 0 retransformations
+        String handlerV2 = String.join("\n",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleHandler;",
+                "public class AlphaHandler implements RuleHandler {",
+                "    public void onExit(InvocationContext ctx) {",
+                "        ctx.setReturnValue(\"v2\");",
+                "    }",
+                "}"
+        );
+        Files.write(handlerFile, handlerV2.getBytes(StandardCharsets.UTF_8));
+
+        ReloadResult r2 = manager.reload();
+        assertTrue(r2.isSuccess());
+        assertFalse(r2.isTargetsChanged());
+        assertTrue(r2.getRetransformedClasses().isEmpty());
+        assertEquals(retransformsBeforeLogicEdit, manager.getRetransformationCount());
+        assertEquals("v2", alpha.ping());
+
+        // 2. Broken Java edit -> reload fails atomically, previous v2 stays active
+        Files.write(handlerFile, "public class AlphaHandler { BROKEN SYNTAX".getBytes(StandardCharsets.UTF_8));
+        ReloadResult rBrokenJava = manager.reload();
+        assertFalse(rBrokenJava.isSuccess());
+        assertEquals("v2", alpha.ping());
+
+        // Restore valid handler, then test malformed TOML rollback
+        Files.write(handlerFile, handlerV2.getBytes(StandardCharsets.UTF_8));
+        Files.write(rulesFile, "[[rules]\nbroken_toml = ".getBytes(StandardCharsets.UTF_8));
+        ReloadResult rBrokenToml = manager.reload();
+        assertFalse(rBrokenToml.isSuccess());
+        assertEquals("v2", alpha.ping());
+
+        // 3. Target delta: remove Alpha, add Beta -> both delta classes retransformed
+        String tomlBetaOnly = String.join("\n",
+                "[[rules]]",
+                "id = 'beta-rule'",
+                "classes = ['" + TestTargets.HotReloadTargetBeta.class.getName() + "']",
+                "method = 'pong'",
+                "when = 'EXIT'",
+                "expr = 'ctx.setReturnValue(\"beta-hooked\")'"
+        );
+        Files.write(rulesFile, tomlBetaOnly.getBytes(StandardCharsets.UTF_8));
+
+        ReloadResult r3 = manager.reload();
+        assertTrue(r3.isSuccess());
+        assertTrue(r3.isTargetsChanged());
+        assertTrue(r3.getRetransformedClasses().contains(TestTargets.HotReloadTargetAlpha.class.getName()));
+        assertTrue(r3.getRetransformedClasses().contains(TestTargets.HotReloadTargetBeta.class.getName()));
+        assertEquals("alpha-orig", alpha.ping());
+        assertEquals("beta-hooked", beta.pong());
+    }
+}
