@@ -1,6 +1,8 @@
 package io.byterules.bootstrap;
 
 import java.time.Instant;
+import java.util.Map;
+import java.util.function.BiFunction;
 
 public final class InvocationContext {
 
@@ -112,7 +114,75 @@ public final class InvocationContext {
     }
 
     public String currentUser() {
-        return AgentContext.get();
+        return AgentContext.getUser();
+    }
+
+    public void setCurrentUser(String user) {
+        AgentContext.setUser(user);
+    }
+
+    public Object put(String key, Object value) {
+        return AgentContext.put(key, value);
+    }
+
+    public Object get(String key) {
+        return AgentContext.get(key);
+    }
+
+    public <T> T get(String key, Class<T> type) {
+        return AgentContext.get(key, type);
+    }
+
+    public <T> T getOrDefault(String key, T defaultValue) {
+        return AgentContext.getOrDefault(key, defaultValue);
+    }
+
+    public boolean containsKey(String key) {
+        return AgentContext.containsKey(key);
+    }
+
+    public Object remove(String key) {
+        return AgentContext.remove(key);
+    }
+
+    public Map<String, Object> contextSnapshot() {
+        return AgentContext.snapshot();
+    }
+
+    public Object putGlobal(String key, Object value) {
+        return AgentContext.putGlobal(key, value);
+    }
+
+    public Object putGlobalIfAbsent(String key, Object value) {
+        return AgentContext.putGlobalIfAbsent(key, value);
+    }
+
+    public Object computeGlobal(String key, BiFunction<? super String, ? super Object, ?> remappingFunction) {
+        return AgentContext.computeGlobal(key, remappingFunction);
+    }
+
+    public Object getGlobal(String key) {
+        return AgentContext.getGlobal(key);
+    }
+
+    public <T> T getGlobal(String key, Class<T> type) {
+        return AgentContext.getGlobal(key, type);
+    }
+
+    public <T> T getGlobalOrDefault(String key, T defaultValue) {
+        return AgentContext.getGlobalOrDefault(key, defaultValue);
+    }
+
+    public boolean containsGlobalKey(String key) {
+        return AgentContext.containsGlobalKey(key);
+    }
+
+    public Object removeGlobal(String key) {
+        return AgentContext.removeGlobal(key);
+    }
+
+    public Map<String, Object> globalContextSnapshot() {
+        return AgentContext.globalSnapshot();
     }
 
     public void audit(String msg) {

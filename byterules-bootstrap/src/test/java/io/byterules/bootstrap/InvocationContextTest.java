@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -18,7 +19,7 @@ class InvocationContextTest {
     @BeforeEach
     @AfterEach
     void cleanUp() {
-        AgentContext.clear();
+        AgentContext.clearAll();
     }
 
     @Test
@@ -76,6 +77,43 @@ class InvocationContextTest {
         assertEquals(3, messages.size());
         assertTrue(messages.get(2).contains("[user=admin]"));
         assertTrue(messages.get(2).contains("[java.sql.Statement#execute(String)] Blocked query"));
+    }
+
+    @Test
+    void perThreadAndGlobalContextDelegation() {
+        InvocationContext ctx = new InvocationContext("com.example.Auth#login()", null, new Object[0]);
+
+        ctx.setCurrentUser("alice");
+        assertEquals("alice", AgentContext.getUser());
+        assertEquals("alice", ctx.currentUser());
+
+        ctx.put("clientIp", "10.0.0.5");
+        assertEquals("10.0.0.5", ctx.get("clientIp"));
+        assertEquals("10.0.0.5", ctx.get("clientIp", String.class));
+        assertEquals("default", ctx.getOrDefault("missing", "default"));
+        assertTrue(ctx.containsKey("clientIp"));
+
+        Map<String, Object> localSnap = ctx.contextSnapshot();
+        assertEquals("10.0.0.5", localSnap.get("clientIp"));
+        assertEquals("10.0.0.5", ctx.remove("clientIp"));
+        assertFalse(ctx.containsKey("clientIp"));
+
+        assertNull(ctx.putGlobal("featureEnabled", Boolean.TRUE));
+        assertEquals(Boolean.TRUE, ctx.putGlobalIfAbsent("featureEnabled", Boolean.FALSE));
+        assertEquals(Boolean.TRUE, ctx.getGlobal("featureEnabled", Boolean.class));
+        assertEquals("fallback", ctx.getGlobalOrDefault("absent", "fallback"));
+        assertTrue(ctx.containsGlobalKey("featureEnabled"));
+
+        ctx.computeGlobal("hits", (k, v) -> {
+            if (v == null) {
+                return Integer.valueOf(1);
+            }
+            return Integer.valueOf(((Integer) v).intValue() + 1);
+        });
+        assertEquals(Integer.valueOf(1), ctx.getGlobal("hits"));
+        assertEquals(2, ctx.globalContextSnapshot().size());
+        assertEquals(Boolean.TRUE, ctx.removeGlobal("featureEnabled"));
+        assertFalse(ctx.containsGlobalKey("featureEnabled"));
     }
 
     @Test
