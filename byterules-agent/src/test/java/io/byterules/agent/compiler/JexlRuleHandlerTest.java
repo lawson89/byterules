@@ -1,0 +1,214 @@
+package io.byterules.agent.compiler;
+
+import io.byterules.agent.config.HandlerSource;
+import io.byterules.agent.config.RuleAction;
+import io.byterules.agent.config.RuleDefinition;
+import io.byterules.agent.config.RuleMode;
+import io.byterules.agent.config.RuleWhen;
+import io.byterules.agent.config.TargetMatcherSpec;
+import io.byterules.bootstrap.AgentContext;
+import io.byterules.bootstrap.InvocationContext;
+import org.apache.commons.jexl3.JexlEngine;
+import org.apache.commons.jexl3.JexlException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class JexlRuleHandlerTest {
+
+    private final JexlEngine engine = JexlEngineFactory.createDefaultEngine();
+
+    @AfterEach
+    void clearContext() {
+        AgentContext.clearAll();
+    }
+
+    @Test
+    void evaluatesLogBlockAndInjectActionsWithBoundVariables() throws Throwable {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.Pay"), null, null, null, "pay");
+
+        List<String> audits = new ArrayList<>();
+
+        // LOG action
+        RuleDefinition logRule = new RuleDefinition(
+                "log-high",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.LOG,
+                "High payment detected",
+                HandlerSource.jexlExpr("args[0] != null && args[0] > 100 && user == 'alice'"));
+        JexlRuleHandler logHandler = JexlRuleHandler.compile(logRule, engine);
+
+        AgentContext.setUser("alice");
+        InvocationContext lowCtx = new InvocationContext("Pay#pay", null, new Object[]{50}, null, null, audits::add);
+        logHandler.onEnter(lowCtx);
+        assertTrue(audits.isEmpty());
+
+        InvocationContext highCtx = new InvocationContext("Pay#pay", null, new Object[]{250}, null, null, audits::add);
+        logHandler.onEnter(highCtx);
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).contains("[user=alice]"));
+        assertTrue(audits.get(0).endsWith("High payment detected"));
+
+        // BLOCK action
+        audits.clear();
+        RuleDefinition blockRule = new RuleDefinition(
+                "block-high",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.BLOCK,
+                "Blocked payment",
+                HandlerSource.jexlExpr("args[0] > 500"));
+        JexlRuleHandler blockHandler = JexlRuleHandler.compile(blockRule, engine);
+
+        InvocationContext blockCtx = new InvocationContext("Pay#pay", null, new Object[]{1000}, null, null, audits::add);
+        SecurityException secEx = assertThrows(SecurityException.class, () -> blockHandler.onEnter(blockCtx));
+        assertEquals("Blocked payment", secEx.getMessage());
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("Blocked payment"));
+
+        // INJECT action on EXIT
+        audits.clear();
+        RuleDefinition injectRule = new RuleDefinition(
+                "inject-return",
+                true,
+                target,
+                RuleWhen.EXIT,
+                RuleMode.SECURITY,
+                RuleAction.INJECT,
+                null,
+                HandlerSource.jexlExpr("ctx.setReturnValue('REDACTED')"));
+        JexlRuleHandler injectHandler = JexlRuleHandler.compile(injectRule, engine);
+
+        InvocationContext exitCtx = new InvocationContext("Pay#pay", null, new Object[0], "secret", null, audits::add);
+        injectHandler.onEnter(exitCtx);
+        assertEquals("secret", exitCtx.returnValue());
+        injectHandler.onExit(exitCtx);
+        assertEquals("REDACTED", exitCtx.returnValue());
+    }
+
+    @Test
+    void compilesAndExecutesStandaloneJexlScript(@TempDir Path tempDir) throws Throwable {
+        Path scriptFile = tempDir.resolve("check.jexl");
+        String script = ""
+                + "var total = args[0] + args[1];\n"
+                + "ctx.put('lastTotal', total);\n"
+                + "total > 100;\n";
+        Files.write(scriptFile, script.getBytes(StandardCharsets.UTF_8));
+
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.Calc"), null, null, null, "sum");
+        RuleDefinition rule = new RuleDefinition(
+                "script-rule",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.LOG,
+                "Sum exceeded 100",
+                HandlerSource.jexlScript("check.jexl", scriptFile));
+
+        JexlRuleHandler handler = JexlRuleHandler.compile(rule, engine);
+        List<String> audits = new ArrayList<>();
+        InvocationContext ctx = new InvocationContext("Calc#sum", null, new Object[]{60, 50}, null, null, audits::add);
+        handler.onEnter(ctx);
+
+        assertEquals(110, ctx.get("lastTotal", Integer.class));
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("Sum exceeded 100"));
+    }
+
+    @Test
+    void blocksDangerousJdkCallsViaRestrictedPermissions() {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.Sec"), null, null, null, "test");
+
+        String[] dangerousExpressions = new String[]{
+                "java.lang.System.exit(1)",
+                "java.lang.Runtime.getRuntime().exec('echo pwned')",
+                "java.lang.Class.forName('java.lang.Runtime')",
+                "ctx.getClass().getClassLoader()",
+                "new('java.lang.ProcessBuilder', 'echo')"
+        };
+
+        for (int i = 0; i < dangerousExpressions.length; i++) {
+            String expr = dangerousExpressions[i];
+            RuleDefinition rule = new RuleDefinition(
+                    "sec-escape-" + i,
+                    true,
+                    target,
+                    RuleWhen.ENTRY,
+                    RuleMode.SECURITY,
+                    RuleAction.INJECT,
+                    null,
+                    HandlerSource.jexlExpr(expr));
+            InvocationContext ctx = new InvocationContext("Sec#test", null, new Object[0]);
+            try {
+                JexlRuleHandler handler = JexlRuleHandler.compile(rule, engine);
+                RuleDefinition captureRule = new RuleDefinition(
+                        "sec-capture-" + i,
+                        true,
+                        target,
+                        RuleWhen.ENTRY,
+                        RuleMode.SECURITY,
+                        RuleAction.INJECT,
+                        null,
+                        HandlerSource.jexlExpr("ctx.put('escapeResult', (" + expr + "))"));
+                JexlRuleHandler captureHandler = JexlRuleHandler.compile(captureRule, engine);
+                handler.onEnter(ctx);
+                captureHandler.onEnter(ctx);
+                org.junit.jupiter.api.Assertions.assertNull(
+                        ctx.get("escapeResult"),
+                        "Expected blocked expression to evaluate to null or throw: " + expr);
+            } catch (RuleCompilationException | JexlException expected) {
+                // Blocked by JEXL sandbox at compile or evaluation time
+            } catch (Throwable t) {
+                throw new AssertionError("Unexpected throwable for expression: " + expr, t);
+            }
+        }
+    }
+
+    @Test
+    void reportsCompilationErrorOnInvalidSyntaxOrMissingScript(@TempDir Path tempDir) {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.App"), null, null, null, "run");
+
+        RuleDefinition badExpr = new RuleDefinition(
+                "bad-expr",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.LOG,
+                null,
+                HandlerSource.jexlExpr("args[0] ==="));
+        assertThrows(RuleCompilationException.class, () -> JexlRuleHandler.compile(badExpr, engine));
+
+        RuleDefinition missingScript = new RuleDefinition(
+                "missing-script",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.LOG,
+                null,
+                HandlerSource.jexlScript("missing.jexl", tempDir.resolve("missing.jexl")));
+        assertThrows(RuleCompilationException.class, () -> JexlRuleHandler.compile(missingScript, engine));
+    }
+}
