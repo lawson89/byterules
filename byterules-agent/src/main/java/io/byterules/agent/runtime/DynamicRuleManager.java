@@ -21,6 +21,7 @@ import net.bytebuddy.matcher.ElementMatchers;
 import net.bytebuddy.utility.JavaModule;
 
 import java.lang.instrument.Instrumentation;
+import java.lang.instrument.UnmodifiableClassException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.ProtectionDomain;
@@ -155,7 +156,7 @@ public final class DynamicRuleManager {
 
     public Set<Path> getWatchedDirectories() {
         synchronized (lifecycleLock) {
-            Set<Path> dirs = new LinkedHashSet<Path>();
+            Set<Path> dirs = new LinkedHashSet<>();
             Path parent = rulesFile.getParent();
             if (parent != null) {
                 dirs.add(parent.toAbsolutePath().normalize());
@@ -226,49 +227,36 @@ public final class DynamicRuleManager {
                 .disableClassFormatChanges()
                 .assureReadEdgeTo(instrumentation, RuleDispatcher.class)
                 .with(AgentBuilder.RedefinitionStrategy.RETRANSFORMATION)
-                .with(new AgentBuilder.RedefinitionStrategy.DiscoveryStrategy() {
-                    @Override
-                    public Iterable<Iterable<Class<?>>> resolve(Instrumentation inst) {
-                        return Collections.emptyList();
-                    }
-                })
+                .with((Instrumentation inst) -> Collections.emptyList())
                 .with(AgentBuilder.InitializationStrategy.NoOp.INSTANCE)
                 .with(AgentBuilder.TypeStrategy.Default.REDEFINE)
                 .with(createErrorLoggingListener())
                 .ignore(createIgnoreMatcher())
                 .type(combinedTypeMatcher)
-                .transform(new AgentBuilder.Transformer() {
-                    @Override
-                    public DynamicType.Builder<?> transform(
-                            DynamicType.Builder<?> builder,
-                            TypeDescription typeDescription,
-                            ClassLoader classLoader,
-                            JavaModule module,
-                            ProtectionDomain protectionDomain) {
-                        Set<String> methodNames = collectMatchedMethodNames(typeDescription, targetSpecs);
-                        if (methodNames.isEmpty()) {
-                            return builder;
-                        }
-                        ElementMatcher.Junction<MethodDescription> methodMatcher = ElementMatchers.none();
-                        for (String methodName : methodNames) {
-                            methodMatcher = methodMatcher.or(ElementMatchers.named(methodName));
-                        }
-                        ElementMatcher.Junction<MethodDescription> targetMethods = methodMatcher
-                                .and(ElementMatchers.not(ElementMatchers.isAbstract()))
-                                .and(ElementMatchers.not(ElementMatchers.isNative()));
-
-                        return builder
-                                .visit(voidAdvice.on(targetMethods.and(ElementMatchers.returns(void.class))))
-                                .visit(nonVoidAdvice.on(targetMethods.and(ElementMatchers.not(ElementMatchers.returns(void.class)))));
+                .transform((DynamicType.Builder<?> builder, TypeDescription typeDescription, ClassLoader classLoader, JavaModule module, ProtectionDomain protectionDomain) -> {
+                    Set<String> methodNames = collectMatchedMethodNames(typeDescription, targetSpecs);
+                    if (methodNames.isEmpty()) {
+                        return builder;
                     }
-                })
+                    ElementMatcher.Junction<MethodDescription> methodMatcher = ElementMatchers.none();
+                    for (String methodName : methodNames) {
+                        methodMatcher = methodMatcher.or(ElementMatchers.named(methodName));
+                    }
+                    ElementMatcher.Junction<MethodDescription> targetMethods = methodMatcher
+                            .and(ElementMatchers.not(ElementMatchers.isAbstract()))
+                            .and(ElementMatchers.not(ElementMatchers.isNative()));
+                    
+                    return builder
+                            .visit(voidAdvice.on(targetMethods.and(ElementMatchers.returns(void.class))))
+                            .visit(nonVoidAdvice.on(targetMethods.and(ElementMatchers.not(ElementMatchers.returns(void.class)))));
+        })
                 .installOn(instrumentation);
     }
 
     private List<Class<?>> collectDeltaClasses(
             Set<TargetMatcherSpec> oldTargetSpecs,
             Set<TargetMatcherSpec> newTargetSpecs) {
-        List<Class<?>> delta = new ArrayList<Class<?>>();
+        List<Class<?>> delta = new ArrayList<>();
         Class<?>[] loadedClasses = instrumentation.getAllLoadedClasses();
         for (Class<?> loaded : loadedClasses) {
             if (!instrumentation.isModifiableClass(loaded) || isIgnoredClass(loaded)) {
@@ -287,7 +275,7 @@ public final class DynamicRuleManager {
         if (deltaClasses.isEmpty()) {
             return Collections.emptyList();
         }
-        List<String> succeeded = new ArrayList<String>(deltaClasses.size());
+        List<String> succeeded = new ArrayList<>(deltaClasses.size());
         try {
             instrumentation.retransformClasses(deltaClasses.toArray(new Class<?>[0]));
             for (Class<?> clazz : deltaClasses) {
@@ -295,7 +283,7 @@ public final class DynamicRuleManager {
             }
             retransformationCount.addAndGet(succeeded.size());
             return succeeded;
-        } catch (Throwable batchFailure) {
+        } catch (UnmodifiableClassException batchFailure) {
             LOGGER.log(
                     Level.WARNING,
                     "Batch retransformation failed; falling back to per-class retransformation",
@@ -305,7 +293,7 @@ public final class DynamicRuleManager {
                     instrumentation.retransformClasses(clazz);
                     succeeded.add(clazz.getName());
                     retransformationCount.incrementAndGet();
-                } catch (Throwable singleFailure) {
+                } catch (UnmodifiableClassException singleFailure) {
                     LOGGER.log(
                             Level.WARNING,
                             "Unable to retransform class " + clazz.getName(),
@@ -320,7 +308,7 @@ public final class DynamicRuleManager {
         if (ruleSet == null || ruleSet.isEmpty()) {
             return Collections.emptySet();
         }
-        Set<TargetMatcherSpec> specs = new LinkedHashSet<TargetMatcherSpec>();
+        Set<TargetMatcherSpec> specs = new LinkedHashSet<>();
         for (CompiledRule rule : ruleSet.getCompiledRules()) {
             RuleDefinition def = rule.getDefinition();
             if (def.isEnabled()) {
@@ -350,7 +338,7 @@ public final class DynamicRuleManager {
     private static Set<String> collectMatchedMethodNames(
             TypeDescription typeDescription,
             Set<TargetMatcherSpec> targetSpecs) {
-        Set<String> methodNames = new LinkedHashSet<String>();
+        Set<String> methodNames = new LinkedHashSet<>();
         String typeName = typeDescription.getName();
         for (TargetMatcherSpec spec : targetSpecs) {
             boolean matches = spec.matchesClassName(typeName);
@@ -369,7 +357,7 @@ public final class DynamicRuleManager {
         if (targetSpecs.isEmpty()) {
             return Collections.emptySet();
         }
-        Set<String> methodNames = new LinkedHashSet<String>();
+        Set<String> methodNames = new LinkedHashSet<>();
         String className = loaded.getName();
         for (TargetMatcherSpec spec : targetSpecs) {
             boolean matches = spec.matchesClassName(className);
@@ -398,17 +386,14 @@ public final class DynamicRuleManager {
             return true;
         }
         String name = clazz.getName();
-        if (name.startsWith("io.byterules.agent.")
+        return name.startsWith("io.byterules.agent.")
                 || name.startsWith("io.byterules.shaded.")
                 || name.startsWith("io.byterules.bootstrap.")
                 || name.startsWith("net.bytebuddy.")
                 || name.startsWith("jdk.internal.reflect.")
                 || name.startsWith("sun.reflect.")
                 || name.contains("$$ByteBuddy$$")
-                || name.contains("$ByteBuddy$")) {
-            return true;
-        }
-        return false;
+                || name.contains("$ByteBuddy$");
     }
 
     private static AgentBuilder.Listener createErrorLoggingListener() {
