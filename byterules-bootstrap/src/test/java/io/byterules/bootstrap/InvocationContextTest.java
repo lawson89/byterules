@@ -6,11 +6,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,7 +19,8 @@ class InvocationContextTest {
     @BeforeEach
     @AfterEach
     void cleanUp() {
-        AgentContext.clearAll();
+        RuleContext.current().clear();
+        RuleContext.clearGlobal();
     }
 
     @Test
@@ -69,7 +70,7 @@ class InvocationContextTest {
         assertTrue(messages.get(0).contains("[java.sql.Statement#execute(String)] SQL executed"));
         assertTrue(messages.get(1).endsWith("[java.sql.Statement#execute(String)] "));
 
-        try (AgentContext.Scope scope = AgentContext.withUser("admin")) {
+        try (RuleContext scope = RuleContext.open().withUser("admin")) {
             assertEquals("admin", anonCtx.currentUser());
             anonCtx.audit("Blocked query");
         }
@@ -80,40 +81,23 @@ class InvocationContextTest {
     }
 
     @Test
-    void perThreadAndGlobalContextDelegation() {
+    void ruleContextBridgeDelegatesToCurrentThreadRuleContext() {
         InvocationContext ctx = new InvocationContext("com.example.Auth#login()", null, new Object[0]);
 
-        ctx.setCurrentUser("alice");
-        assertEquals("alice", AgentContext.getUser());
-        assertEquals("alice", ctx.currentUser());
+        assertSame(RuleContext.current(), ctx.ruleContext());
+        assertSame(RuleContext.current(), ctx.getRuleContext());
 
-        ctx.put("clientIp", "10.0.0.5");
-        assertEquals("10.0.0.5", ctx.get("clientIp"));
-        assertEquals("10.0.0.5", ctx.get("clientIp", String.class));
-        assertEquals("default", ctx.getOrDefault("missing", "default"));
-        assertTrue(ctx.containsKey("clientIp"));
+        try (RuleContext rc = RuleContext.open().withUser("alice").with("clientIp", "10.0.0.5")) {
+            assertEquals("alice", ctx.currentUser());
+            assertEquals("alice", ctx.ruleContext().getUser());
+            assertEquals("10.0.0.5", ctx.getRuleContext().get("clientIp", String.class));
 
-        Map<String, Object> localSnap = ctx.contextSnapshot();
-        assertEquals("10.0.0.5", localSnap.get("clientIp"));
-        assertEquals("10.0.0.5", ctx.remove("clientIp"));
-        assertFalse(ctx.containsKey("clientIp"));
+            ctx.ruleContext().put("role", "USER");
+            assertEquals("USER", rc.get("role"));
+        }
 
-        assertNull(ctx.putGlobal("featureEnabled", Boolean.TRUE));
-        assertEquals(Boolean.TRUE, ctx.putGlobalIfAbsent("featureEnabled", Boolean.FALSE));
-        assertEquals(Boolean.TRUE, ctx.getGlobal("featureEnabled", Boolean.class));
-        assertEquals("fallback", ctx.getGlobalOrDefault("absent", "fallback"));
-        assertTrue(ctx.containsGlobalKey("featureEnabled"));
-
-        ctx.computeGlobal("hits", (k, v) -> {
-            if (v == null) {
-                return Integer.valueOf(1);
-            }
-            return Integer.valueOf(((Integer) v).intValue() + 1);
-        });
-        assertEquals(Integer.valueOf(1), ctx.getGlobal("hits"));
-        assertEquals(2, ctx.globalContextSnapshot().size());
-        assertEquals(Boolean.TRUE, ctx.removeGlobal("featureEnabled"));
-        assertFalse(ctx.containsGlobalKey("featureEnabled"));
+        assertNull(ctx.currentUser());
+        assertFalse(ctx.ruleContext().containsKey("clientIp"));
     }
 
     @Test

@@ -132,6 +132,7 @@ public final class JexlRuleHandler implements RuleHandler {
         context.set("returnValue", ctx.returnValue());
         context.set("thrown", ctx.thrown());
         context.set("user", ctx.currentUser());
+        context.set("ruleContext", ctx.ruleContext());
         return context;
     }
 

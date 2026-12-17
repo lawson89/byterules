@@ -6,7 +6,7 @@ import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleMode;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
-import io.byterules.bootstrap.AgentContext;
+import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.InvocationContext;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlException;
@@ -31,7 +31,8 @@ class JexlRuleHandlerTest {
 
     @AfterEach
     void clearContext() {
-        AgentContext.clearAll();
+        RuleContext.current().clear();
+        RuleContext.clearGlobal();
     }
 
     @Test
@@ -53,16 +54,17 @@ class JexlRuleHandlerTest {
                 HandlerSource.jexlExpr("args[0] != null && args[0] > 100 && user == 'alice'"));
         JexlRuleHandler logHandler = JexlRuleHandler.compile(logRule, engine);
 
-        AgentContext.setUser("alice");
-        InvocationContext lowCtx = new InvocationContext("Pay#pay", null, new Object[]{50}, null, null, audits::add);
-        logHandler.onEnter(lowCtx);
-        assertTrue(audits.isEmpty());
+        try (RuleContext rc = RuleContext.open().withUser("alice")) {
+            InvocationContext lowCtx = new InvocationContext("Pay#pay", null, new Object[]{50}, null, null, audits::add);
+            logHandler.onEnter(lowCtx);
+            assertTrue(audits.isEmpty());
 
-        InvocationContext highCtx = new InvocationContext("Pay#pay", null, new Object[]{250}, null, null, audits::add);
-        logHandler.onEnter(highCtx);
-        assertEquals(1, audits.size());
-        assertTrue(audits.get(0).contains("[user=alice]"));
-        assertTrue(audits.get(0).endsWith("High payment detected"));
+            InvocationContext highCtx = new InvocationContext("Pay#pay", null, new Object[]{250}, null, null, audits::add);
+            logHandler.onEnter(highCtx);
+            assertEquals(1, audits.size());
+            assertTrue(audits.get(0).contains("[user=alice]"));
+            assertTrue(audits.get(0).endsWith("High payment detected"));
+        }
 
         // BLOCK action
         audits.clear();
@@ -108,7 +110,8 @@ class JexlRuleHandlerTest {
         Path scriptFile = tempDir.resolve("check.jexl");
         String script = ""
                 + "var total = args[0] + args[1];\n"
-                + "ctx.put('lastTotal', total);\n"
+                + "ruleContext.put('lastTotal', total);\n"
+                + "ctx.ruleContext().put('viaCtx', total);\n"
                 + "total > 100;\n";
         Files.write(scriptFile, script.getBytes(StandardCharsets.UTF_8));
 
@@ -129,7 +132,8 @@ class JexlRuleHandlerTest {
         InvocationContext ctx = new InvocationContext("Calc#sum", null, new Object[]{60, 50}, null, null, audits::add);
         handler.onEnter(ctx);
 
-        assertEquals(110, ctx.get("lastTotal", Integer.class));
+        assertEquals(110, ctx.ruleContext().get("lastTotal", Integer.class));
+        assertEquals(110, ctx.ruleContext().get("viaCtx", Integer.class));
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("Sum exceeded 100"));
     }
@@ -169,12 +173,12 @@ class JexlRuleHandlerTest {
                         RuleMode.SECURITY,
                         RuleAction.INJECT,
                         null,
-                        HandlerSource.jexlExpr("ctx.put('escapeResult', (" + expr + "))"));
+                        HandlerSource.jexlExpr("ruleContext.put('escapeResult', (" + expr + "))"));
                 JexlRuleHandler captureHandler = JexlRuleHandler.compile(captureRule, engine);
                 handler.onEnter(ctx);
                 captureHandler.onEnter(ctx);
                 org.junit.jupiter.api.Assertions.assertNull(
-                        ctx.get("escapeResult"),
+                        ctx.ruleContext().get("escapeResult"),
                         "Expected blocked expression to evaluate to null or throw: " + expr);
             } catch (RuleCompilationException | JexlException expected) {
                 // Blocked by JEXL sandbox at compile or evaluation time

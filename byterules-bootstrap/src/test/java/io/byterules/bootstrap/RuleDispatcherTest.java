@@ -30,7 +30,7 @@ class RuleDispatcherTest {
     void resetDispatcher() {
         RuleDispatcher.setRegistry(null);
         RuleDispatcher.setAuditSink(null);
-        AgentContext.clear();
+        RuleContext.current().clear();
     }
 
     @Test

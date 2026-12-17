@@ -3,6 +3,13 @@ package io.byterules.bootstrap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
+/**
+ * Static runtime bridge invoked by instrumented bytecode on method entry and exit.
+ *
+ * <p>Provides thread-local re-entrancy protection ({@link #isInAgent()}), atomic
+ * {@link RuleRegistry} lookup, {@link InvocationContext} construction, and return-value
+ * override handling.
+ */
 public final class RuleDispatcher {
 
     private static final ThreadLocal<Boolean> IN_AGENT = new ThreadLocal<Boolean>();

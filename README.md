@@ -4,7 +4,7 @@ Modern JVM Runtime Injection & Security Agent (Java 8+).
 
 ## Modules
 
-- `byterules-bootstrap`: Minimal bootstrap classes (`AgentContext`, `InvocationContext`, `RuleDispatcher`, `RuleHandler`, `RuleRegistry`, `AuditSink`) designed for the bootstrap classloader.
+- `byterules-bootstrap`: Minimal bootstrap classes (`RuleContext`, `InvocationContext`, `RuleDispatcher`, `RuleHandler`, `RuleRegistry`, `AuditSink`) designed for the bootstrap classloader.
 - `byterules-agent`: Rule configuration loader (`TomlRuleLoader`), Janino `.java` handler compiler (`JavaFileRuleCompiler`), sandboxed JEXL 3 handler (`JexlRuleHandler`), and atomic `RuleSetCompiler`.
 
 ## Rule Configuration (`rules.toml`)

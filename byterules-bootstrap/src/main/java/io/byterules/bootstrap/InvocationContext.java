@@ -1,9 +1,16 @@
 package io.byterules.bootstrap;
 
 import java.time.Instant;
-import java.util.Map;
-import java.util.function.BiFunction;
 
+/**
+ * Per-invocation execution context created by {@link RuleDispatcher} for a single intercepted
+ * method call.
+ *
+ * <p>Holds method-call details ({@link #signature()}, {@link #self()}, {@link #args()},
+ * {@link #returnValue()}, {@link #thrown()}) along with return-value override tracking and
+ * structured {@link #audit(String)} output. Request- and thread-scoped metadata is managed
+ * separately by {@link RuleContext} and exposed via {@link #ruleContext()}.
+ */
 public final class InvocationContext {
 
     private static final Object[] EMPTY_ARGS = new Object[0];
@@ -113,76 +120,16 @@ public final class InvocationContext {
         return thrown;
     }
 
+    public RuleContext ruleContext() {
+        return RuleContext.current();
+    }
+
+    public RuleContext getRuleContext() {
+        return RuleContext.current();
+    }
+
     public String currentUser() {
-        return AgentContext.getUser();
-    }
-
-    public void setCurrentUser(String user) {
-        AgentContext.setUser(user);
-    }
-
-    public Object put(String key, Object value) {
-        return AgentContext.put(key, value);
-    }
-
-    public Object get(String key) {
-        return AgentContext.get(key);
-    }
-
-    public <T> T get(String key, Class<T> type) {
-        return AgentContext.get(key, type);
-    }
-
-    public <T> T getOrDefault(String key, T defaultValue) {
-        return AgentContext.getOrDefault(key, defaultValue);
-    }
-
-    public boolean containsKey(String key) {
-        return AgentContext.containsKey(key);
-    }
-
-    public Object remove(String key) {
-        return AgentContext.remove(key);
-    }
-
-    public Map<String, Object> contextSnapshot() {
-        return AgentContext.snapshot();
-    }
-
-    public Object putGlobal(String key, Object value) {
-        return AgentContext.putGlobal(key, value);
-    }
-
-    public Object putGlobalIfAbsent(String key, Object value) {
-        return AgentContext.putGlobalIfAbsent(key, value);
-    }
-
-    public Object computeGlobal(String key, BiFunction<? super String, ? super Object, ?> remappingFunction) {
-        return AgentContext.computeGlobal(key, remappingFunction);
-    }
-
-    public Object getGlobal(String key) {
-        return AgentContext.getGlobal(key);
-    }
-
-    public <T> T getGlobal(String key, Class<T> type) {
-        return AgentContext.getGlobal(key, type);
-    }
-
-    public <T> T getGlobalOrDefault(String key, T defaultValue) {
-        return AgentContext.getGlobalOrDefault(key, defaultValue);
-    }
-
-    public boolean containsGlobalKey(String key) {
-        return AgentContext.containsGlobalKey(key);
-    }
-
-    public Object removeGlobal(String key) {
-        return AgentContext.removeGlobal(key);
-    }
-
-    public Map<String, Object> globalContextSnapshot() {
-        return AgentContext.globalSnapshot();
+        return RuleContext.current().getUser();
     }
 
     public void audit(String msg) {
