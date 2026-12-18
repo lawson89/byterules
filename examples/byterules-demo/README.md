@@ -21,7 +21,7 @@ mvn -Pdemo -pl examples/byterules-demo -am test
 Run the demo without attaching ByteRules to observe all attacks succeeding and raw PII being returned:
 
 ```bash
-java -jar examples/byterules-demo/target/byterules-demo-0.1.0-SNAPSHOT.jar \
+java -jar examples/byterules-demo/target/byterules-demo-0.1.0.jar \
   --bundles=examples/byterules-demo/bundles
 ```
 
@@ -32,8 +32,8 @@ Open http://localhost:8080. Notice the status badge reads `AGENT INACTIVE (UNPRO
 Attach the shaded `byterules-agent` JAR and point it at the starter bundles:
 
 ```bash
-java -javaagent:byterules-agent/target/byterules-agent-0.1.0-SNAPSHOT.jar=bundles=examples/byterules-demo/bundles \
-  -jar examples/byterules-demo/target/byterules-demo-0.1.0-SNAPSHOT.jar \
+java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=examples/byterules-demo/bundles \
+  -jar examples/byterules-demo/target/byterules-demo-0.1.0.jar \
   --bundles=examples/byterules-demo/bundles
 ```
 
@@ -49,8 +49,8 @@ Rules with `mode = "TEST"` (such as `chaos-testing/bundle.toml`) remain dormant 
 
 ```bash
 java -Dbyterules.test.enabled=true \
-  -javaagent:byterules-agent/target/byterules-agent-0.1.0-SNAPSHOT.jar=bundles=examples/byterules-demo/bundles \
-  -jar examples/byterules-demo/target/byterules-demo-0.1.0-SNAPSHOT.jar \
+  -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=examples/byterules-demo/bundles \
+  -jar examples/byterules-demo/target/byterules-demo-0.1.0.jar \
   --bundles=examples/byterules-demo/bundles
 ```
 
