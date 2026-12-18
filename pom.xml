@@ -111,4 +111,13 @@
             </plugins>
         </pluginManagement>
     </build>
+
+    <profiles>
+        <profile>
+            <id>demo</id>
+            <modules>
+                <module>examples/byterules-demo</module>
+            </modules>
+        </profile>
+    </profiles>
 </project>

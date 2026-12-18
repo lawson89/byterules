@@ -1,0 +1,42 @@
+#:schema ../../../schemas/bundle.schema.json
+
+[bundle]
+id = "io.byterules.demo.jvm-security"
+name = "JVM Security Baseline"
+version = "1.0.0"
+description = "Blocks dangerous shell executions and remote JNDI lookups, and audits suspicious SQL queries."
+category = "security"
+tags = ["rce", "sqli", "jndi", "demo"]
+author = "ByteRules"
+date = "2026-12-18"
+license = "Apache-2.0"
+enabled = true
+default_mode = "SECURITY"
+default_action = "BLOCK"
+
+[[rules]]
+id = "block-shell-exec"
+classes = ["java.lang.ProcessBuilder"]
+method = "start"
+when = "ENTRY"
+action = "BLOCK"
+message = "Blocked shell command execution via ProcessBuilder.start()"
+handler = "handlers/BlockShellExecHandler.java"
+
+[[rules]]
+id = "block-remote-jndi"
+supertype = "javax.naming.Context"
+method = "lookup"
+when = "ENTRY"
+action = "BLOCK"
+message = "Blocked remote JNDI lookup (ldap/ldaps/rmi)"
+expr = "args != null && size(args) > 0 && args[0] != null && (args[0].toString().toLowerCase().startsWith('ldap://') || args[0].toString().toLowerCase().startsWith('ldaps://') || args[0].toString().toLowerCase().startsWith('rmi://'))"
+
+[[rules]]
+id = "audit-suspicious-sql"
+supertype = "java.sql.Statement"
+method = "executeQuery"
+when = "ENTRY"
+action = "AUDIT"
+message = "Suspicious SQL query detected"
+script = "scripts/audit-suspicious-sql.jexl"

@@ -1,0 +1,196 @@
+package io.byterules.demo;
+
+import io.byterules.agent.compiler.CompiledRule;
+import io.byterules.agent.compiler.CompiledRuleSet;
+import io.byterules.agent.compiler.RuleSetCompiler;
+import io.byterules.agent.config.BundleLoader;
+import io.byterules.agent.config.BundleSet;
+import io.byterules.bootstrap.AuditSink;
+import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleContext;
+import io.byterules.bootstrap.RuleDispatcher;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class StarterBundlesValidationTest {
+
+    @AfterEach
+    void resetAuditSink() {
+        RuleDispatcher.setAuditSink(null);
+    }
+
+    @Test
+    void starterBundlesLoadAndCompileInSecurityAndTestModes() {
+        Path bundlesDir = resolveBundlesDir();
+        BundleLoader loader = new BundleLoader();
+        BundleSet prodBundleSet = loader.loadBundles(java.util.Collections.singletonList(bundlesDir), false);
+        assertEquals(3, prodBundleSet.size());
+        assertEquals(5, prodBundleSet.getRules().size());
+
+        RuleSetCompiler compiler = new RuleSetCompiler();
+        CompiledRuleSet prodCompiled = compiler.compile(
+                bundlesDir,
+                StarterBundlesValidationTest.class.getClassLoader(),
+                false);
+        assertEquals(3, prodCompiled.getBundleCount());
+        assertEquals(5, prodCompiled.size());
+        assertFalse(prodCompiled.findById("io.byterules.demo.chaos-testing:inject-service-timeout").isPresent());
+
+        CompiledRuleSet testCompiled = compiler.compile(
+                bundlesDir,
+                StarterBundlesValidationTest.class.getClassLoader(),
+                true);
+        assertEquals(3, testCompiled.getBundleCount());
+        assertEquals(6, testCompiled.size());
+        assertTrue(testCompiled.findById("io.byterules.demo.chaos-testing:inject-service-timeout").isPresent());
+    }
+
+    @Test
+    void compiledHandlersEnforceSecurityPoliciesAndExitRedaction() throws Throwable {
+        Path bundlesDir = resolveBundlesDir();
+        RuleSetCompiler compiler = new RuleSetCompiler();
+        CompiledRuleSet ruleSet = compiler.compile(
+                bundlesDir,
+                StarterBundlesValidationTest.class.getClassLoader(),
+                true);
+
+        final List<String> audits = new ArrayList<String>();
+        RuleDispatcher.setAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+                audits.add(message);
+            }
+        });
+
+        // 1. block-shell-exec
+        CompiledRule shellRule = ruleSet.findById("io.byterules.demo.jvm-security:block-shell-exec").orElse(null);
+        assertNotNull(shellRule);
+        ProcessBuilder blockedPb = new ProcessBuilder("sh", "-c", "id");
+        InvocationContext blockedShellCtx = new InvocationContext(
+                "java.lang.ProcessBuilder.start()",
+                blockedPb,
+                new Object[0]);
+        assertThrows(SecurityException.class, () -> shellRule.getHandler().onEnter(blockedShellCtx));
+
+        ProcessBuilder allowedPb = new ProcessBuilder("echo", "hello");
+        InvocationContext allowedShellCtx = new InvocationContext(
+                "java.lang.ProcessBuilder.start()",
+                allowedPb,
+                new Object[0]);
+        shellRule.getHandler().onEnter(allowedShellCtx);
+
+        // 2. block-remote-jndi
+        CompiledRule jndiRule = ruleSet.findById("io.byterules.demo.jvm-security:block-remote-jndi").orElse(null);
+        assertNotNull(jndiRule);
+        InvocationContext blockedJndiCtx = new InvocationContext(
+                "javax.naming.Context.lookup(String)",
+                new Object(),
+                new Object[]{"ldap://evil.example/a"});
+        assertThrows(SecurityException.class, () -> jndiRule.getHandler().onEnter(blockedJndiCtx));
+
+        InvocationContext allowedJndiCtx = new InvocationContext(
+                "javax.naming.Context.lookup(String)",
+                new Object(),
+                new Object[]{"java:comp/env/demo"});
+        jndiRule.getHandler().onEnter(allowedJndiCtx);
+
+        // 3. audit-suspicious-sql
+        audits.clear();
+        CompiledRule sqlRule = ruleSet.findById("io.byterules.demo.jvm-security:audit-suspicious-sql").orElse(null);
+        assertNotNull(sqlRule);
+        try (RuleContext rc = RuleContext.open().withUser("alice")) {
+            InvocationContext safeSqlCtx = new InvocationContext(
+                    "java.sql.Statement.executeQuery(String)",
+                    new Object(),
+                    new Object[]{"SELECT * FROM CUSTOMERS WHERE username = 'alice'"});
+            sqlRule.getHandler().onEnter(safeSqlCtx);
+            assertTrue(audits.isEmpty());
+
+            InvocationContext sqliCtx = new InvocationContext(
+                    "java.sql.Statement.executeQuery(String)",
+                    new Object(),
+                    new Object[]{"SELECT * FROM CUSTOMERS WHERE username = '' OR 1=1 --'"});
+            sqlRule.getHandler().onEnter(sqliCtx);
+            assertEquals(1, audits.size());
+            assertTrue(audits.get(0).contains("alice"));
+            assertTrue(audits.get(0).contains("OR 1=1"));
+        }
+
+        // 4. block-unapproved-transfer
+        CompiledRule transferRule = ruleSet.findById("io.byterules.demo.app-policies:block-unapproved-transfer").orElse(null);
+        assertNotNull(transferRule);
+        try (RuleContext rc = RuleContext.open().withUser("alice").with("role", "USER")) {
+            InvocationContext highUserCtx = new InvocationContext(
+                    "io.byterules.demo.service.PaymentService.transfer(double,String)",
+                    new Object(),
+                    new Object[]{2500.0, "acme-corp"});
+            assertThrows(SecurityException.class, () -> transferRule.getHandler().onEnter(highUserCtx));
+
+            InvocationContext lowUserCtx = new InvocationContext(
+                    "io.byterules.demo.service.PaymentService.transfer(double,String)",
+                    new Object(),
+                    new Object[]{500.0, "acme-corp"});
+            transferRule.getHandler().onEnter(lowUserCtx);
+        }
+        try (RuleContext rc = RuleContext.open().withUser("bob").with("role", "ADMIN")) {
+            InvocationContext highAdminCtx = new InvocationContext(
+                    "io.byterules.demo.service.PaymentService.transfer(double,String)",
+                    new Object(),
+                    new Object[]{2500.0, "acme-corp"});
+            transferRule.getHandler().onEnter(highAdminCtx);
+        }
+
+        // 5. redact-pii-on-exit
+        CompiledRule redactRule = ruleSet.findById("io.byterules.demo.app-policies:redact-pii-on-exit").orElse(null);
+        assertNotNull(redactRule);
+        Map<String, String> profile = new LinkedHashMap<String, String>();
+        profile.put("id", "cust-1001");
+        profile.put("ssn", "123-45-6789");
+        InvocationContext exitCtx = new InvocationContext(
+                "io.byterules.demo.service.CustomerService.getCustomerProfile(String)",
+                new Object(),
+                new Object[]{"cust-1001"},
+                profile,
+                null);
+        redactRule.getHandler().onExit(exitCtx);
+        assertTrue(exitCtx.isReturnValueOverridden());
+        @SuppressWarnings("unchecked")
+        Map<String, String> redacted = (Map<String, String>) exitCtx.returnValue();
+        assertEquals("***-**-6789", redacted.get("ssn"));
+
+        // 6. inject-service-timeout
+        CompiledRule chaosRule = ruleSet.findById("io.byterules.demo.chaos-testing:inject-service-timeout").orElse(null);
+        assertNotNull(chaosRule);
+        InvocationContext chaosCtx = new InvocationContext(
+                "io.byterules.demo.service.PaymentService.checkGatewayHealth()",
+                new Object(),
+                new Object[0]);
+        assertThrows(IllegalStateException.class, () -> chaosRule.getHandler().onEnter(chaosCtx));
+    }
+
+    private static Path resolveBundlesDir() {
+        Path direct = Paths.get("bundles");
+        if (Files.isDirectory(direct)) {
+            return direct.toAbsolutePath().normalize();
+        }
+        Path repoRelative = Paths.get("examples", "byterules-demo", "bundles");
+        if (Files.isDirectory(repoRelative)) {
+            return repoRelative.toAbsolutePath().normalize();
+        }
+        throw new IllegalStateException("Could not locate examples/byterules-demo/bundles");
+    }
+}
