@@ -187,7 +187,7 @@ class JexlRuleHandlerTest {
                 Collections.singletonList("com.example.Truth"), null, null, null, "check");
         List<String> audits = new ArrayList<>();
 
-        String[] falsyExprs = { "null", "false", "0", "0.0", "''" };
+        String[] falsyExprs = { "null", "false", "0", "0.0", "''", "'   '" };
         for (int i = 0; i < falsyExprs.length; i++) {
             RuleDefinition rule = new RuleDefinition(
                     "test-bundle",
@@ -220,8 +220,86 @@ class JexlRuleHandlerTest {
                     .onEnter(new InvocationContext("Truth#check", null, new Object[0], null, null, audits::add));
         }
         assertEquals(truthyExprs.length, audits.size());
+        assertTrue(audits.get(0).endsWith("fired-0"));
+        assertTrue(audits.get(1).endsWith("fired-1"));
+        assertTrue(audits.get(2).endsWith("ok"));
     }
 
+    @Test
+    void supportsCustomStringReturnMessageForAuditAndBlock(@TempDir Path tempDir) throws Throwable {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.Sql"), null, null, null, "query");
+        Path scriptFile = tempDir.resolve("custom-audit.jexl");
+        Files.write(
+                scriptFile,
+                java.util.Arrays.asList(
+                        "if (args != null && size(args) > 0 && args[0] != null) {",
+                        "    var input = args[0].toString();",
+                        "    if (input.contains('union')) {",
+                        "        return 'Suspicious: ' + input;",
+                        "    }",
+                        "}"),
+                StandardCharsets.UTF_8);
+
+        RuleDefinition auditRule = new RuleDefinition(
+                "test-bundle",
+                "custom-audit",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.AUDIT,
+                "fallback-audit-message",
+                HandlerSource.jexlScript("custom-audit.jexl", scriptFile));
+        JexlRuleHandler auditHandler = JexlRuleHandler.compile(auditRule, engine);
+
+        List<String> audits = new ArrayList<>();
+        auditHandler.onEnter(new InvocationContext("Sql#query", null, new Object[] { "normal" }, null, null, audits::add));
+        assertTrue(audits.isEmpty());
+
+        auditHandler.onEnter(
+                new InvocationContext("Sql#query", null, new Object[] { "union select" }, null, null, audits::add));
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("Suspicious: union select"));
+
+        RuleDefinition blockRule = new RuleDefinition(
+                "test-bundle",
+                "custom-block",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.BLOCK,
+                "fallback-block-message",
+                HandlerSource.jexlExpr("'Blocked input: ' + args[0]"));
+        JexlRuleHandler blockHandler = JexlRuleHandler.compile(blockRule, engine);
+
+        audits.clear();
+        SecurityException thrown = assertThrows(
+                SecurityException.class,
+                () -> blockHandler.onEnter(
+                        new InvocationContext("Sql#query", null, new Object[] { "bad" }, null, null, audits::add)));
+        assertEquals("Blocked input: bad", thrown.getMessage());
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("Blocked input: bad"));
+
+        RuleDefinition blankBlockRule = new RuleDefinition(
+                "test-bundle",
+                "blank-block",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.BLOCK,
+                "fallback-block-message",
+                HandlerSource.jexlExpr("'   '"));
+        JexlRuleHandler blankBlockHandler = JexlRuleHandler.compile(blankBlockRule, engine);
+
+        audits.clear();
+        blankBlockHandler.onEnter(
+                new InvocationContext("Sql#query", null, new Object[] { "ok" }, null, null, audits::add));
+        assertTrue(audits.isEmpty());
+    }
     @Test
     void reportsCompilationErrorOnInvalidSyntaxOrMissingScript(@TempDir Path tempDir) {
         TargetMatcherSpec target = new TargetMatcherSpec(

@@ -106,17 +106,31 @@ public final class JexlRuleHandler implements RuleHandler {
         if (action == RuleAction.INJECT) {
             return;
         }
-        if (!arithmetic.toBoolean(result)) {
+        String message = resolveViolationMessage(result);
+        if (message == null) {
             return;
         }
 
-        String message = rule.getEffectiveMessage();
         if (action == RuleAction.AUDIT) {
             ctx.audit(message);
         } else if (action == RuleAction.BLOCK) {
             ctx.audit(message);
             throw new SecurityException(message);
         }
+    }
+
+    private String resolveViolationMessage(Object result) {
+        if (result instanceof String) {
+            String customMessage = (String) result;
+            if (customMessage.trim().isEmpty()) {
+                return null;
+            }
+            return customMessage;
+        }
+        if (!arithmetic.toBoolean(result)) {
+            return null;
+        }
+        return rule.getEffectiveMessage();
     }
 
     private static JexlContext createContext(InvocationContext ctx) {

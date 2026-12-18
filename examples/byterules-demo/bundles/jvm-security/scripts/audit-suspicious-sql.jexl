@@ -7,7 +7,6 @@ if (args != null && size(args) > 0 && args[0] != null) {
             || lower.contains("; drop")
             || lower.contains("--")
             || lower.contains("/*")) {
-        ctx.audit("[AUDIT] Suspicious SQL by user '" + user + "': " + sql);
+        return "Suspicious SQL query: " + sql;
     }
 }
-false;

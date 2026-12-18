@@ -159,7 +159,7 @@
           },
           "message": {
             "type": "string",
-            "description": "Audit log message or SecurityException message."
+            "description": "Default audit log message or SecurityException message when a JEXL handler returns a non-String truthy value."
           },
           "handler": {
             "type": "string",
@@ -169,12 +169,12 @@
           "expr": {
             "type": "string",
             "minLength": 1,
-            "description": "Inline Apache Commons JEXL 3 expression."
+            "description": "Inline Apache Commons JEXL 3 expression. For AUDIT/BLOCK rules, a non-blank String return is used as the violation message, other truthy values use message, and null/false/blank String do not trigger."
           },
           "script": {
             "type": "string",
             "minLength": 1,
-            "description": "Relative path to a standalone .jexl script file."
+            "description": "Relative path to a standalone .jexl script file. For AUDIT/BLOCK rules, a non-blank String return is used as the violation message, other truthy values use message, and null/false/blank String do not trigger."
           }
         }
       }

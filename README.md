@@ -52,6 +52,7 @@ expr = "args[0] != null && args[0] > 500"
 ### Actions & `TEST` Mode Gating
 
 - **Actions:** `AUDIT` (default), `BLOCK`, `INJECT`. Rules inherit `[bundle].default_action` (or `AUDIT` if omitted) and `[bundle].default_mode` (or `SECURITY` if omitted).
+- **JEXL Return Values (`AUDIT` / `BLOCK`):** Returning a non-blank `String` triggers the rule using that string as the audit / `SecurityException` message; returning any other truthy value uses the rule's configured `message`; returning `null`, `false`, or a blank `String` takes no action.
 - **`TEST` Mode Gating:** Rules with `mode = "TEST"` are ignored by default and only loaded when `-Dbyterules.test.enabled=true` is set.
 - **Qualified Rule IDs:** Rules are uniquely identified across bundles as `<bundle.id>:<rule.id>`.
 
