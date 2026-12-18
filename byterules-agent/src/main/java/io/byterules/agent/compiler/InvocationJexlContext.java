@@ -1,6 +1,12 @@
 package io.byterules.agent.compiler;
 
 import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.helpers.HttpHelpers;
+import io.byterules.bootstrap.helpers.JdbcHelpers;
+import io.byterules.bootstrap.helpers.NetHelpers;
+import io.byterules.bootstrap.helpers.PiiHelpers;
+import io.byterules.bootstrap.helpers.ProcessHelpers;
+import io.byterules.bootstrap.helpers.TextHelpers;
 import org.apache.commons.jexl3.JexlContext;
 
 import java.util.HashMap;
@@ -35,6 +41,16 @@ public final class InvocationJexlContext implements JexlContext {
                 return ctx.self();
             case "args":
                 return ctx.args();
+            case "arg0":
+                return ctx.argOrNull(0);
+            case "arg1":
+                return ctx.argOrNull(1);
+            case "arg2":
+                return ctx.argOrNull(2);
+            case "arg3":
+                return ctx.argOrNull(3);
+            case "argCount":
+                return ctx.argCount();
             case "signature":
                 return ctx.signature();
             case "returnValue":
@@ -47,6 +63,18 @@ public final class InvocationJexlContext implements JexlContext {
                 return ctx.ruleContext();
             case "rule":
                 return ctx.rule();
+            case "text":
+                return TextHelpers.INSTANCE;
+            case "sql":
+                return JdbcHelpers.INSTANCE;
+            case "http":
+                return HttpHelpers.INSTANCE;
+            case "net":
+                return NetHelpers.INSTANCE;
+            case "proc":
+                return ProcessHelpers.INSTANCE;
+            case "pii":
+                return PiiHelpers.INSTANCE;
             default:
                 return null;
         }
@@ -72,12 +100,23 @@ public final class InvocationJexlContext implements JexlContext {
             case "ctx":
             case "self":
             case "args":
+            case "arg0":
+            case "arg1":
+            case "arg2":
+            case "arg3":
+            case "argCount":
             case "signature":
             case "returnValue":
             case "thrown":
             case "user":
             case "ruleContext":
             case "rule":
+            case "text":
+            case "sql":
+            case "http":
+            case "net":
+            case "proc":
+            case "pii":
                 return true;
             default:
                 return false;

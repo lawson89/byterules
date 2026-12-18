@@ -80,4 +80,61 @@ class RuleSetCompilerTest {
                 () -> compiler.compile(tempDir, null, false));
         assertTrue(ex.getMessage().contains("io.byterules.broken:broken-rule"));
     }
+
+    @Test
+    void compilesBundleWithSiblingJavaHelperAndPreservesRuleOrder(@TempDir Path tempDir) throws Throwable {
+        Path handlersDir = tempDir.resolve("handlers");
+        java.nio.file.Files.createDirectories(handlersDir);
+        java.nio.file.Files.write(handlersDir.resolve("SharedGuardHelper.java"), String.join("\n",
+                "package custom.bundle;",
+                "public final class SharedGuardHelper {",
+                "    public static String format(String s) { return \"fmt:\" + s; }",
+                "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(handlersDir.resolve("CustomRuleHandler.java"), String.join("\n",
+                "package custom.bundle;",
+                "import io.byterules.bootstrap.AbstractRuleHandler;",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleMetadata;",
+                "public class CustomRuleHandler extends AbstractRuleHandler {",
+                "    public CustomRuleHandler(RuleMetadata metadata) { super(metadata); }",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        audit(ctx, SharedGuardHelper.format(argString(ctx, 0)));",
+                "    }",
+                "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(tempDir.resolve("bundle.toml"), String.join("\n",
+                "[bundle]",
+                "id = \"custom.multi\"",
+                "name = \"Custom Multi\"",
+                "version = \"1.0.0\"",
+                "enabled = true",
+                "",
+                "[[rules]]",
+                "id = \"jexl-first\"",
+                "when = \"ENTRY\"",
+                "action = \"AUDIT\"",
+                "message = \"jexl\"",
+                "classes = [\"com.example.App\"]",
+                "method = \"run\"",
+                "expr = \"argCount > 0\"",
+                "",
+                "[[rules]]",
+                "id = \"java-second\"",
+                "when = \"ENTRY\"",
+                "action = \"AUDIT\"",
+                "classes = [\"com.example.App\"]",
+                "method = \"run\"",
+                "handler = \"handlers/CustomRuleHandler.java\"").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        CompiledRuleSet ruleSet = compiler.compile(tempDir, null, false);
+        assertEquals(2, ruleSet.size());
+        assertEquals("custom.multi:jexl-first", ruleSet.getCompiledRules().get(0).getDefinition().getQualifiedId());
+        assertEquals("custom.multi:java-second", ruleSet.getCompiledRules().get(1).getDefinition().getQualifiedId());
+
+        List<String> audits = new ArrayList<>();
+        RuleDispatcher.setAuditSink(audits::add);
+        RuleDispatcher.setRegistry(ruleSet.getRegistry());
+        RuleDispatcher.onEnter("com.example.App#run", null, new Object[]{"val"});
+        assertEquals(2, audits.size());
+        assertTrue(audits.get(0).endsWith("jexl"));
+        assertTrue(audits.get(1).endsWith("fmt:val"));
+    }
 }

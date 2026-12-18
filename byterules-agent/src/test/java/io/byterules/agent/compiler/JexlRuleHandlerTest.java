@@ -317,4 +317,44 @@ class JexlRuleHandlerTest {
                 HandlerSource.jexlScript("missing.jexl", tempDir.resolve("missing.jexl")));
         assertThrows(RuleCompilationException.class, () -> JexlRuleHandler.compile(missingScript, engine));
     }
+
+    @Test
+    void exposesArgShortcutsAndSharedHelpersInJexl() throws Throwable {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.Gateway"), null, null, null, "call");
+        List<String> audits = new ArrayList<>();
+
+        RuleDefinition helperRule = new RuleDefinition(
+                "test-bundle",
+                "helper-checks",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.AUDIT,
+                "Helper matched",
+                HandlerSource.jexlExpr(
+                        "argCount >= 3"
+                                + " && text.startsWithAnyIgnoreCase(arg0, 'ldap://', 'rmi://')"
+                                + " && sql.hasInjectionPattern(arg1)"
+                                + " && proc.isShell(arg2)"
+                                + " && net.isCloudMetadataIp(net.host(arg3))"
+                                + " && pii.maskEmail(ctx.argString(0)).length() > 0"));
+
+        JexlRuleHandler handler = JexlRuleHandler.compile(helperRule, engine);
+
+        // Null and empty args must not throw
+        handler.onEnter(new InvocationContext("Gateway#call", null, null, null, null, audits::add));
+        assertTrue(audits.isEmpty());
+
+        handler.onEnter(new InvocationContext(
+                "Gateway#call",
+                null,
+                new Object[]{"LDAP://evil", "SELECT * FROM u WHERE 1=1 OR 1=1", "/bin/bash", "http://169.254.169.254/latest"},
+                null,
+                null,
+                audits::add));
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("Helper matched"));
+    }
 }

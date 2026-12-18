@@ -1,12 +1,3 @@
-if (args != null && size(args) > 0 && args[0] != null) {
-    var sql = args[0].toString();
-    var lower = sql.toLowerCase();
-    if (lower.contains("union select")
-            || lower.contains("or 1=1")
-            || lower.contains("'1'='1")
-            || lower.contains("; drop")
-            || lower.contains("--")
-            || lower.contains("/*")) {
-        return "Suspicious SQL query: " + sql;
-    }
+if (sql.hasInjectionPattern(arg0)) {
+    return "Suspicious SQL query: " + arg0;
 }

@@ -161,4 +161,57 @@ class InvocationContextTest {
         assertEquals(3, events.size());
         assertEquals("BLOCK", events.get(2).getAction());
     }
+
+    @Test
+    void nullSafeArgumentAccessorsAndAbstractRuleHandler() throws Throwable {
+        InvocationContext empty = new InvocationContext("sig", null, null);
+        assertFalse(empty.hasArgs(1));
+        assertTrue(empty.hasArgs(0));
+        assertNull(empty.argOrNull(0));
+        assertNull(empty.argOrNull(-1));
+        assertEquals("", empty.argString(0));
+        assertEquals("", empty.argStringLower(0));
+        assertNull(empty.argAs(0, String.class));
+        assertEquals(42L, empty.argLong(0, 42L));
+        assertEquals(3.5, empty.argDouble(0, 3.5));
+
+        InvocationContext ctx = new InvocationContext(
+                "sig", null, new Object[]{"HelloWorld", 250, " 99 ", "12.75", "not-a-num", null});
+        assertTrue(ctx.hasArgs(6));
+        assertFalse(ctx.hasArgs(7));
+        assertEquals("HelloWorld", ctx.argOrNull(0));
+        assertEquals("HelloWorld", ctx.argString(0));
+        assertEquals("helloworld", ctx.argStringLower(0));
+        assertEquals("HelloWorld", ctx.argAs(0, String.class));
+        assertNull(ctx.argAs(0, Integer.class));
+        assertNull(ctx.argAs(0, null));
+        assertEquals(250L, ctx.argLong(1, -1L));
+        assertEquals(99L, ctx.argLong(2, -1L));
+        assertEquals(-1L, ctx.argLong(4, -1L));
+        assertEquals(250.0, ctx.argDouble(1, -1.0));
+        assertEquals(12.75, ctx.argDouble(3, -1.0));
+        assertEquals(-1.0, ctx.argDouble(4, -1.0));
+        assertEquals("", ctx.argString(5));
+        assertEquals("", ctx.argStringLower(5));
+
+        List<String> audits = new ArrayList<>();
+        RuleMetadata meta = new RuleMetadata("b", "r", "BLOCK", "default");
+        AbstractRuleHandler handler = new AbstractRuleHandler(meta) {
+            @Override
+            public void onEnter(InvocationContext c) {
+                audit(c, "seen:" + argStringLower(c, 0) + ":" + argLong(c, 1, 0L) + ":" + argDouble(c, 3, 0.0));
+                if (argAs(c, 1, Integer.class) != null && argDouble(c, 3, 0.0) > 10.0) {
+                    block(c, "blocked:" + argOrNull(c, 0));
+                }
+            }
+        };
+        assertSame(meta, handler.metadata());
+        InvocationContext blockCtx = new InvocationContext(
+                "sig", null, new Object[]{"User", 5, null, "15.5"}, null, null, audits::add);
+        blockCtx.setCurrentRule(meta);
+        RuleBlockedException ex = assertThrows(RuleBlockedException.class, () -> handler.onEnter(blockCtx));
+        assertEquals("blocked:User", ex.getMessage());
+        assertEquals(2, audits.size());
+        assertTrue(audits.get(0).endsWith("seen:user:5:15.5"));
+    }
 }

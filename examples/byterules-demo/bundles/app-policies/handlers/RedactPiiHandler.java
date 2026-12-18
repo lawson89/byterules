@@ -1,10 +1,19 @@
+import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleHandler;
+import io.byterules.bootstrap.RuleMetadata;
+import io.byterules.bootstrap.helpers.PiiHelpers;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-public final class RedactPiiHandler implements RuleHandler {
+public final class RedactPiiHandler extends AbstractRuleHandler {
+
+    public RedactPiiHandler() {
+    }
+
+    public RedactPiiHandler(RuleMetadata metadata) {
+        super(metadata);
+    }
 
     @Override
     @SuppressWarnings("unchecked")
@@ -13,20 +22,11 @@ public final class RedactPiiHandler implements RuleHandler {
         if (!(returnValue instanceof Map)) {
             return;
         }
-        Map<Object, Object> original = (Map<Object, Object>) returnValue;
-        Map<Object, Object> redacted = new LinkedHashMap<Object, Object>(original);
-        Object rawSsn = redacted.get("ssn");
-        if (rawSsn != null) {
-            String ssnStr = rawSsn.toString();
-            String masked;
-            if (ssnStr.length() >= 4) {
-                masked = "***-**-" + ssnStr.substring(ssnStr.length() - 4);
-            } else {
-                masked = "***-**-****";
-            }
-            redacted.put("ssn", masked);
+        Map<Object, Object> redacted = new LinkedHashMap<Object, Object>((Map<Object, Object>) returnValue);
+        if (redacted.containsKey("ssn")) {
+            redacted.put("ssn", PiiHelpers.maskSsn(redacted.get("ssn")));
         }
-        ctx.audit("[INJECT] Redacted customer SSN for user '" + ctx.currentUser() + "'");
+        audit(ctx, "[INJECT] Redacted customer SSN for user '" + ctx.currentUser() + "'");
         ctx.setReturnValue(redacted);
     }
 }

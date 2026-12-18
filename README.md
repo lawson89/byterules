@@ -171,19 +171,34 @@ Each `[[rules]]` entry specifies what to instrument and when:
 
 ## Writing JEXL Rules
 
-JEXL rules run inside a **sandboxed** Apache Commons JEXL 3 engine (`JexlEngineFactory`) configured with `JexlPermissions.RESTRICTED` plus `io.byterules.bootstrap.*`. Expressions and scripts execute against an allocation-free `InvocationJexlContext` exposing the following variables:
+JEXL rules run inside a **sandboxed** Apache Commons JEXL 3 engine (`JexlEngineFactory`) configured with `JexlPermissions.RESTRICTED` plus `io.byterules.bootstrap.*` and `io.byterules.bootstrap.helpers.*`. Expressions and scripts execute against an allocation-free `InvocationJexlContext` exposing the following variables:
 
 | Variable | Type | Description |
 | :--- | :--- | :--- |
-| `ctx` | `InvocationContext` | Full invocation context (`ctx.audit(...)`, `ctx.enforce(...)`, `ctx.setReturnValue(...)`, `ctx.currentUser()`, `ctx.targetClass()`) |
+| `ctx` | `InvocationContext` | Full invocation context (`ctx.argOrNull(i)`, `ctx.argString(i)`, `ctx.argDouble(i, def)`, `ctx.audit(...)`, `ctx.enforce(...)`, `ctx.setReturnValue(...)`) |
 | `self` | `Object` | Target instance (`this`), or `null` for static methods |
-| `args` | `Object[]` | Method or constructor arguments array (check `args != null && size(args) > 0`) |
+| `args` | `Object[]` | Method or constructor arguments array |
+| `arg0`..`arg3` | `Object` | Null-safe, bounds-safe positional arguments (`null` if out of bounds) |
+| `argCount` | `int` | Number of arguments passed to the intercepted call |
 | `signature` | `String` | Instrumented method/constructor signature |
 | `returnValue` | `Object` | Return value on `EXIT` (or `null` on `ENTRY` / `void` methods) |
 | `thrown` | `Throwable` | Exception thrown by the target method on `EXIT`, or `null` |
 | `user` | `String` | Current principal from `RuleContext.current().getUser()`, or `"anonymous"` |
 | `ruleContext` | `RuleContext` | Active request-scoped `RuleContext` (`ruleContext.get('role')`) |
 | `rule` | `RuleMetadata` | Active rule's metadata (`rule.qualifiedId`, `rule.bundleId`, `rule.ruleId`, `rule.action`) |
+
+### Built-In Shared Helpers (JEXL & Java)
+
+The zero-dependency `io.byterules.bootstrap.helpers` package is exposed both as JEXL context singletons and as `public static` Java methods:
+
+| JEXL Variable | Java Class | Key Null-Tolerant Methods |
+| :--- | :--- | :--- |
+| `text` | `TextHelpers` | `isBlank(v)`, `containsIgnoreCase(v, s)`, `containsAnyIgnoreCase(v, ...)`, `startsWithAnyIgnoreCase(v, ...)`, `endsWithAnyIgnoreCase(v, ...)`, `matches(v, regex)` (bounded regex cache) |
+| `sql` | `JdbcHelpers` | `extractSql(self, args)`, `isWriteQuery(sql)`, `hasInjectionPattern(sql)`, `isPrepared(self)`, `schema(conn)`, `catalog(conn)` |
+| `http` | `HttpHelpers` | `method(req)`, `uri(req)`, `header(req, name)`, `queryParam(req, name)`, `clientIp(req)` (works with `javax`/`jakarta` `HttpServletRequest` and `HttpExchange` without servlet deps) |
+| `net` | `NetHelpers` | `host(target)`, `port(target)`, `isLoopbackOrPrivate(host)`, `isCloudMetadataIp(host)`, `isScheme(target, ...)` (DNS-free) |
+| `proc` | `ProcessHelpers` | `command(self, args)`, `executableName(raw)`, `isShell(raw)` |
+| `pii` | `PiiHelpers` | `maskEmail(v)`, `maskSsn(v)`, `maskCreditCard(v)`, `redactMap(map, keys...)` (safe on unmodifiable maps) |
 
 ### JEXL Return-Value Semantics
 
@@ -206,7 +221,7 @@ params = ["double", "java.lang.String"]
 when = "ENTRY"
 action = "BLOCK"
 message = "Transfers over 500 require ADMIN role"
-expr = "args[0] > 500 && ruleContext.get('role') != 'ADMIN'"
+expr = "ctx.argDouble(0, 0.0) > 500 && ruleContext.get('role') != 'ADMIN'"
 ```
 
 #### 2. Inline `expr` `BLOCK` Using `supertype` (Remote JNDI Guard)
@@ -219,7 +234,7 @@ method = "lookup"
 when = "ENTRY"
 action = "BLOCK"
 message = "Blocked remote JNDI lookup (ldap/ldaps/rmi)"
-expr = "args != null && size(args) > 0 && args[0] != null && (args[0].toString().toLowerCase().startsWith('ldap://') || args[0].toString().toLowerCase().startsWith('ldaps://') || args[0].toString().toLowerCase().startsWith('rmi://'))"
+expr = "text.startsWithAnyIgnoreCase(arg0, 'ldap://', 'ldaps://', 'rmi://')"
 ```
 
 #### 3. External `.jexl` Script `AUDIT` Returning a Custom Diagnostic `String`
@@ -240,15 +255,8 @@ script = "scripts/audit-suspicious-sql.jexl"
 In `scripts/audit-suspicious-sql.jexl`:
 
 ```javascript
-if (args != null && size(args) > 0 && args[0] != null) {
-    var sql = args[0].toString();
-    var lower = sql.toLowerCase();
-    if (lower.contains("union select")
-            || lower.contains("or 1=1")
-            || lower.contains("; drop")
-            || lower.contains("--")) {
-        return "Suspicious SQL query by user '" + user + "': " + sql;
-    }
+if (sql.hasInjectionPattern(arg0)) {
+    return "Suspicious SQL query by user '" + user + "': " + arg0;
 }
 ```
 
@@ -277,11 +285,12 @@ ctx.setReturnValue(false);
 
 ## Writing Java Rules (Janino)
 
-For complex logic, collection manipulation, or full Java library access, implement `io.byterules.bootstrap.RuleHandler` in a `.java` file under `handlers/`.
+For complex logic, collection manipulation, or full Java library access, extend `io.byterules.bootstrap.AbstractRuleHandler` (or implement `RuleHandler`) in a `.java` file under `handlers/`.
 
 - **Java 8 Compatibility:** Handlers are compiled in-memory at load time by Janino—write standard Java 8 syntax (avoid Java 10+ `var`, switch expressions, or records inside handler files).
-- **Constructors:** Provide either a public no-arg constructor or a `public MyHandler(RuleMetadata metadata)` constructor (Janino compiler injects the rule's `RuleMetadata` automatically when present).
-- **Action-Aware Enforcement:** Prefer `ctx.enforce()` or `ctx.enforce("custom message")` over throwing exceptions directly. `ctx.enforce(...)` automatically emits an `AuditEvent` and throws `RuleBlockedException` when `action = "BLOCK"`, or logs an audit event without blocking when `action = "AUDIT"` or `"INJECT"`.
+- **Multi-File Bundle Compilation:** All `.java` files within a bundle (e.g., `handlers/` and sibling helper classes) are compiled together into a single disposable `ClassLoader` per bundle reload, so handlers can import and share bundle-local helper classes while remaining hot-reload GC-able.
+- **`AbstractRuleHandler` & Constructors:** Extend `AbstractRuleHandler` for concise `argOrNull(ctx, i)`, `argString(ctx, i)`, `argLong(ctx, i, def)`, `argDouble(ctx, i, def)`, `block(ctx, msg)`, and `audit(ctx, msg)` helpers, and provide either a no-arg or `public MyHandler(RuleMetadata metadata)` constructor.
+- **Action-Aware Enforcement:** Prefer `block(ctx, "custom message")` / `ctx.enforce(...)` over throwing exceptions directly. `ctx.enforce(...)` automatically emits an `AuditEvent` and throws `RuleBlockedException` when `action = "BLOCK"`, or logs an audit event without blocking when `action = "AUDIT"` or `"INJECT"`.
 
 ### Java Examples
 

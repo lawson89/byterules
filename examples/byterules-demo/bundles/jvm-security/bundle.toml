@@ -30,7 +30,7 @@ method = "lookup"
 when = "ENTRY"
 action = "BLOCK"
 message = "Blocked remote JNDI lookup (ldap/ldaps/rmi)"
-expr = "args != null && size(args) > 0 && args[0] != null && (args[0].toString().toLowerCase().startsWith('ldap://') || args[0].toString().toLowerCase().startsWith('ldaps://') || args[0].toString().toLowerCase().startsWith('rmi://'))"
+expr = "text.startsWithAnyIgnoreCase(arg0, 'ldap://', 'ldaps://', 'rmi://')"
 
 [[rules]]
 id = "audit-suspicious-sql"

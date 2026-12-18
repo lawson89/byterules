@@ -1,6 +1,7 @@
 package io.byterules.bootstrap;
 
 import java.time.Instant;
+import java.util.Locale;
 
 /**
  * Per-invocation execution context created by {@link RuleDispatcher} for a single intercepted
@@ -116,6 +117,88 @@ public final class InvocationContext {
             throw new IndexOutOfBoundsException("Argument index " + index + " out of bounds for length " + args.length);
         }
         return (T) args[index];
+    }
+
+    public Object argOrNull(int index) {
+        if (index < 0 || index >= args.length) {
+            return null;
+        }
+        return args[index];
+    }
+
+    public boolean hasArgs(int minCount) {
+        return args.length >= minCount;
+    }
+
+    public String argString(int index) {
+        Object value = argOrNull(index);
+        if (value == null) {
+            return "";
+        }
+        return String.valueOf(value);
+    }
+
+    public String argStringLower(int index) {
+        String value = argString(index);
+        if (value.isEmpty()) {
+            return "";
+        }
+        return value.toLowerCase(Locale.ROOT);
+    }
+
+    public <T> T argAs(int index, Class<T> type) {
+        if (type == null) {
+            return null;
+        }
+        Object value = argOrNull(index);
+        if (!type.isInstance(value)) {
+            return null;
+        }
+        return type.cast(value);
+    }
+
+    public long argLong(int index, long defaultValue) {
+        Object value = argOrNull(index);
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        if (value instanceof CharSequence) {
+            String trimmed = value.toString().trim();
+            if (trimmed.isEmpty()) {
+                return defaultValue;
+            }
+            try {
+                return Long.parseLong(trimmed);
+            } catch (NumberFormatException ignored) {
+                return defaultValue;
+            }
+        }
+        return defaultValue;
+    }
+
+    public double argDouble(int index, double defaultValue) {
+        Object value = argOrNull(index);
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).doubleValue();
+        }
+        if (value instanceof CharSequence) {
+            String trimmed = value.toString().trim();
+            if (trimmed.isEmpty()) {
+                return defaultValue;
+            }
+            try {
+                return Double.parseDouble(trimmed);
+            } catch (NumberFormatException ignored) {
+                return defaultValue;
+            }
+        }
+        return defaultValue;
     }
 
     public Object returnValue() {

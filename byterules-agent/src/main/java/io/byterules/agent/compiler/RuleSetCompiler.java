@@ -90,6 +90,8 @@ public final class RuleSetCompiler {
             }
             activeBundles.add(metadata);
 
+            List<RuleDefinition> activeRules = new ArrayList<>();
+            List<RuleDefinition> javaRules = new ArrayList<>();
             for (RuleDefinition rule : bundle.getRules()) {
                 if (!rule.isEnabled()) {
                     continue;
@@ -97,8 +99,29 @@ public final class RuleSetCompiler {
                 if (rule.getMode() == RuleMode.TEST && !testModeEnabled) {
                     continue;
                 }
+                activeRules.add(rule);
+                if (rule.getHandlerSource().getType() == HandlerSourceType.JAVA_FILE) {
+                    javaRules.add(rule);
+                }
+            }
 
-                RuleHandler handler = compileSingleRule(rule, parentClassLoader);
+            Map<String, RuleHandler> compiledJavaHandlers = Collections.emptyMap();
+            if (!javaRules.isEmpty()) {
+                compiledJavaHandlers = javaCompiler.compileBundle(
+                        bundle.getBaseDirectory(), javaRules, parentClassLoader);
+            }
+
+            for (RuleDefinition rule : activeRules) {
+                RuleHandler handler;
+                if (rule.getHandlerSource().getType() == HandlerSourceType.JAVA_FILE) {
+                    handler = compiledJavaHandlers.get(rule.getQualifiedId());
+                    if (handler == null) {
+                        throw new RuleCompilationException(
+                                "Missing compiled Java handler for rule '" + rule.getQualifiedId() + "'");
+                    }
+                } else {
+                    handler = compileSingleRule(rule, parentClassLoader);
+                }
                 compiledRules.add(new CompiledRule(metadata, rule, handler));
 
                 TargetMatcherSpec target = rule.getTarget();

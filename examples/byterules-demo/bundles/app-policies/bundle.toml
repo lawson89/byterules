@@ -21,7 +21,7 @@ method = "transfer"
 when = "ENTRY"
 action = "BLOCK"
 message = "Blocked payment transfer above 1000 without ADMIN role"
-expr = "args != null && size(args) > 0 && args[0] != null && args[0] > 1000 && ruleContext.get('role') != 'ADMIN'"
+expr = "ctx.argDouble(0, 0.0) > 1000 && ruleContext.get('role') != 'ADMIN'"
 
 [[rules]]
 id = "redact-pii-on-exit"

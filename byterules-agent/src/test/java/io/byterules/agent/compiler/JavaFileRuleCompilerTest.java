@@ -168,4 +168,73 @@ class JavaFileRuleCompilerTest {
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).contains("[BLOCK]"));
     }
+
+    @Test
+    void compilesMultiFileBundleWithSiblingHelperAndDisposableClassLoader(@TempDir Path tempDir) throws Throwable {
+        Path handlersDir = tempDir.resolve("handlers");
+        Files.createDirectories(handlersDir);
+
+        Path helperFile = handlersDir.resolve("BundleHelper.java");
+        Files.write(helperFile, String.join("\n",
+                "package demo.bundle;",
+                "public final class BundleHelper {",
+                "    public static String tag(String input) {",
+                "        return \"tagged:\" + input;",
+                "    }",
+                "}").getBytes(StandardCharsets.UTF_8));
+
+        Path handlerFile1 = handlersDir.resolve("FirstHandler.java");
+        Files.write(handlerFile1, String.join("\n",
+                "package demo.bundle;",
+                "import io.byterules.bootstrap.AbstractRuleHandler;",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleMetadata;",
+                "public class FirstHandler extends AbstractRuleHandler {",
+                "    public FirstHandler(RuleMetadata metadata) { super(metadata); }",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        audit(ctx, BundleHelper.tag(argString(ctx, 0)));",
+                "    }",
+                "}").getBytes(StandardCharsets.UTF_8));
+
+        Path handlerFile2 = handlersDir.resolve("SecondHandler.java");
+        Files.write(handlerFile2, String.join("\n",
+                "package demo.bundle;",
+                "import io.byterules.bootstrap.AbstractRuleHandler;",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleMetadata;",
+                "public class SecondHandler extends AbstractRuleHandler {",
+                "    public SecondHandler(RuleMetadata metadata) { super(metadata); }",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        block(ctx, BundleHelper.tag(\"blocked\"));",
+                "    }",
+                "}").getBytes(StandardCharsets.UTF_8));
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.App"), null, null, null, "run");
+        RuleDefinition r1 = new RuleDefinition(
+                "multi", "first", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "msg1", HandlerSource.javaFile("handlers/FirstHandler.java", handlerFile1));
+        RuleDefinition r2 = new RuleDefinition(
+                "multi", "second", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK,
+                "msg2", HandlerSource.javaFile("handlers/SecondHandler.java", handlerFile2));
+
+        List<RuleDefinition> rules = java.util.Arrays.asList(r1, r2);
+        java.util.Map<String, RuleHandler> compiled1 = compiler.compileBundle(tempDir, rules, null);
+        PhaseAwareRuleHandler p1 = (PhaseAwareRuleHandler) compiled1.get("multi:first");
+        PhaseAwareRuleHandler p2 = (PhaseAwareRuleHandler) compiled1.get("multi:second");
+        assertTrue(p1.getDelegate().getClass().getClassLoader() == p2.getDelegate().getClass().getClassLoader());
+
+        List<String> audits = new ArrayList<>();
+        p1.onEnter(new InvocationContext("App#run", null, new Object[]{"ok"}, null, null, audits::add));
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("tagged:ok"));
+
+        RuleBlockedException blocked = assertThrows(RuleBlockedException.class, () ->
+                p2.onEnter(new InvocationContext("App#run", null, new Object[0], null, null, audits::add)));
+        assertEquals("tagged:blocked", blocked.getMessage());
+
+        // Reloading produces a fresh disposable ClassLoader
+        java.util.Map<String, RuleHandler> compiled2 = compiler.compileBundle(tempDir, rules, null);
+        PhaseAwareRuleHandler p1Reloaded = (PhaseAwareRuleHandler) compiled2.get("multi:first");
+        assertNotSame(p1.getDelegate().getClass().getClassLoader(), p1Reloaded.getDelegate().getClass().getClassLoader());
+    }
 }

@@ -12,6 +12,7 @@ public final class JexlEngineFactory {
 
     private static final int DEFAULT_CACHE_SIZE = 512;
     private static final String BOOTSTRAP_PERMISSION = "io.byterules.bootstrap.*";
+    private static final String BOOTSTRAP_HELPERS_PERMISSION = "io.byterules.bootstrap.helpers.*";
 
     private JexlEngineFactory() {
     }
@@ -23,6 +24,7 @@ public final class JexlEngineFactory {
     public static JexlEngine createEngine(String... extraPermissions) {
         List<String> permissionsList = new ArrayList<>();
         permissionsList.add(BOOTSTRAP_PERMISSION);
+        permissionsList.add(BOOTSTRAP_HELPERS_PERMISSION);
         if (extraPermissions != null) {
             for (String extra : extraPermissions) {
                 if (extra != null && !extra.trim().isEmpty()) {
