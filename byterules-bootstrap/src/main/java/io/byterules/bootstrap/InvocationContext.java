@@ -4,35 +4,49 @@ import java.time.Instant;
 
 /**
  * Per-invocation execution context created by {@link RuleDispatcher} for a single intercepted
- * method call.
+ * method or constructor call.
  *
- * <p>Holds method-call details ({@link #signature()}, {@link #self()}, {@link #args()},
- * {@link #returnValue()}, {@link #thrown()}) along with return-value override tracking and
- * structured {@link #audit(String)} output. Request- and thread-scoped metadata is managed
- * separately by {@link RuleContext} and exposed via {@link #ruleContext()}.
+ * <p>Holds call details ({@link #signature()}, {@link #targetClass()}, {@link #self()},
+ * {@link #args()}, {@link #returnValue()}, {@link #thrown()}) along with return-value override
+ * tracking, active {@link RuleMetadata}, and structured {@link #audit(String)} /
+ * {@link #enforce()} support. Request- and thread-scoped metadata is managed separately by
+ * {@link RuleContext} and exposed via {@link #ruleContext()}.
  */
 public final class InvocationContext {
 
     private static final Object[] EMPTY_ARGS = new Object[0];
 
     private final String signature;
+    private final Class<?> targetClass;
     private final Object self;
     private final Object[] args;
     private Object returnValue;
     private boolean returnValueOverridden;
     private final Throwable thrown;
     private final AuditSink auditSink;
+    private RuleMetadata currentRule;
 
     public InvocationContext(String signature, Object self, Object[] args) {
-        this(signature, self, args, null, null, null);
+        this(signature, null, self, args, null, null, null);
     }
 
     public InvocationContext(String signature, Object self, Object[] args, Object returnValue, Throwable thrown) {
-        this(signature, self, args, returnValue, thrown, null);
+        this(signature, null, self, args, returnValue, thrown, null);
     }
 
     public InvocationContext(
             String signature,
+            Object self,
+            Object[] args,
+            Object returnValue,
+            Throwable thrown,
+            AuditSink auditSink) {
+        this(signature, null, self, args, returnValue, thrown, auditSink);
+    }
+
+    public InvocationContext(
+            String signature,
+            Class<?> targetClass,
             Object self,
             Object[] args,
             Object returnValue,
@@ -43,6 +57,7 @@ public final class InvocationContext {
         } else {
             this.signature = signature;
         }
+        this.targetClass = targetClass;
         this.self = self;
         if (args == null) {
             this.args = EMPTY_ARGS;
@@ -65,6 +80,14 @@ public final class InvocationContext {
 
     public String getSignature() {
         return signature;
+    }
+
+    public Class<?> targetClass() {
+        return targetClass;
+    }
+
+    public Class<?> getTargetClass() {
+        return targetClass;
     }
 
     public Object self() {
@@ -128,22 +151,87 @@ public final class InvocationContext {
         return RuleContext.current();
     }
 
+    public RuleMetadata rule() {
+        return currentRule;
+    }
+
+    public RuleMetadata getRule() {
+        return currentRule;
+    }
+
+    public RuleMetadata setCurrentRule(RuleMetadata rule) {
+        RuleMetadata previous = this.currentRule;
+        this.currentRule = rule;
+        return previous;
+    }
+
     public String currentUser() {
         return RuleContext.current().getUser();
     }
 
     public void audit(String msg) {
-        String user = currentUser();
-        if (user == null) {
-            user = "anonymous";
+        String action = RuleMetadata.ACTION_AUDIT;
+        if (currentRule != null && currentRule.getAction() != null) {
+            action = currentRule.getAction();
         }
-        String safeMsg;
-        if (msg == null) {
-            safeMsg = "";
-        } else {
-            safeMsg = msg;
+        audit(action, msg);
+    }
+
+    public void audit(String action, String msg) {
+        String bundleId = null;
+        String ruleId = null;
+        if (currentRule != null) {
+            bundleId = currentRule.getBundleId();
+            ruleId = currentRule.getRuleId();
         }
-        String formatted = "[ByteRules][AUDIT][" + Instant.now().toString() + "][user=" + user + "][" + signature + "] " + safeMsg;
-        auditSink.audit(formatted);
+        AuditEvent event = new AuditEvent(
+                Instant.now(),
+                bundleId,
+                ruleId,
+                action,
+                signature,
+                currentUser(),
+                msg);
+        audit(event);
+    }
+
+    public void audit(AuditEvent event) {
+        if (event != null) {
+            auditSink.audit(event);
+        }
+    }
+
+    public void enforce() {
+        enforce(null);
+    }
+
+    public void enforce(String customMessage) {
+        String resolvedMessage = resolveEnforceMessage(customMessage);
+        if (currentRule != null && currentRule.isAudit()) {
+            audit(RuleMetadata.ACTION_AUDIT, resolvedMessage);
+            return;
+        }
+        if (currentRule != null && currentRule.isInject()) {
+            audit(RuleMetadata.ACTION_INJECT, resolvedMessage);
+            return;
+        }
+        audit(RuleMetadata.ACTION_BLOCK, resolvedMessage);
+        String bundleId = null;
+        String ruleId = null;
+        if (currentRule != null) {
+            bundleId = currentRule.getBundleId();
+            ruleId = currentRule.getRuleId();
+        }
+        throw new RuleBlockedException(bundleId, ruleId, resolvedMessage);
+    }
+
+    private String resolveEnforceMessage(String customMessage) {
+        if (customMessage != null && !customMessage.trim().isEmpty()) {
+            return customMessage;
+        }
+        if (currentRule != null) {
+            return currentRule.getEffectiveMessage();
+        }
+        return "Rule violation";
     }
 }

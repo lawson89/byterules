@@ -319,7 +319,53 @@ class BundleLoaderTest {
                 Arguments.of("unknown rule key", String.join("\n",
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
                         "[[rules]]", "id = 'unknown'", "classes = ['A']", "method = 'm'", "expr = 'true'", "extra_key = 123"
-                ), "Unknown key 'extra_key'")
+                ), "Unknown key 'extra_key'"),
+                Arguments.of("params not an array", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'bad-params'", "classes = ['A']", "method = 'm'", "params = 'java.lang.String'", "expr = 'true'"
+                ), "Key 'params' must be an array of strings"),
+                Arguments.of("params contains blank element", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'blank-param'", "classes = ['A']", "method = 'm'", "params = ['java.lang.String', '  ']", "expr = 'true'"
+                ), "Element params[1] must be a non-blank string")
         );
+    }
+
+    @Test
+    void parsesParamsOverloadAndConstructorTargets(@TempDir Path tempDir) {
+        String toml = String.join("\n",
+                "[bundle]",
+                "id = 'overload-bundle'",
+                "name = 'Overload Bundle'",
+                "version = '1.0.0'",
+                "",
+                "[[rules]]",
+                "id = 'zero-arg'",
+                "classes = ['com.example.Svc']",
+                "method = 'call'",
+                "params = []",
+                "expr = 'true'",
+                "",
+                "[[rules]]",
+                "id = 'wildcard-ctor'",
+                "classes = ['com.example.Svc']",
+                "method = '<init>'",
+                "params = ['java.lang.String', '*']",
+                "expr = 'true'"
+        );
+        RuleBundle bundle = loader.parseBundle(toml, tempDir, false);
+        assertEquals(2, bundle.getRules().size());
+
+        TargetMatcherSpec zeroArg = bundle.getRules().get(0).getTarget();
+        assertTrue(zeroArg.hasParams());
+        assertTrue(zeroArg.getParams().isEmpty());
+        assertFalse(zeroArg.isConstructor());
+        assertTrue(zeroArg.matchesParameters(java.util.Collections.emptyList()));
+        assertFalse(zeroArg.matchesParameters(java.util.Collections.singletonList("int")));
+
+        TargetMatcherSpec ctor = bundle.getRules().get(1).getTarget();
+        assertTrue(ctor.isConstructor());
+        assertTrue(ctor.matchesParameters(java.util.Arrays.asList("java.lang.String", "int")));
+        assertFalse(ctor.matchesParameters(java.util.Arrays.asList("int", "int")));
     }
 }

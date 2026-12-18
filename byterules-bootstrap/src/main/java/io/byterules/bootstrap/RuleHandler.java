@@ -6,6 +6,10 @@ package io.byterules.bootstrap;
  */
 public interface RuleHandler {
 
+    default RuleMetadata metadata() {
+        return null;
+    }
+
     default void onEnter(InvocationContext ctx) throws Throwable {
     }
 

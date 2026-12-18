@@ -8,11 +8,13 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
+import io.byterules.bootstrap.ByteRulesStatus;
+
 import java.util.logging.Logger;
 
 public final class ByteRulesAgent {
 
-    public static final String ACTIVE_SYSTEM_PROPERTY = "byterules.agent.active";
+    public static final String ACTIVE_SYSTEM_PROPERTY = ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY;
 
     private static final Logger LOGGER = Logger.getLogger(ByteRulesAgent.class.getName());
     private static final String BOOTSTRAP_RESOURCE = "/META-INF/byterules-bootstrap.jar";

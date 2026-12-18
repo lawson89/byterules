@@ -139,7 +139,15 @@
           "method": {
             "type": "string",
             "minLength": 1,
-            "description": "Target method name or matcher pattern."
+            "description": "Target method name, or '<init>' to match constructors."
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Optional erased parameter type list for overload matching (use [] for 0-arg overloads, or '*' as a single-slot wildcard)."
           },
           "when": {
             "type": "string",
@@ -155,11 +163,11 @@
           "action": {
             "type": "string",
             "enum": ["AUDIT", "BLOCK", "INJECT"],
-            "description": "Action semantics for JEXL handlers (defaults to [bundle].default_action or AUDIT)."
+            "description": "Action semantics for both JEXL and Java handlers (defaults to [bundle].default_action or AUDIT). Available to Java handlers via ctx.rule() and ctx.enforce()."
           },
           "message": {
             "type": "string",
-            "description": "Default audit log message or SecurityException message when a JEXL handler returns a non-String truthy value."
+            "description": "Default audit log message or RuleBlockedException message for both JEXL and Java handlers (used by ctx.enforce() or when a JEXL handler returns a non-String truthy value)."
           },
           "handler": {
             "type": "string",

@@ -9,6 +9,7 @@ import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleBlockedException;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlException;
 import org.junit.jupiter.api.AfterEach;
@@ -84,7 +85,7 @@ class JexlRuleHandlerTest {
         JexlRuleHandler blockHandler = JexlRuleHandler.compile(blockRule, engine);
 
         InvocationContext blockCtx = new InvocationContext("Pay#pay", null, new Object[]{1000}, null, null, audits::add);
-        SecurityException secEx = assertThrows(SecurityException.class, () -> blockHandler.onEnter(blockCtx));
+        RuleBlockedException secEx = assertThrows(RuleBlockedException.class, () -> blockHandler.onEnter(blockCtx));
         assertEquals("Blocked payment", secEx.getMessage());
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("Blocked payment"));

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -62,7 +63,7 @@ class InvocationContextTest {
 
         assertNull(anonCtx.currentUser());
         anonCtx.audit("SQL executed");
-        anonCtx.audit(null);
+        anonCtx.audit((String) null);
 
         assertEquals(2, messages.size());
         assertTrue(messages.get(0).startsWith("[ByteRules][AUDIT]["));
@@ -98,5 +99,66 @@ class InvocationContextTest {
 
         assertNull(ctx.currentUser());
         assertFalse(ctx.ruleContext().containsKey("clientIp"));
+    }
+
+    @Test
+    void structuredAuditEventAndEnforceSemantics() {
+        List<AuditEvent> events = new ArrayList<>();
+        List<String> formattedMessages = new ArrayList<>();
+        AuditSink sink = new AuditSink() {
+            @Override
+            public void audit(String message) {
+                formattedMessages.add(message);
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                events.add(event);
+                AuditSink.super.audit(event);
+            }
+        };
+
+        AuditEvent explicit = new AuditEvent(
+                Instant.parse("2026-01-01T00:00:00Z"),
+                "sec-bundle",
+                "no-exec",
+                "BLOCK",
+                "java.lang.Runtime#exec",
+                "bob",
+                "Blocked shell");
+        assertEquals("sec-bundle:no-exec", explicit.getQualifiedRuleId());
+        assertEquals("[ByteRules][BLOCK][2026-01-01T00:00:00Z][rule=sec-bundle:no-exec][user=bob][java.lang.Runtime#exec] Blocked shell",
+                explicit.format());
+
+        InvocationContext ctx = new InvocationContext(
+                "com.example.App#run", String.class, null, new Object[0], null, null, sink);
+        assertSame(String.class, ctx.targetClass());
+
+        RuleMetadata auditMeta = new RuleMetadata("b1", "r-audit", "AUDIT", "Default audit msg");
+        ctx.setCurrentRule(auditMeta);
+        ctx.enforce();
+        assertEquals(1, events.size());
+        assertEquals("AUDIT", events.get(0).getAction());
+        assertEquals("b1:r-audit", events.get(0).getQualifiedRuleId());
+        assertEquals("Default audit msg", events.get(0).getMessage());
+        assertTrue(formattedMessages.get(0).contains("[rule=b1:r-audit]"));
+
+        RuleMetadata injectMeta = new RuleMetadata("b1", "r-inject", "INJECT", "Default inject msg");
+        ctx.setCurrentRule(injectMeta);
+        ctx.enforce("Custom inject");
+        assertEquals(2, events.size());
+        assertEquals("INJECT", events.get(1).getAction());
+        assertEquals("Custom inject", events.get(1).getMessage());
+
+        RuleMetadata blockMeta = new RuleMetadata("b1", "r-block", "BLOCK", "Blocked by rule");
+        ctx.setCurrentRule(blockMeta);
+        RuleBlockedException blocked = assertThrows(RuleBlockedException.class, ctx::enforce);
+        assertTrue(blocked instanceof SecurityException);
+        assertEquals("b1", blocked.getBundleId());
+        assertEquals("r-block", blocked.getRuleId());
+        assertEquals("b1:r-block", blocked.getQualifiedRuleId());
+        assertEquals("Blocked by rule", blocked.getMessage());
+        assertEquals(3, events.size());
+        assertEquals("BLOCK", events.get(2).getAction());
     }
 }

@@ -1,5 +1,6 @@
 package io.byterules.bootstrap;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -7,8 +8,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * Static runtime bridge invoked by instrumented bytecode on method entry and exit.
  *
  * <p>Provides thread-local re-entrancy protection ({@link #isInAgent()}), atomic
- * {@link RuleRegistry} lookup, {@link InvocationContext} construction, and return-value
- * override handling.
+ * {@link RuleRegistry} lookup, {@link InvocationContext} construction, failure isolation for
+ * {@code AUDIT} rules, and return-value override handling.
  */
 public final class RuleDispatcher {
 
@@ -52,16 +53,25 @@ public final class RuleDispatcher {
     }
 
     public static void onEnter(String signature, Object self, Object[] args) throws Throwable {
-        onEnter(signature, signature, self, args);
+        onEnter(signature, null, signature, self, args);
     }
 
     public static void onEnter(String targetKey, String signature, Object self, Object[] args) throws Throwable {
-        dispatch(targetKey, signature, self, args, null, null, false);
+        onEnter(targetKey, null, signature, self, args);
+    }
+
+    public static void onEnter(
+            String targetKey,
+            Class<?> targetClass,
+            String signature,
+            Object self,
+            Object[] args) throws Throwable {
+        dispatch(targetKey, targetClass, signature, self, args, null, null, false);
     }
 
     public static Object onExit(String signature, Object self, Object[] args, Object returnValue, Throwable thrown)
             throws Throwable {
-        return onExit(signature, signature, self, args, returnValue, thrown);
+        return onExit(signature, null, signature, self, args, returnValue, thrown);
     }
 
     public static Object onExit(
@@ -71,11 +81,23 @@ public final class RuleDispatcher {
             Object[] args,
             Object returnValue,
             Throwable thrown) throws Throwable {
-        return dispatch(targetKey, signature, self, args, returnValue, thrown, true);
+        return onExit(targetKey, null, signature, self, args, returnValue, thrown);
+    }
+
+    public static Object onExit(
+            String targetKey,
+            Class<?> targetClass,
+            String signature,
+            Object self,
+            Object[] args,
+            Object returnValue,
+            Throwable thrown) throws Throwable {
+        return dispatch(targetKey, targetClass, signature, self, args, returnValue, thrown, true);
     }
 
     private static Object dispatch(
             String targetKey,
+            Class<?> targetClass,
             String signature,
             Object self,
             Object[] args,
@@ -91,14 +113,47 @@ public final class RuleDispatcher {
         }
         IN_AGENT.set(Boolean.TRUE);
         try {
-            InvocationContext ctx = new InvocationContext(signature, self, args, returnValue, thrown, AUDIT_SINK.get());
+            AuditSink sink = AUDIT_SINK.get();
+            InvocationContext ctx = new InvocationContext(
+                    signature, targetClass, self, args, returnValue, thrown, sink);
             List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, ctx);
             if (handlers != null) {
                 for (RuleHandler handler : handlers) {
-                    if (exit) {
-                        handler.onExit(ctx);
-                    } else {
-                        handler.onEnter(ctx);
+                    if (handler == null) {
+                        continue;
+                    }
+                    RuleMetadata meta = handler.metadata();
+                    RuleMetadata previousRule = ctx.setCurrentRule(meta);
+                    try {
+                        if (exit) {
+                            handler.onExit(ctx);
+                        } else {
+                            handler.onEnter(ctx);
+                        }
+                    } catch (Throwable t) {
+                        if (t instanceof Error) {
+                            throw t;
+                        }
+                        if (t instanceof RuleBlockedException) {
+                            throw t;
+                        }
+                        if (meta != null && meta.isAudit()) {
+                            String bundleId = meta.getBundleId();
+                            String ruleId = meta.getRuleId();
+                            String errMsg = "Handler error (" + t.getClass().getName() + "): " + t.getMessage();
+                            sink.audit(new AuditEvent(
+                                    Instant.now(),
+                                    bundleId,
+                                    ruleId,
+                                    "ERROR",
+                                    ctx.signature(),
+                                    ctx.currentUser(),
+                                    errMsg));
+                            continue;
+                        }
+                        throw t;
+                    } finally {
+                        ctx.setCurrentRule(previousRule);
                     }
                 }
             }

@@ -239,4 +239,90 @@ class DynamicRuleManagerTest {
         assertTrue(deltaStatus.getRetransformationCount() > retransformsBeforeLogicEdit);
         assertEquals(manager.getRetransformationCount(), deltaStatus.getRetransformationCount());
     }
+
+    @Test
+    void phaseAwareAdviceOverloadsAndConstructorInstrumentation(@TempDir Path tempDir) throws Exception {
+        TestTargets.OverloadAndPhaseTarget target = new TestTargets.OverloadAndPhaseTarget("init");
+        Path bundleDir = tempDir.resolve("phase-bundle");
+        Path handlersDir = bundleDir.resolve("handlers");
+        Files.createDirectories(handlersDir);
+
+        Path recorderHandler = handlersDir.resolve("PhaseRecorder.java");
+        String handlerSrc = String.join("\n",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleHandler;",
+                "public class PhaseRecorder implements RuleHandler {",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        ctx.audit(\"ENTER\");",
+                "    }",
+                "    @Override public void onExit(InvocationContext ctx) {",
+                "        ctx.audit(\"EXIT\");",
+                "    }",
+                "}");
+        Files.write(recorderHandler, handlerSrc.getBytes(StandardCharsets.UTF_8));
+
+        Path manifest = bundleDir.resolve("bundle.toml");
+        String entryOnlyOverloadToml = String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.phase'",
+                "name = 'Phase Test'",
+                "version = '1.0.0'",
+                "",
+                "[[rules]]",
+                "id = 'process-two-arg'",
+                "classes = ['" + TestTargets.OverloadAndPhaseTarget.class.getName() + "']",
+                "method = 'process'",
+                "params = ['java.lang.String', 'int']",
+                "when = 'ENTRY'",
+                "handler = 'handlers/PhaseRecorder.java'",
+                "",
+                "[[rules]]",
+                "id = 'ctor-both'",
+                "classes = ['" + TestTargets.OverloadAndPhaseTarget.class.getName() + "']",
+                "method = '<init>'",
+                "params = ['java.lang.String']",
+                "when = 'BOTH'",
+                "handler = 'handlers/PhaseRecorder.java'");
+        Files.write(manifest, entryOnlyOverloadToml.getBytes(StandardCharsets.UTF_8));
+
+        List<String> audits = new ArrayList<>();
+        RuleDispatcher.setAuditSink(audits::add);
+
+        this.manager = new DynamicRuleManager(instrumentation, bundleDir);
+        ReloadResult r1 = manager.reload();
+        assertTrue(r1.isSuccess(), () -> "Reload failed: " + r1.getErrorMessage());
+
+        // 1-arg overload is not matched by params = ['java.lang.String', 'int']
+        assertEquals("one:a", target.process("a"));
+        assertTrue(audits.isEmpty());
+
+        // 2-arg overload fires ENTRY only
+        assertEquals("two:b:3", target.process("b", 3));
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("ENTER"));
+
+        // 0-arg constructor is not matched; 1-arg constructor fires BOTH (ENTER + EXIT)
+        audits.clear();
+        new TestTargets.OverloadAndPhaseTarget();
+        assertTrue(audits.isEmpty());
+
+        TestTargets.OverloadAndPhaseTarget constructed = new TestTargets.OverloadAndPhaseTarget("hello");
+        assertEquals("hello", constructed.getLabel());
+        assertEquals(2, audits.size());
+        assertTrue(audits.get(0).endsWith("ENTER"));
+        assertTrue(audits.get(1).endsWith("EXIT"));
+
+        // Changing when from ENTRY -> EXIT must trigger delta retransformation
+        String exitOnlyToml = entryOnlyOverloadToml.replace("when = 'ENTRY'", "when = 'EXIT'");
+        Files.write(manifest, exitOnlyToml.getBytes(StandardCharsets.UTF_8));
+        ReloadResult r2 = manager.reload();
+        assertTrue(r2.isSuccess());
+        assertTrue(r2.isTargetsChanged());
+        assertTrue(r2.getRetransformedClasses().contains(TestTargets.OverloadAndPhaseTarget.class.getName()));
+
+        audits.clear();
+        target.process("c", 4);
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("EXIT"));
+    }
 }

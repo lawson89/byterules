@@ -249,4 +249,94 @@ class RuleDispatcherTest {
         Object nulled = RuleDispatcher.onExit("overrideNull", "sig", null, new Object[0], "original", null);
         assertNull(nulled);
     }
+
+    @Test
+    void auditRuleErrorsFailOpenWhileBlockRulesAndErrorsFailClosed() throws Throwable {
+        List<AuditEvent> events = new ArrayList<>();
+        RuleDispatcher.setAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                events.add(event);
+            }
+        });
+
+        AtomicInteger secondHandlerCalls = new AtomicInteger(0);
+        RuleHandler buggyAuditHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b1", "buggy-audit", RuleMetadata.ACTION_AUDIT, "audit");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                throw new NullPointerException("npe inside audit");
+            }
+        };
+        RuleHandler healthyAuditHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b1", "healthy-audit", RuleMetadata.ACTION_AUDIT, "ok");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                secondHandlerCalls.incrementAndGet();
+                ctx.enforce("healthy fired");
+            }
+        };
+
+        List<RuleHandler> handlers = new ArrayList<>();
+        handlers.add(buggyAuditHandler);
+        handlers.add(healthyAuditHandler);
+        Map<String, List<RuleHandler>> map = new HashMap<>();
+        map.put("op", handlers);
+        RuleDispatcher.setRegistry(RuleRegistry.ofMap(map));
+
+        RuleDispatcher.onEnter("op", String.class, "op()", null, new Object[0]);
+        assertEquals(1, secondHandlerCalls.get());
+        assertEquals(2, events.size());
+        assertEquals("ERROR", events.get(0).getAction());
+        assertEquals("b1:buggy-audit", events.get(0).getQualifiedRuleId());
+        assertTrue(events.get(0).getMessage().contains("NullPointerException"));
+        assertEquals("AUDIT", events.get(1).getAction());
+        assertEquals("healthy fired", events.get(1).getMessage());
+
+        // BLOCK rule throwing accidental RuntimeException still fails closed
+        RuleHandler buggyBlockHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b1", "buggy-block", RuleMetadata.ACTION_BLOCK, "block");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                throw new IllegalStateException("unexpected block bug");
+            }
+        };
+        RuleDispatcher.setRegistry(RuleRegistry.ofMap(Collections.singletonMap(
+                "op", Collections.singletonList(buggyBlockHandler))));
+        assertThrows(IllegalStateException.class, () ->
+                RuleDispatcher.onEnter("op", String.class, "op()", null, new Object[0]));
+
+        // AUDIT rule throwing RuleBlockedException or Error still propagates
+        RuleHandler errorAuditHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b1", "err-audit", RuleMetadata.ACTION_AUDIT, "audit");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                throw new AssertionError("fatal");
+            }
+        };
+        RuleDispatcher.setRegistry(RuleRegistry.ofMap(Collections.singletonMap(
+                "op", Collections.singletonList(errorAuditHandler))));
+        assertThrows(AssertionError.class, () ->
+                RuleDispatcher.onEnter("op", String.class, "op()", null, new Object[0]));
+    }
 }

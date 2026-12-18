@@ -13,6 +13,7 @@ public final class TargetMatcherSpec {
     private final String classRegex;
     private final Pattern classRegexPattern;
     private final String method;
+    private final List<String> params;
 
     public TargetMatcherSpec(
             List<String> classes,
@@ -20,6 +21,16 @@ public final class TargetMatcherSpec {
             String classRegex,
             Pattern classRegexPattern,
             String method) {
+        this(classes, supertype, classRegex, classRegexPattern, method, null);
+    }
+
+    public TargetMatcherSpec(
+            List<String> classes,
+            String supertype,
+            String classRegex,
+            Pattern classRegexPattern,
+            String method,
+            List<String> params) {
         if (classes == null) {
             this.classes = Collections.emptyList();
         } else {
@@ -32,6 +43,11 @@ public final class TargetMatcherSpec {
             throw new IllegalArgumentException("TargetMatcherSpec method must not be blank");
         }
         this.method = method.trim();
+        if (params == null) {
+            this.params = null;
+        } else {
+            this.params = Collections.unmodifiableList(new ArrayList<>(params));
+        }
         if (this.classes.isEmpty() && this.supertype == null && this.classRegexPattern == null) {
             throw new IllegalArgumentException(
                     "TargetMatcherSpec requires at least one of classes, supertype, or class_regex");
@@ -69,6 +85,10 @@ public final class TargetMatcherSpec {
         return method;
     }
 
+    public List<String> getParams() {
+        return params;
+    }
+
     public boolean hasClasses() {
         return !classes.isEmpty();
     }
@@ -79,6 +99,33 @@ public final class TargetMatcherSpec {
 
     public boolean hasClassRegex() {
         return classRegexPattern != null;
+    }
+
+    public boolean hasParams() {
+        return params != null;
+    }
+
+    public boolean isConstructor() {
+        return "<init>".equals(method);
+    }
+
+    public boolean matchesParameters(List<String> actualParamTypes) {
+        if (params == null) {
+            return true;
+        }
+        if (actualParamTypes == null) {
+            return false;
+        }
+        if (params.size() != actualParamTypes.size()) {
+            return false;
+        }
+        for (int i = 0; i < params.size(); i++) {
+            String expected = params.get(i);
+            if (!"*".equals(expected) && !expected.equals(actualParamTypes.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public boolean matchesClassName(String className) {
@@ -106,11 +153,12 @@ public final class TargetMatcherSpec {
         return Objects.equals(classes, that.classes)
                 && Objects.equals(supertype, that.supertype)
                 && Objects.equals(classRegex, that.classRegex)
-                && Objects.equals(method, that.method);
+                && Objects.equals(method, that.method)
+                && Objects.equals(params, that.params);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(classes, supertype, classRegex, method);
+        return Objects.hash(classes, supertype, classRegex, method, params);
     }
 }

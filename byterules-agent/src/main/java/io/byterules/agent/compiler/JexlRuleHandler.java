@@ -6,14 +6,15 @@ import io.byterules.agent.config.RuleAction;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleFiles;
 import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleBlockedException;
 import io.byterules.bootstrap.RuleHandler;
+import io.byterules.bootstrap.RuleMetadata;
 import org.apache.commons.jexl3.JexlArithmetic;
 import org.apache.commons.jexl3.JexlContext;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlException;
 import org.apache.commons.jexl3.JexlExpression;
 import org.apache.commons.jexl3.JexlScript;
-import org.apache.commons.jexl3.MapContext;
 
 import java.nio.file.Path;
 import java.util.Objects;
@@ -21,6 +22,7 @@ import java.util.Objects;
 public final class JexlRuleHandler implements RuleHandler {
 
     private final RuleDefinition rule;
+    private final RuleMetadata ruleMetadata;
     private final JexlArithmetic arithmetic;
     private final JexlExpression expression;
     private final JexlScript script;
@@ -31,6 +33,11 @@ public final class JexlRuleHandler implements RuleHandler {
             JexlExpression expression,
             JexlScript script) {
         this.rule = Objects.requireNonNull(rule, "rule must not be null");
+        this.ruleMetadata = new RuleMetadata(
+                rule.getBundleId(),
+                rule.getId(),
+                rule.getAction().name(),
+                rule.getMessage());
         this.arithmetic = Objects.requireNonNull(arithmetic, "arithmetic must not be null");
         this.expression = expression;
         this.script = script;
@@ -80,6 +87,11 @@ public final class JexlRuleHandler implements RuleHandler {
     }
 
     @Override
+    public RuleMetadata metadata() {
+        return ruleMetadata;
+    }
+
+    @Override
     public void onEnter(InvocationContext ctx) throws Throwable {
         if (rule.getWhen().isEntry()) {
             evaluateAndEnforce(ctx);
@@ -94,28 +106,39 @@ public final class JexlRuleHandler implements RuleHandler {
     }
 
     private void evaluateAndEnforce(InvocationContext ctx) {
-        JexlContext jexlContext = createContext(ctx);
-        final Object result;
-        if (expression != null) {
-            result = expression.evaluate(jexlContext);
-        } else {
-            result = script.execute(jexlContext);
+        boolean restoreRule = ctx.rule() == null;
+        RuleMetadata previousRule = null;
+        if (restoreRule) {
+            previousRule = ctx.setCurrentRule(ruleMetadata);
         }
+        try {
+            JexlContext jexlContext = new InvocationJexlContext(ctx);
+            final Object result;
+            if (expression != null) {
+                result = expression.evaluate(jexlContext);
+            } else {
+                result = script.execute(jexlContext);
+            }
 
-        RuleAction action = rule.getAction();
-        if (action == RuleAction.INJECT) {
-            return;
-        }
-        String message = resolveViolationMessage(result);
-        if (message == null) {
-            return;
-        }
+            RuleAction action = rule.getAction();
+            if (action == RuleAction.INJECT) {
+                return;
+            }
+            String message = resolveViolationMessage(result);
+            if (message == null) {
+                return;
+            }
 
-        if (action == RuleAction.AUDIT) {
-            ctx.audit(message);
-        } else if (action == RuleAction.BLOCK) {
-            ctx.audit(message);
-            throw new SecurityException(message);
+            if (action == RuleAction.AUDIT) {
+                ctx.audit(message);
+            } else if (action == RuleAction.BLOCK) {
+                ctx.audit(message);
+                throw new RuleBlockedException(rule.getBundleId(), rule.getId(), message);
+            }
+        } finally {
+            if (restoreRule) {
+                ctx.setCurrentRule(previousRule);
+            }
         }
     }
 
@@ -131,18 +154,5 @@ public final class JexlRuleHandler implements RuleHandler {
             return null;
         }
         return rule.getEffectiveMessage();
-    }
-
-    private static JexlContext createContext(InvocationContext ctx) {
-        MapContext context = new MapContext();
-        context.set("ctx", ctx);
-        context.set("self", ctx.self());
-        context.set("args", ctx.args());
-        context.set("signature", ctx.signature());
-        context.set("returnValue", ctx.returnValue());
-        context.set("thrown", ctx.thrown());
-        context.set("user", ctx.currentUser());
-        context.set("ruleContext", ctx.ruleContext());
-        return context;
     }
 }

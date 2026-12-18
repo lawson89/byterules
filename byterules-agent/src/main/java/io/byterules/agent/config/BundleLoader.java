@@ -66,6 +66,7 @@ public final class BundleLoader {
                     "supertype",
                     "class_regex",
                     "method",
+                    "params",
                     "when",
                     "mode",
                     "action",
@@ -451,7 +452,25 @@ public final class BundleLoader {
         }
 
         String method = requireNonBlankString(table, "method", ruleLabel);
-        return new TargetMatcherSpec(classes, supertype, classRegex, classRegexPattern, method);
+        List<String> params = null;
+        if (table.contains("params")) {
+            Object rawParams = table.get("params");
+            if (!(rawParams instanceof TomlArray)) {
+                throw new RuleConfigException(
+                        "Key 'params' must be an array of strings in " + ruleLabel);
+            }
+            TomlArray arr = (TomlArray) rawParams;
+            params = new ArrayList<>();
+            for (int i = 0; i < arr.size(); i++) {
+                Object elem = arr.get(i);
+                if (!(elem instanceof String) || ((String) elem).trim().isEmpty()) {
+                    throw new RuleConfigException(
+                            "Element params[" + i + "] must be a non-blank string in " + ruleLabel);
+                }
+                params.add(((String) elem).trim());
+            }
+        }
+        return new TargetMatcherSpec(classes, supertype, classRegex, classRegexPattern, method, params);
     }
 
     private HandlerSource parseHandlerSource(TomlTable table, String ruleLabel, Path baseDirectory) {

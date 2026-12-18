@@ -2,10 +2,18 @@ package io.byterules.agent.compiler;
 
 import io.byterules.agent.TestResources;
 import io.byterules.agent.config.RuleWhen;
+import io.byterules.agent.config.HandlerSource;
+import io.byterules.agent.config.RuleAction;
+import io.byterules.agent.config.RuleDefinition;
+import io.byterules.agent.config.RuleMode;
+import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleBlockedException;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.RuleHandler;
+import io.byterules.bootstrap.RuleMetadata;
+import java.util.Collections;
 import org.codehaus.janino.SimpleCompiler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -117,5 +125,47 @@ class JavaFileRuleCompilerTest {
                 RuleCompilationException.class,
                 () -> compiler.compileFile(notAHandler, RuleWhen.ENTRY, null));
         assertTrue(typeEx.getMessage().contains("RuleHandler"));
+    }
+
+    @Test
+    void supportsRuleMetadataConstructorInjectionAndActionEnforceToggling(@TempDir Path tempDir) throws Throwable {
+        Path javaFile = tempDir.resolve("MetaAwareGuard.java");
+        String src = String.join("\n",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleHandler;",
+                "import io.byterules.bootstrap.RuleMetadata;",
+                "public class MetaAwareGuard implements RuleHandler {",
+                "    private final RuleMetadata meta;",
+                "    public MetaAwareGuard(RuleMetadata meta) { this.meta = meta; }",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        ctx.enforce(\"enforced:\" + meta.getQualifiedId());",
+                "    }",
+                "}");
+        Files.write(javaFile, src.getBytes(StandardCharsets.UTF_8));
+
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.App"), null, null, null, "run");
+
+        RuleDefinition auditRule = new RuleDefinition(
+                "sec", "guard", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "default msg", HandlerSource.javaFile("MetaAwareGuard.java", javaFile));
+        RuleHandler auditHandler = compiler.compile(auditRule, null);
+        List<String> audits = new ArrayList<>();
+        auditHandler.onEnter(new InvocationContext("App#run", null, new Object[0], null, null, audits::add));
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).contains("[AUDIT]"));
+        assertTrue(audits.get(0).contains("[rule=sec:guard]"));
+        assertTrue(audits.get(0).endsWith("enforced:sec:guard"));
+
+        RuleDefinition blockRule = new RuleDefinition(
+                "sec", "guard", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK,
+                "default msg", HandlerSource.javaFile("MetaAwareGuard.java", javaFile));
+        RuleHandler blockHandler = compiler.compile(blockRule, null);
+        audits.clear();
+        RuleBlockedException ex = assertThrows(RuleBlockedException.class, () ->
+                blockHandler.onEnter(new InvocationContext("App#run", null, new Object[0], null, null, audits::add)));
+        assertEquals("enforced:sec:guard", ex.getMessage());
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).contains("[BLOCK]"));
     }
 }

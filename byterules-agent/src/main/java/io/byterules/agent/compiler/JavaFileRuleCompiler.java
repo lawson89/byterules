@@ -6,9 +6,11 @@ import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleFiles;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.bootstrap.RuleHandler;
+import io.byterules.bootstrap.RuleMetadata;
 import org.codehaus.commons.compiler.CompileException;
 import org.codehaus.janino.SimpleCompiler;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -34,8 +36,13 @@ public final class JavaFileRuleCompiler {
             throw new RuleCompilationException(
                     "Rule '" + rule.getQualifiedId() + "' has no resolved path for handler: " + source.getRawValue());
         }
+        RuleMetadata metadata = new RuleMetadata(
+                rule.getBundleId(),
+                rule.getId(),
+                rule.getAction().name(),
+                rule.getMessage());
         try {
-            return compileFile(javaFile, rule.getWhen(), parentClassLoader);
+            return compileFile(javaFile, rule.getWhen(), metadata, parentClassLoader);
         } catch (RuleCompilationException e) {
             throw new RuleCompilationException(
                     "Failed to compile handler for rule '" + rule.getQualifiedId() + "': " + e.getMessage(),
@@ -44,6 +51,14 @@ public final class JavaFileRuleCompiler {
     }
 
     public RuleHandler compileFile(Path javaFile, RuleWhen when, ClassLoader parentClassLoader) {
+        return compileFile(javaFile, when, null, parentClassLoader);
+    }
+
+    public RuleHandler compileFile(
+            Path javaFile,
+            RuleWhen when,
+            RuleMetadata metadata,
+            ClassLoader parentClassLoader) {
         if (javaFile == null) {
             throw new RuleCompilationException("javaFile must not be null");
         }
@@ -99,17 +114,35 @@ public final class JavaFileRuleCompiler {
         }
 
         Class<? extends RuleHandler> selected = selectHandlerClass(candidates, normalized);
-        final RuleHandler instance;
+        RuleHandler instance = instantiateHandler(selected, metadata, normalized);
+        return new PhaseAwareRuleHandler(instance, when, metadata);
+    }
+
+    private static RuleHandler instantiateHandler(
+            Class<? extends RuleHandler> selected,
+            RuleMetadata metadata,
+            Path normalized) {
+        if (metadata != null) {
+            try {
+                Constructor<? extends RuleHandler> metaCtor = selected.getDeclaredConstructor(RuleMetadata.class);
+                return metaCtor.newInstance(metadata);
+            } catch (NoSuchMethodException ignored) {
+                // Fall back to no-arg constructor
+            } catch (ReflectiveOperationException e) {
+                throw new RuleCompilationException(
+                        "Failed to instantiate RuleHandler '" + selected.getName()
+                                + "' with RuleMetadata constructor from '" + normalized + "'",
+                        e);
+            }
+        }
         try {
-            instance = selected.getDeclaredConstructor().newInstance();
+            return selected.getDeclaredConstructor().newInstance();
         } catch (ReflectiveOperationException e) {
             throw new RuleCompilationException(
                     "Failed to instantiate RuleHandler '" + selected.getName()
                             + "' from '" + normalized + "' (ensure a public no-arg constructor exists)",
                     e);
         }
-
-        return new PhaseAwareRuleHandler(instance, when);
     }
 
     private static Class<? extends RuleHandler> selectHandlerClass(

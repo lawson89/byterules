@@ -86,4 +86,47 @@ class DebouncedWatchServiceTest {
             assertTrue(reloadLatch.await(5L, TimeUnit.SECONDS));
         }
     }
+
+    @Test
+    void watchesNestedHandlerSubdirectoriesAndCancelsStaleWatchKeys(@TempDir Path tempDir) throws Exception {
+        Path bundleDir = tempDir.resolve("nested-bundle");
+        Path nestedHandlers = bundleDir.resolve("handlers").resolve("deep").resolve("pkg");
+        Files.createDirectories(nestedHandlers);
+        Files.write(
+                bundleDir.resolve("bundle.toml"),
+                "[bundle]\nid='b'\nname='B'\nversion='1.0.0'".getBytes(StandardCharsets.UTF_8));
+
+        Path extraDir = tempDir.resolve("extra-dir");
+        Files.createDirectories(extraDir);
+
+        AtomicInteger reloadCount = new AtomicInteger(0);
+        CountDownLatch firstReload = new CountDownLatch(1);
+        CountDownLatch secondReload = new CountDownLatch(2);
+        try (DebouncedWatchService watcher = new DebouncedWatchService(bundleDir, 80L, () -> {
+            reloadCount.incrementAndGet();
+            firstReload.countDown();
+            secondReload.countDown();
+        })) {
+            watcher.start(Collections.singletonList(extraDir));
+            assertTrue(watcher.isRunning());
+
+            // Modify file in pre-existing nested handlers subdirectory
+            Files.write(nestedHandlers.resolve("DeepGuard.java"), "class DeepGuard {}".getBytes(StandardCharsets.UTF_8));
+            assertTrue(firstReload.await(5L, TimeUnit.SECONDS));
+
+            // Remove extraDir from watched directories via updateWatchedDirectories
+            watcher.updateWatchedDirectories(Collections.emptyList());
+            int countBeforeStaleWrite = reloadCount.get();
+            Files.write(extraDir.resolve("Ignored.java"), "class Ignored {}".getBytes(StandardCharsets.UTF_8));
+            Thread.sleep(220L);
+            assertEquals(countBeforeStaleWrite, reloadCount.get());
+
+            // Create a brand-new nested subdirectory under handlers and add a .java file
+            Path newlyCreatedSubdir = nestedHandlers.resolve("sub");
+            Files.createDirectories(newlyCreatedSubdir);
+            Thread.sleep(100L);
+            Files.write(newlyCreatedSubdir.resolve("SubGuard.java"), "class SubGuard {}".getBytes(StandardCharsets.UTF_8));
+            assertTrue(secondReload.await(5L, TimeUnit.SECONDS));
+        }
+    }
 }

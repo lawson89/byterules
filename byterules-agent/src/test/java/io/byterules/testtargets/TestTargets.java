@@ -47,4 +47,28 @@ public final class TestTargets {
             return "original";
         }
     }
+
+    public static class OverloadAndPhaseTarget {
+        private final String label;
+
+        public OverloadAndPhaseTarget() {
+            this.label = "empty";
+        }
+
+        public OverloadAndPhaseTarget(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public String process(String input) {
+            return "one:" + input;
+        }
+
+        public String process(String input, int count) {
+            return "two:" + input + ":" + count;
+        }
+    }
 }

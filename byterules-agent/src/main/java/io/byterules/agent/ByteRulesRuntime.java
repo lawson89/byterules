@@ -93,7 +93,6 @@ final class ByteRulesRuntime {
         }
         ByteRulesJmxRegistrar.unregister();
         ruleManager.shutdown();
-        ByteRulesStatus.reset();
         System.clearProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY);
     }
 

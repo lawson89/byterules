@@ -9,8 +9,16 @@ import io.byterules.bootstrap.RuleHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.byterules.agent.config.HandlerSource;
+import io.byterules.agent.config.RuleAction;
+import io.byterules.agent.config.RuleDefinition;
+import io.byterules.agent.config.RuleMode;
+import io.byterules.agent.config.RuleWhen;
+import io.byterules.agent.config.TargetMatcherSpec;
+import org.codehaus.janino.SimpleCompiler;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -84,5 +92,75 @@ class MatchingRuleRegistryTest {
         assertTrue(MatchingRuleRegistry.hasSupertype(OrderService.class, ServiceContract.class.getName()));
         assertFalse(MatchingRuleRegistry.hasSupertype(OrderService.class, Runnable.class.getName()));
         assertFalse(MatchingRuleRegistry.hasSupertype(null, ServiceContract.class.getName()));
+    }
+
+    @Test
+    void matchesOverloadsStaticTargetClassAndIsolatesClassLoaders() throws Exception {
+        TargetMatcherSpec oneArg = new TargetMatcherSpec(
+                Collections.singletonList(BaseService.class.getName()),
+                null, null, null, "execute", Collections.singletonList("java.lang.String"));
+        TargetMatcherSpec twoArgWildcard = new TargetMatcherSpec(
+                Collections.singletonList(BaseService.class.getName()),
+                null, null, null, "execute", Arrays.asList("java.lang.String", "*"));
+        TargetMatcherSpec supertypeStatic = new TargetMatcherSpec(
+                Collections.emptyList(),
+                ServiceContract.class.getName(),
+                null, null, "staticOp", null);
+
+        List<CompiledRule> compiled = new ArrayList<>();
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "b", "B", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT);
+        RuleHandler h1 = new RuleHandler() {};
+        RuleHandler h2 = new RuleHandler() {};
+        RuleHandler hStatic = new RuleHandler() {};
+
+        compiled.add(new CompiledRule(meta, new RuleDefinition(
+                "b", "r1", true, oneArg, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                HandlerSource.jexlExpr("true")), h1));
+        compiled.add(new CompiledRule(meta, new RuleDefinition(
+                "b", "r2", true, twoArgWildcard, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                HandlerSource.jexlExpr("true")), h2));
+        compiled.add(new CompiledRule(meta, new RuleDefinition(
+                "b", "r3", true, supertypeStatic, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                HandlerSource.jexlExpr("true")), hStatic));
+
+        MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiled, Collections.emptyMap());
+
+        InvocationContext staticCtx = new InvocationContext(
+                "OrderService.staticOp", OrderService.class, null, new Object[0], null, null, null);
+        List<RuleHandler> staticMatched = registry.resolveHandlers(
+                OrderService.class.getName() + "#staticOp()", staticCtx);
+        assertEquals(Collections.singletonList(hStatic), staticMatched);
+
+        List<RuleHandler> oneArgMatched = registry.resolveHandlers(
+                BaseService.class.getName() + "#execute(java.lang.String)",
+                new InvocationContext("sig", new BaseService(), new Object[]{"x"}));
+        assertEquals(Collections.singletonList(h1), oneArgMatched);
+
+        List<RuleHandler> twoArgMatched = registry.resolveHandlers(
+                BaseService.class.getName() + "#execute(java.lang.String,int)",
+                new InvocationContext("sig", new BaseService(), new Object[]{"x", 1}));
+        assertEquals(Collections.singletonList(h2), twoArgMatched);
+
+        // Multi-ClassLoader isolation: same class name 'dynamic.SameNameTarget' in two ClassLoaders
+        SimpleCompiler c1 = new SimpleCompiler();
+        c1.setParentClassLoader(MatchingRuleRegistryTest.class.getClassLoader());
+        c1.cook("SameNameTarget.java",
+                "package dynamic; public class SameNameTarget implements "
+                        + ServiceContract.class.getName().replace('$', '.')
+                        + " { public String execute(String s) { return s; } public static void staticOp() {} }");
+        Class<?> clsWithSupertype = c1.getClassLoader().loadClass("dynamic.SameNameTarget");
+
+        SimpleCompiler c2 = new SimpleCompiler();
+        c2.setParentClassLoader(MatchingRuleRegistryTest.class.getClassLoader());
+        c2.cook("SameNameTarget.java",
+                "package dynamic; public class SameNameTarget { public static void staticOp() {} }");
+        Class<?> clsWithoutSupertype = c2.getClassLoader().loadClass("dynamic.SameNameTarget");
+
+        assertEquals(1, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()",
+                new InvocationContext("sig", clsWithSupertype, null, new Object[0], null, null, null)).size());
+        assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()",
+                new InvocationContext("sig", clsWithoutSupertype, null, new Object[0], null, null, null)).size());
     }
 }

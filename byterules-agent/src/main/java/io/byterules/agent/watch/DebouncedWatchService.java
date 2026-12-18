@@ -5,13 +5,17 @@ import io.byterules.agent.config.BundleLoader;
 import java.io.IOException;
 import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.FileSystems;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -118,11 +122,27 @@ public final class DebouncedWatchService implements AutoCloseable {
             if (!running.get() || watchService == null) {
                 return;
             }
-            registerDefaultDirectories();
+            Set<Path> desiredDirs = new LinkedHashSet<>(defaultWatchedDirectories(bundlePaths));
             if (directories != null) {
                 for (Path dir : directories) {
-                    registerDirectoryIfPresent(dir);
+                    if (dir != null) {
+                        desiredDirs.add(dir.toAbsolutePath().normalize());
+                    }
                 }
+            }
+            Iterator<Map.Entry<WatchKey, Path>> iterator = keyToDirectory.entrySet().iterator();
+            while (iterator.hasNext()) {
+                Map.Entry<WatchKey, Path> entry = iterator.next();
+                Path watchedPath = entry.getValue();
+                if (!desiredDirs.contains(watchedPath)) {
+                    entry.getKey().cancel();
+                    registeredDirectories.remove(watchedPath);
+                    iterator.remove();
+                }
+            }
+            registerDefaultDirectories();
+            for (Path dir : desiredDirs) {
+                registerDirectoryIfPresent(dir);
             }
         }
     }
@@ -202,13 +222,28 @@ public final class DebouncedWatchService implements AutoCloseable {
 
     private static void addBundleDirectoryAndSubdirs(Path bundleDir, Set<Path> dirs) {
         dirs.add(bundleDir);
-        Path handlersDir = bundleDir.resolve("handlers");
-        if (Files.isDirectory(handlersDir)) {
-            dirs.add(handlersDir);
+        addSubtreeDirectories(bundleDir.resolve("handlers"), dirs);
+        addSubtreeDirectories(bundleDir.resolve("scripts"), dirs);
+    }
+
+    private static void addSubtreeDirectories(Path rootDir, Set<Path> dirs) {
+        if (!Files.isDirectory(rootDir)) {
+            return;
         }
-        Path scriptsDir = bundleDir.resolve("scripts");
-        if (Files.isDirectory(scriptsDir)) {
-            dirs.add(scriptsDir);
+        try {
+            Files.walkFileTree(rootDir, new SimpleFileVisitor<Path>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                    Path fileName = dir.getFileName();
+                    if (fileName != null && fileName.toString().startsWith(".")) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    dirs.add(dir.toAbsolutePath().normalize());
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException ex) {
+            LOGGER.log(Level.FINE, "Unable to walk directory subtree " + rootDir, ex);
         }
     }
 
@@ -278,14 +313,22 @@ public final class DebouncedWatchService implements AutoCloseable {
 
                 if (watchedDir != null) {
                     Path candidate = watchedDir.resolve(changedNamePath).toAbsolutePath().normalize();
-                    if (kind == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(candidate)) {
-                        if ("handlers".equals(fileName) || "scripts".equals(fileName)) {
+                    if (kind == StandardWatchEventKinds.ENTRY_CREATE
+                            && Files.isDirectory(candidate)
+                            && !fileName.startsWith(".")) {
+                        if (containerRootDirectories.contains(watchedDir)) {
                             registerDirectoryIfPresent(candidate);
-                        } else if (containerRootDirectories.contains(watchedDir)) {
-                            registerDirectoryIfPresent(candidate);
-                            registerDirectoryIfPresent(candidate.resolve("handlers"));
-                            registerDirectoryIfPresent(candidate.resolve("scripts"));
+                            Set<Path> subDirs = new LinkedHashSet<>();
+                            addSubtreeDirectories(candidate.resolve("handlers"), subDirs);
+                            addSubtreeDirectories(candidate.resolve("scripts"), subDirs);
+                            for (Path subDir : subDirs) {
+                                registerDirectoryIfPresent(subDir);
+                            }
                             if (Files.isRegularFile(candidate.resolve(BundleLoader.MANIFEST_FILE_NAME))) {
+                                shouldTrigger = true;
+                            }
+                        } else {
+                            if (registerDirectoryTreeAndCheckRelevantFiles(candidate)) {
                                 shouldTrigger = true;
                             }
                         }
@@ -311,6 +354,35 @@ public final class DebouncedWatchService implements AutoCloseable {
                 scheduleReload();
             }
         }
+    }
+
+    private boolean registerDirectoryTreeAndCheckRelevantFiles(Path rootDir) {
+        final boolean[] foundRelevant = new boolean[]{false};
+        try {
+            Files.walkFileTree(rootDir, new SimpleFileVisitor<Path>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                    Path name = dir.getFileName();
+                    if (name != null && name.toString().startsWith(".")) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    registerDirectoryIfPresent(dir);
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    Path name = file.getFileName();
+                    if (name != null && isRelevantFileChange(name.toString())) {
+                        foundRelevant[0] = true;
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException ex) {
+            LOGGER.log(Level.FINE, "Unable to inspect created directory " + rootDir, ex);
+        }
+        return foundRelevant[0];
     }
 
     private boolean isRelevantFileChange(String fileName) {
