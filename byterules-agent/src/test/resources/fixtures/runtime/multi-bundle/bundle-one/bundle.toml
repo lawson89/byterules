@@ -1,0 +1,25 @@
+[bundle]
+id = 'io.byterules.sample.one'
+name = 'Sample Bundle One'
+version = '1.0.0'
+
+[[rules]]
+id = 'audit-void-exact'
+classes = ['io.byterules.testtargets.TestTargets$AuditSampleTarget']
+method = 'doWork'
+expr = 'ctx.audit(ctx.currentUser() + ":" + ctx.arg(0))'
+
+[[rules]]
+id = 'override-int-exit'
+classes = ['io.byterules.testtargets.TestTargets$AuditSampleTarget']
+method = 'compute'
+when = 'EXIT'
+handler = 'handlers/OverrideReturnHandler.java'
+
+[[rules]]
+id = 'block-static-regex'
+class_regex = '.*\$AuditSampleTarget$'
+method = 'greet'
+action = 'BLOCK'
+message = 'Static greet blocked'
+expr = 'ctx.arg(0) == "forbidden"'

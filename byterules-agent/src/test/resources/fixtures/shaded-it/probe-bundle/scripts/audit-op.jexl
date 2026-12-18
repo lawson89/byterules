@@ -1,0 +1,1 @@
+'audited user=' + ctx.currentUser() + ' payload=' + args[0]

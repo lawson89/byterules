@@ -1,0 +1,17 @@
+[bundle]
+id = 'io.byterules.gating'
+name = 'Gating'
+version = '1.0.0'
+
+[[rules]]
+id = 'sec-rule'
+classes = ['com.example.App']
+method = 'run'
+expr = 'true'
+
+[[rules]]
+id = 'test-rule'
+classes = ['com.example.App']
+method = 'run'
+mode = 'TEST'
+expr = 'true'

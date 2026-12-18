@@ -1,5 +1,6 @@
 package io.byterules.agent.compiler;
 
+import io.byterules.agent.TestResources;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.RuleAction;
 import io.byterules.agent.config.RuleDefinition;
@@ -16,8 +17,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -113,13 +112,9 @@ class JexlRuleHandlerTest {
 
     @Test
     void compilesAndExecutesStandaloneJexlScript(@TempDir Path tempDir) throws Throwable {
-        Path scriptFile = tempDir.resolve("check.jexl");
-        String script = ""
-                + "var total = args[0] + args[1];\n"
-                + "ruleContext.put('lastTotal', total);\n"
-                + "ctx.ruleContext().put('viaCtx', total);\n"
-                + "total > 100;\n";
-        Files.write(scriptFile, script.getBytes(StandardCharsets.UTF_8));
+        Path scriptFile = TestResources.copyTo(
+                "fixtures/compiler/jexl/check.jexl",
+                tempDir.resolve("check.jexl"));
 
         TargetMatcherSpec target = new TargetMatcherSpec(
                 Collections.singletonList("com.example.Calc"), null, null, null, "sum");
@@ -229,17 +224,9 @@ class JexlRuleHandlerTest {
     void supportsCustomStringReturnMessageForAuditAndBlock(@TempDir Path tempDir) throws Throwable {
         TargetMatcherSpec target = new TargetMatcherSpec(
                 Collections.singletonList("com.example.Sql"), null, null, null, "query");
-        Path scriptFile = tempDir.resolve("custom-audit.jexl");
-        Files.write(
-                scriptFile,
-                java.util.Arrays.asList(
-                        "if (args != null && size(args) > 0 && args[0] != null) {",
-                        "    var input = args[0].toString();",
-                        "    if (input.contains('union')) {",
-                        "        return 'Suspicious: ' + input;",
-                        "    }",
-                        "}"),
-                StandardCharsets.UTF_8);
+        Path scriptFile = TestResources.copyTo(
+                "fixtures/compiler/jexl/custom-audit.jexl",
+                tempDir.resolve("custom-audit.jexl"));
 
         RuleDefinition auditRule = new RuleDefinition(
                 "test-bundle",

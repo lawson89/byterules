@@ -1,5 +1,6 @@
 package io.byterules.agent.compiler;
 
+import io.byterules.agent.TestResources;
 import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.BundleSet;
 import io.byterules.agent.config.RuleBundle;
@@ -34,31 +35,8 @@ class MatchingRuleRegistryTest {
     }
 
     @Test
-    void resolvesExactSupertypeAndRegexInDeterministicOrder(@TempDir Path tempDir) {
-        String toml = String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.registry.test'",
-                "name = 'Registry Test'",
-                "version = '1.0.0'",
-                "",
-                "[[rules]]",
-                "id = 'rule-1-exact'",
-                "classes = ['" + OrderService.class.getName() + "']",
-                "method = 'execute'",
-                "expr = 'ctx.audit(\"exact\")'",
-                "",
-                "[[rules]]",
-                "id = 'rule-2-supertype'",
-                "supertype = '" + ServiceContract.class.getName() + "'",
-                "method = 'execute'",
-                "expr = 'ctx.audit(\"supertype\")'",
-                "",
-                "[[rules]]",
-                "id = 'rule-3-regex'",
-                "class_regex = '.*\\$OrderService$'",
-                "method = 'execute'",
-                "expr = 'ctx.audit(\"regex\")'"
-        );
+    void resolvesExactSupertypeAndRegexInDeterministicOrder(@TempDir Path tempDir) throws Exception {
+        String toml = TestResources.readString("fixtures/compiler/registry/bundle.toml");
 
         BundleLoader loader = new BundleLoader();
         RuleBundle bundle = loader.parseBundle(toml, tempDir, false);

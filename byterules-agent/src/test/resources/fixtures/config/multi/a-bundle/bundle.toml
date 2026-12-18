@@ -1,0 +1,9 @@
+[bundle]
+id = 'io.byterules.a'
+name = 'Bundle A'
+version = '1.0.0'
+[[rules]]
+id = 'shared-rule-id'
+classes = ['com.example.A']
+method = 'a'
+expr = 'true'

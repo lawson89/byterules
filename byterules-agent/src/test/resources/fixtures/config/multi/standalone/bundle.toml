@@ -1,0 +1,9 @@
+[bundle]
+id = 'io.byterules.standalone'
+name = 'Standalone'
+version = '1.0.0'
+[[rules]]
+id = 'shared-rule-id'
+classes = ['com.example.C']
+method = 'c'
+expr = 'true'

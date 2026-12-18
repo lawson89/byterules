@@ -1,0 +1,11 @@
+[bundle]
+id = 'io.byterules.disabled'
+name = 'Disabled Bundle'
+version = '1.0.0'
+enabled = false
+
+[[rules]]
+id = 'should-not-compile'
+classes = ['com.example.Never']
+method = 'nope'
+handler = 'handlers/Missing.java'

@@ -1,0 +1,13 @@
+# Header comment
+[bundle]
+id = "io.byterules.test.sample"
+name = "Sample Bundle"
+version = "1.0.0"
+enabled = true # keep comment
+
+[[rules]]
+id = "r1"
+enabled = true
+classes = ["java.lang.Object"]
+method = "toString"
+expr = "false"

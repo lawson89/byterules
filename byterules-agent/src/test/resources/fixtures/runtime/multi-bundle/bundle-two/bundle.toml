@@ -1,0 +1,18 @@
+[bundle]
+id = 'io.byterules.sample.two'
+name = 'Sample Bundle Two'
+version = '1.0.0'
+
+[[rules]]
+id = 'supertype-audit'
+supertype = 'io.byterules.testtargets.TestTargets$PaymentGateway'
+method = 'charge'
+expr = 'ctx.audit("pay:" + ctx.arg(0) + ":" + ctx.arg(1))'
+
+[[rules]]
+id = 'supertype-block'
+supertype = 'io.byterules.testtargets.TestTargets$PaymentGateway'
+method = 'charge'
+action = 'BLOCK'
+message = 'High amount blocked'
+expr = 'ctx.arg(1) > 1000'

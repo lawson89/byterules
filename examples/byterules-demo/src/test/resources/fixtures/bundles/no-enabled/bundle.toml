@@ -1,0 +1,10 @@
+[bundle]
+id = "io.byterules.test.missing"
+name = "Missing Enabled"
+version = "1.0.0"
+
+[[rules]]
+id = "r1"
+classes = ["java.lang.Object"]
+method = "toString"
+expr = "false"

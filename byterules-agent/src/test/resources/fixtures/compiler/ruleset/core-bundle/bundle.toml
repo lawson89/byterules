@@ -1,0 +1,26 @@
+[bundle]
+id = 'io.byterules.test'
+name = 'Test Bundle'
+version = '1.0.0'
+
+[[rules]]
+id = 'socket-guard'
+classes = ['java.net.Socket']
+method = 'connect'
+handler = 'handlers/SocketGuard.java'
+
+[[rules]]
+id = 'disabled-rule'
+enabled = false
+classes = ['com.example.Disabled']
+method = 'broken'
+handler = 'handlers/DoesNotExist.java'
+
+[[rules]]
+id = 'test-only-rule'
+classes = ['com.example.TestTarget']
+method = 'ping'
+mode = 'TEST'
+action = 'BLOCK'
+message = 'Blocked in test mode'
+expr = 'true'

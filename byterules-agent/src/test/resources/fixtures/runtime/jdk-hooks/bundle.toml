@@ -1,0 +1,19 @@
+[bundle]
+id = 'io.byterules.jdk.hooks'
+name = 'JDK Hooks'
+version = '1.0.0'
+default_action = 'BLOCK'
+
+[[rules]]
+id = 'base64-decode-audit'
+classes = ['java.util.Base64$Decoder']
+method = 'decode'
+message = 'Base64 decode blocked by ByteRules'
+expr = 'ctx.argCount() == 1 && ctx.arg(0) == "blocked"'
+
+[[rules]]
+id = 'process-builder-block'
+classes = ['java.lang.ProcessBuilder']
+method = 'start'
+message = 'ProcessBuilder.start blocked'
+expr = 'true'

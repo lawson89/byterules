@@ -18,6 +18,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
+import io.byterules.agent.TestResources;
 import io.byterules.testtargets.ShadedAgentProbeMain;
 import java.util.jar.JarFile;
 import org.junit.jupiter.api.Test;
@@ -87,81 +88,13 @@ class ShadedAgentJavaAgentIT {
     }
 
     private static Path createProbeBundle(Path bundleDir) throws IOException {
-        Path handlersDir = bundleDir.resolve("handlers");
-        Path scriptsDir = bundleDir.resolve("scripts");
-        Files.createDirectories(handlersDir);
-        Files.createDirectories(scriptsDir);
-
-        String q = String.valueOf('"');
-        String manifest = String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.it.probe'",
-                "name = 'Integration Probe Bundle'",
-                "version = '0.1.0'",
-                "enabled = true",
-                "default_mode = 'SECURITY'",
-                "default_action = 'AUDIT'",
-                "",
-                "[[rules]]",
-                "id = 'block-shell'",
-                "classes = ['java.lang.ProcessBuilder']",
-                "method = 'start'",
-                "when = 'ENTRY'",
-                "action = 'BLOCK'",
-                "handler = 'handlers/BlockShellExecProbeHandler.java'",
-                "",
-                "[[rules]]",
-                "id = 'block-jndi'",
-                "supertype = 'javax.naming.Context'",
-                "method = 'lookup'",
-                "when = 'ENTRY'",
-                "action = 'BLOCK'",
-                "expr = " + q + "args != null && size(args) > 0 && args[0] != null && args[0].toString().startsWith('ldap://') ? 'Blocked remote JNDI: ' + args[0] : false" + q,
-                "",
-                "[[rules]]",
-                "id = 'audit-op'",
-                "classes = ['io.byterules.testtargets.ShadedAgentProbeMain$ProbeService']",
-                "method = 'sensitiveOp'",
-                "when = 'ENTRY'",
-                "action = 'AUDIT'",
-                "script = 'scripts/audit-op.jexl'",
-                "",
-                "[[rules]]",
-                "id = 'inject-greet'",
-                "classes = ['io.byterules.testtargets.ShadedAgentProbeMain$ProbeService']",
-                "method = 'greet'",
-                "when = 'EXIT'",
-                "action = 'INJECT'",
-                "expr = " + q + "ctx.setReturnValue('injected:' + args[0])" + q,
-                "",
-                "[[rules]]",
-                "id = 'chaos-fault'",
-                "classes = ['io.byterules.testtargets.ShadedAgentProbeMain$ProbeService']",
-                "method = 'chaosCheck'",
-                "when = 'ENTRY'",
-                "mode = 'TEST'",
-                "action = 'BLOCK'",
-                "message = 'Chaos fault injected'",
-                "expr = 'true'"
-        ) + "\n";
-        Files.write(bundleDir.resolve("bundle.toml"), manifest.getBytes(StandardCharsets.UTF_8));
-
-        String javaHandler = String.join("\n",
-                "import io.byterules.bootstrap.InvocationContext;",
-                "import io.byterules.bootstrap.RuleHandler;",
-                "",
-                "public final class BlockShellExecProbeHandler implements RuleHandler {",
-                "    public void onEnter(InvocationContext ctx) {",
-                "        throw new SecurityException(" + q + "Shell execution blocked by shaded Janino handler" + q + ");",
-                "    }",
-                "}"
-        ) + "\n";
-        Files.write(handlersDir.resolve("BlockShellExecProbeHandler.java"), javaHandler.getBytes(StandardCharsets.UTF_8));
-
-        String jexlScript = "'audited user=' + ctx.currentUser() + ' payload=' + args[0]\n";
-        Files.write(scriptsDir.resolve("audit-op.jexl"), jexlScript.getBytes(StandardCharsets.UTF_8));
-
-        return bundleDir;
+        return TestResources.copyFiles(
+                "fixtures/shaded-it/probe-bundle",
+                bundleDir,
+                "bundle.toml",
+                "handlers/BlockShellExecProbeHandler.java",
+                "scripts/audit-op.jexl"
+        );
     }
 
     private static ProcessResult runProbeJvm(

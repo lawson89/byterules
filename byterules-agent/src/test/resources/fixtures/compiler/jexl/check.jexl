@@ -1,0 +1,4 @@
+var total = args[0] + args[1];
+ruleContext.put('lastTotal', total);
+ctx.ruleContext().put('viaCtx', total);
+total > 100;

@@ -1,0 +1,11 @@
+[bundle]
+id = 'io.byterules.hotreload'
+name = 'Hot Reload'
+version = '1.0.0'
+
+[[rules]]
+id = 'beta-rule'
+classes = ['io.byterules.testtargets.TestTargets$HotReloadTargetBeta']
+method = 'pong'
+when = 'EXIT'
+expr = 'ctx.setReturnValue("beta-hooked")'

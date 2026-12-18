@@ -36,6 +36,7 @@ public final class DemoServer implements AutoCloseable {
 
     private static final String HTMX_RESOURCE =
             "META-INF/resources/webjars/htmx.org/2.0.11/dist/htmx.min.js";
+    private static final String CSS_RESOURCE = "static/demo.css";
     private static final String TEST_MODE_PROPERTY = "byterules.test.enabled";
 
     private final HttpServer server;
@@ -50,6 +51,7 @@ public final class DemoServer implements AutoCloseable {
     private final CustomerService customerService;
     private final HtmlRenderer renderer;
     private final byte[] htmxBytes;
+    private final byte[] cssBytes;
 
     public DemoServer(
             int port,
@@ -65,6 +67,7 @@ public final class DemoServer implements AutoCloseable {
         this.customerService = new CustomerService();
         this.renderer = new HtmlRenderer();
         this.htmxBytes = loadResourceBytes(HTMX_RESOURCE);
+        this.cssBytes = loadResourceBytes(CSS_RESOURCE);
 
         this.server = HttpServer.create(new InetSocketAddress(port), 0);
         final AtomicInteger threadCounter = new AtomicInteger(1);
@@ -97,6 +100,7 @@ public final class DemoServer implements AutoCloseable {
     private void registerRoutes() {
         server.createContext("/", exchange -> handleGet(exchange, this::handleDashboard));
         server.createContext("/static/htmx.min.js", exchange -> handleGet(exchange, this::handleHtmxAsset));
+        server.createContext("/static/demo.css", exchange -> handleGet(exchange, this::handleCssAsset));
         server.createContext("/partials/status", exchange -> handleGet(exchange, this::handleStatusPartial));
         server.createContext("/partials/audit", exchange -> handleGet(exchange, this::handleAuditPartial));
 
@@ -131,6 +135,14 @@ public final class DemoServer implements AutoCloseable {
             return;
         }
         sendBytes(exchange, 200, "application/javascript; charset=utf-8", htmxBytes);
+    }
+
+    private void handleCssAsset(HttpExchange exchange) throws IOException {
+        if (cssBytes.length == 0) {
+            sendText(exchange, 404, "text/plain; charset=utf-8", "demo.css not found on classpath");
+            return;
+        }
+        sendBytes(exchange, 200, "text/css; charset=utf-8", cssBytes);
     }
 
     private void handleStatusPartial(HttpExchange exchange) throws IOException {

@@ -1,0 +1,16 @@
+[bundle]
+id = 'io.byterules.broken'
+name = 'Broken'
+version = '1.0.0'
+
+[[rules]]
+id = 'valid-rule'
+classes = ['com.example.A']
+method = 'a'
+expr = 'true'
+
+[[rules]]
+id = 'broken-rule'
+classes = ['com.example.B']
+method = 'b'
+handler = 'missing/Broken.java'

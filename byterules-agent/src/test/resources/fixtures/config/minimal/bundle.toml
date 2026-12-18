@@ -1,0 +1,11 @@
+[bundle]
+id = 'io.byterules.minimal'
+name = 'Minimal'
+version = '0.1.0'
+date = '2026-12-18'
+
+[[rules]]
+id = 'r1'
+classes = ['com.example.App']
+method = 'run'
+expr = 'true'

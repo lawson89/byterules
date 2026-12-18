@@ -1,0 +1,49 @@
+[bundle]
+id = 'io.byterules.it.probe'
+name = 'Integration Probe Bundle'
+version = '0.1.0'
+enabled = true
+default_mode = 'SECURITY'
+default_action = 'AUDIT'
+
+[[rules]]
+id = 'block-shell'
+classes = ['java.lang.ProcessBuilder']
+method = 'start'
+when = 'ENTRY'
+action = 'BLOCK'
+handler = 'handlers/BlockShellExecProbeHandler.java'
+
+[[rules]]
+id = 'block-jndi'
+supertype = 'javax.naming.Context'
+method = 'lookup'
+when = 'ENTRY'
+action = 'BLOCK'
+expr = "args != null && size(args) > 0 && args[0] != null && args[0].toString().startsWith('ldap://') ? 'Blocked remote JNDI: ' + args[0] : false"
+
+[[rules]]
+id = 'audit-op'
+classes = ['io.byterules.testtargets.ShadedAgentProbeMain$ProbeService']
+method = 'sensitiveOp'
+when = 'ENTRY'
+action = 'AUDIT'
+script = 'scripts/audit-op.jexl'
+
+[[rules]]
+id = 'inject-greet'
+classes = ['io.byterules.testtargets.ShadedAgentProbeMain$ProbeService']
+method = 'greet'
+when = 'EXIT'
+action = 'INJECT'
+expr = "ctx.setReturnValue('injected:' + args[0])"
+
+[[rules]]
+id = 'chaos-fault'
+classes = ['io.byterules.testtargets.ShadedAgentProbeMain$ProbeService']
+method = 'chaosCheck'
+when = 'ENTRY'
+mode = 'TEST'
+action = 'BLOCK'
+message = 'Chaos fault injected'
+expr = 'true'

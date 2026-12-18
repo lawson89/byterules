@@ -20,7 +20,6 @@ import java.io.PrintStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -83,14 +82,9 @@ class DemoServerAndServicesTest {
 
     @Test
     void demoServerServesDashboardAssetsAndEndpoints() throws Exception {
-        Path bundleDir = tempDir.resolve("demo-bundle");
-        Files.createDirectories(bundleDir);
-        Files.write(bundleDir.resolve("bundle.toml"), (
-                "[bundle]\n"
-                        + "id = \"io.byterules.demo.test\"\n"
-                        + "name = \"Test Bundle\"\n"
-                        + "version = \"1.0.0\"\n"
-                        + "enabled = true\n").getBytes(StandardCharsets.UTF_8));
+        DemoTestResources.copyTo(
+                "fixtures/bundles/demo-bundle/bundle.toml",
+                tempDir.resolve("demo-bundle").resolve("bundle.toml"));
 
         BundleManager manager = new BundleManager(tempDir);
         AuditLogBuffer buffer = new AuditLogBuffer(20, new PrintStream(new ByteArrayOutputStream()));
@@ -102,10 +96,15 @@ class DemoServerAndServicesTest {
             HttpResponse dashboard = get(baseUrl + "/");
             assertEquals(200, dashboard.status);
             assertTrue(dashboard.body.contains("ByteRules Interactive Demo"));
+            assertTrue(dashboard.body.contains("/static/demo.css"));
 
             HttpResponse htmx = get(baseUrl + "/static/htmx.min.js");
             assertEquals(200, htmx.status);
             assertTrue(htmx.body.length() > 1000);
+
+            HttpResponse css = get(baseUrl + "/static/demo.css");
+            assertEquals(200, css.status);
+            assertTrue(css.body.contains(".topbar"));
 
             HttpResponse statusPartial = get(baseUrl + "/partials/status");
             assertEquals(200, statusPartial.status);

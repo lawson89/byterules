@@ -15,7 +15,6 @@ import javax.management.ObjectName;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
 import java.lang.management.ManagementFactory;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -67,21 +66,9 @@ class ByteRulesAgentTest {
         Instrumentation inst = ByteBuddyAgent.install();
         Path bundleDir = tempDir.resolve("attach-bundle");
         Files.createDirectories(bundleDir);
-        Path manifest = bundleDir.resolve("bundle.toml");
-        String tomlV1 = String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.attach'",
-                "name = 'Attach Test'",
-                "version = '1.0.0'",
-                "",
-                "[[rules]]",
-                "id = 'attach-v1'",
-                "classes = ['" + TestTargets.AgentAttachTarget.class.getName() + "']",
-                "method = 'value'",
-                "when = 'EXIT'",
-                "expr = 'ctx.setReturnValue(\"attached-v1\")'"
-        );
-        Files.write(manifest, tomlV1.getBytes(StandardCharsets.UTF_8));
+        Path manifest = TestResources.copyTo(
+                "fixtures/agent/attach-v1.toml",
+                bundleDir.resolve("bundle.toml"));
 
         TestTargets.AgentAttachTarget target = new TestTargets.AgentAttachTarget();
         assertEquals("original", target.value());
@@ -97,20 +84,7 @@ class ByteRulesAgentTest {
         assertEquals("attached-v1", target.value());
 
         // Duplicate agentmain call reloads updated rules without re-initializing
-        String tomlV2 = String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.attach'",
-                "name = 'Attach Test'",
-                "version = '1.0.1'",
-                "",
-                "[[rules]]",
-                "id = 'attach-v2'",
-                "classes = ['" + TestTargets.AgentAttachTarget.class.getName() + "']",
-                "method = 'value'",
-                "when = 'EXIT'",
-                "expr = 'ctx.setReturnValue(\"attached-v2\")'"
-        );
-        Files.write(manifest, tomlV2.getBytes(StandardCharsets.UTF_8));
+        TestResources.copyTo("fixtures/agent/attach-v2.toml", manifest);
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=false", inst);
         assertEquals("attached-v2", target.value());
         assertEquals("1.0.1", ByteRulesStatus.current().getBundles().get(0).getVersion());

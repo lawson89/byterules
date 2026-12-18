@@ -1,0 +1,22 @@
+[bundle]
+id = 'io.byterules.registry.test'
+name = 'Registry Test'
+version = '1.0.0'
+
+[[rules]]
+id = 'rule-1-exact'
+classes = ['io.byterules.agent.compiler.MatchingRuleRegistryTest$OrderService']
+method = 'execute'
+expr = 'ctx.audit("exact")'
+
+[[rules]]
+id = 'rule-2-supertype'
+supertype = 'io.byterules.agent.compiler.MatchingRuleRegistryTest$ServiceContract'
+method = 'execute'
+expr = 'ctx.audit("supertype")'
+
+[[rules]]
+id = 'rule-3-regex'
+class_regex = '.*\$OrderService$'
+method = 'execute'
+expr = 'ctx.audit("regex")'

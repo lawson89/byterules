@@ -1,5 +1,6 @@
 package io.byterules.agent.config;
 
+import io.byterules.agent.TestResources;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,52 +32,9 @@ class BundleLoaderTest {
         Path iconFile = bundleDir.resolve("icon.svg");
         Files.write(iconFile, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".getBytes(StandardCharsets.UTF_8));
 
-        String toml = String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.security.owasp'",
-                "name = 'OWASP Guardrails'",
-                "version = '1.2.3'",
-                "description = 'Core OWASP runtime checks'",
-                "category = 'security'",
-                "tags = ['owasp', 'sql', 'runtime']",
-                "author = 'ByteRules Team'",
-                "date = 2026-12-18",
-                "license = 'Apache-2.0'",
-                "url = 'https://byterules.io/bundles/owasp'",
-                "repository = 'https://github.com/byterules/bundles'",
-                "icon = 'icon.svg'",
-                "enabled = true",
-                "default_mode = 'TEST'",
-                "default_action = 'BLOCK'",
-                "",
-                "[[rules]]",
-                "id = 'exact-rule'",
-                "classes = ['java.net.Socket', 'java.net.ServerSocket']",
-                "method = 'connect'",
-                "handler = 'handlers/SocketGuard.java'",
-                "",
-                "[[rules]]",
-                "id = 'supertype-rule'",
-                "enabled = false",
-                "supertype = 'java.sql.Statement'",
-                "method = 'executeQuery'",
-                "when = 'exit'",
-                "mode = 'SECURITY'",
-                "action = 'AUDIT'",
-                "message = 'Audited SQL'",
-                "expr = 'args[0] != null'",
-                "",
-                "[[rules]]",
-                "id = 'regex-rule'",
-                "class_regex = 'com\\.example\\..*Service'",
-                "method = 'transfer'",
-                "when = 'BOTH'",
-                "action = 'INJECT'",
-                "script = 'scripts/check.jexl'"
-        );
-
-        Path manifest = bundleDir.resolve(BundleLoader.MANIFEST_FILE_NAME);
-        Files.write(manifest, toml.getBytes(StandardCharsets.UTF_8));
+        Path manifest = TestResources.copyTo(
+                "fixtures/config/full-metadata/bundle.toml",
+                bundleDir.resolve(BundleLoader.MANIFEST_FILE_NAME));
 
         RuleBundle bundle = loader.loadBundle(bundleDir, true);
         assertEquals(bundleDir.toAbsolutePath().normalize(), bundle.getBaseDirectory());
@@ -143,20 +101,8 @@ class BundleLoaderTest {
     }
 
     @Test
-    void defaultsActionToAuditModeToSecurityAndSupportsStringDate(@TempDir Path tempDir) {
-        String toml = String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.minimal'",
-                "name = 'Minimal'",
-                "version = '0.1.0'",
-                "date = '2026-12-18'",
-                "",
-                "[[rules]]",
-                "id = 'r1'",
-                "classes = ['com.example.App']",
-                "method = 'run'",
-                "expr = 'true'"
-        );
+    void defaultsActionToAuditModeToSecurityAndSupportsStringDate(@TempDir Path tempDir) throws Exception {
+        String toml = TestResources.readString("fixtures/config/minimal/bundle.toml");
 
         RuleBundle bundle = loader.parseBundle(toml, tempDir, false);
         BundleMetadata meta = bundle.getMetadata();
@@ -173,26 +119,8 @@ class BundleLoaderTest {
     }
 
     @Test
-    void testModeGatingExcludesTestRulesUnlessEnabled(@TempDir Path tempDir) {
-        String toml = String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.gating'",
-                "name = 'Gating'",
-                "version = '1.0.0'",
-                "",
-                "[[rules]]",
-                "id = 'sec-rule'",
-                "classes = ['com.example.App']",
-                "method = 'run'",
-                "expr = 'true'",
-                "",
-                "[[rules]]",
-                "id = 'test-rule'",
-                "classes = ['com.example.App']",
-                "method = 'run'",
-                "mode = 'TEST'",
-                "expr = 'true'"
-        );
+    void testModeGatingExcludesTestRulesUnlessEnabled(@TempDir Path tempDir) throws Exception {
+        String toml = TestResources.readString("fixtures/config/gating/bundle.toml");
 
         RuleBundle prodBundle = loader.parseBundle(toml, tempDir, false);
         assertEquals(1, prodBundle.getRules().size());
@@ -228,43 +156,11 @@ class BundleLoaderTest {
         Files.createDirectories(aBundle);
         Files.createDirectories(standalone);
 
-        Files.write(aBundle.resolve("bundle.toml"), String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.a'",
-                "name = 'Bundle A'",
-                "version = '1.0.0'",
-                "[[rules]]",
-                "id = 'shared-rule-id'",
-                "classes = ['com.example.A']",
-                "method = 'a'",
-                "expr = 'true'"
-        ).getBytes(StandardCharsets.UTF_8));
-
-        Files.write(bBundle.resolve("bundle.toml"), String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.b'",
-                "name = 'Bundle B'",
-                "version = '1.0.0'",
-                "enabled = false",
-                "[[rules]]",
-                "id = 'shared-rule-id'",
-                "classes = ['com.example.B']",
-                "method = 'b'",
-                "expr = 'true'"
-        ).getBytes(StandardCharsets.UTF_8));
-
-        Path standaloneManifest = standalone.resolve("bundle.toml");
-        Files.write(standaloneManifest, String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.standalone'",
-                "name = 'Standalone'",
-                "version = '1.0.0'",
-                "[[rules]]",
-                "id = 'shared-rule-id'",
-                "classes = ['com.example.C']",
-                "method = 'c'",
-                "expr = 'true'"
-        ).getBytes(StandardCharsets.UTF_8));
+        TestResources.copyTo("fixtures/config/multi/a-bundle/bundle.toml", aBundle.resolve("bundle.toml"));
+        TestResources.copyTo("fixtures/config/multi/b-bundle/bundle.toml", bBundle.resolve("bundle.toml"));
+        Path standaloneManifest = TestResources.copyTo(
+                "fixtures/config/multi/standalone/bundle.toml",
+                standalone.resolve("bundle.toml"));
 
         // Load from parent directory + direct manifest path
         BundleSet set = loader.loadBundles(Arrays.asList(root, standaloneManifest), false);
@@ -291,14 +187,8 @@ class BundleLoaderTest {
         Files.createDirectories(b1);
         Files.createDirectories(b2);
 
-        String manifest = String.join("\n",
-                "[bundle]",
-                "id = 'io.byterules.dup'",
-                "name = 'Dup'",
-                "version = '1.0.0'"
-        );
-        Files.write(b1.resolve("bundle.toml"), manifest.getBytes(StandardCharsets.UTF_8));
-        Files.write(b2.resolve("bundle.toml"), manifest.getBytes(StandardCharsets.UTF_8));
+        TestResources.copyTo("fixtures/config/duplicate/bundle.toml", b1.resolve("bundle.toml"));
+        TestResources.copyTo("fixtures/config/duplicate/bundle.toml", b2.resolve("bundle.toml"));
 
         RuleConfigException ex = assertThrows(
                 RuleConfigException.class,

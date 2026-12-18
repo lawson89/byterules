@@ -1,0 +1,6 @@
+if (args != null && size(args) > 0 && args[0] != null) {
+    var input = args[0].toString();
+    if (input.contains('union')) {
+        return 'Suspicious: ' + input;
+    }
+}

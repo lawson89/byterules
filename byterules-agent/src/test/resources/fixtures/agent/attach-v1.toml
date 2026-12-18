@@ -1,0 +1,11 @@
+[bundle]
+id = 'io.byterules.attach'
+name = 'Attach Test'
+version = '1.0.0'
+
+[[rules]]
+id = 'attach-v1'
+classes = ['io.byterules.testtargets.TestTargets$AgentAttachTarget']
+method = 'value'
+when = 'EXIT'
+expr = 'ctx.setReturnValue("attached-v1")'

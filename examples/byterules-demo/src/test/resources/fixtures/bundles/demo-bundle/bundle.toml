@@ -1,0 +1,5 @@
+[bundle]
+id = "io.byterules.demo.test"
+name = "Test Bundle"
+version = "1.0.0"
+enabled = true

@@ -1,5 +1,6 @@
 package io.byterules.agent.compiler;
 
+import io.byterules.agent.TestResources;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.InvocationContext;
@@ -32,22 +33,9 @@ class JavaFileRuleCompilerTest {
 
     @Test
     void compilesAndExecutesPackagedHandlerWithPhaseFiltering(@TempDir Path tempDir) throws Throwable {
-        String source = String.join("\n",
-                "package com.custom.handlers;",
-                "import io.byterules.bootstrap.InvocationContext;",
-                "import io.byterules.bootstrap.RuleHandler;",
-                "public class AuditGuard implements RuleHandler {",
-                "    public void onEnter(InvocationContext ctx) {",
-                "        ctx.audit(String.valueOf(ctx.signature()));",
-                "    }",
-                "    public void onExit(InvocationContext ctx) {",
-                "        ctx.audit(String.valueOf(ctx.returnValue()));",
-                "    }",
-                "}"
-        );
-
-        Path javaFile = tempDir.resolve("AuditGuard.java");
-        Files.write(javaFile, source.getBytes(StandardCharsets.UTF_8));
+        Path javaFile = TestResources.copyTo(
+                "fixtures/compiler/java/AuditGuard.java",
+                tempDir.resolve("AuditGuard.java"));
 
         List<String> audits = new ArrayList<>();
         AuditSink sink = audits::add;
@@ -71,29 +59,15 @@ class JavaFileRuleCompilerTest {
 
     @Test
     void usesParentClassLoaderToResolveIsolatedAppClasses(@TempDir Path tempDir) throws Throwable {
-        String isolatedSource = String.join("\n",
-                "package com.isolated;",
-                "public class CustomToken {",
-                "    public String token() { return String.valueOf(12345); }",
-                "}"
-        );
+        String isolatedSource = TestResources.readString("fixtures/compiler/java/CustomToken.java");
         SimpleCompiler isolatedCompiler = new SimpleCompiler();
         isolatedCompiler.setParentClassLoader(JavaFileRuleCompilerTest.class.getClassLoader());
         isolatedCompiler.cook("CustomToken.java", isolatedSource);
         ClassLoader appClassLoader = isolatedCompiler.getClassLoader();
 
-        String handlerSource = String.join("\n",
-                "import com.isolated.CustomToken;",
-                "import io.byterules.bootstrap.InvocationContext;",
-                "import io.byterules.bootstrap.RuleHandler;",
-                "public class TokenGuard implements RuleHandler {",
-                "    public void onEnter(InvocationContext ctx) {",
-                "        ctx.audit(new CustomToken().token());",
-                "    }",
-                "}"
-        );
-        Path javaFile = tempDir.resolve("TokenGuard.java");
-        Files.write(javaFile, handlerSource.getBytes(StandardCharsets.UTF_8));
+        Path javaFile = TestResources.copyTo(
+                "fixtures/compiler/java/TokenGuard.java",
+                tempDir.resolve("TokenGuard.java"));
 
         assertThrows(
                 RuleCompilationException.class,
@@ -108,29 +82,16 @@ class JavaFileRuleCompilerTest {
 
     @Test
     void recompilesModifiedHandlerWithDisposableClassLoader(@TempDir Path tempDir) throws Throwable {
-        Path javaFile = tempDir.resolve("ReloadableGuard.java");
-        String v1 = String.join("\n",
-                "import io.byterules.bootstrap.InvocationContext;",
-                "import io.byterules.bootstrap.RuleHandler;",
-                "public class ReloadableGuard implements RuleHandler {",
-                "    public void onEnter(InvocationContext ctx) { ctx.audit(String.valueOf(1)); }",
-                "}"
-        );
-        Files.write(javaFile, v1.getBytes(StandardCharsets.UTF_8));
+        Path javaFile = TestResources.copyTo(
+                "fixtures/compiler/java/ReloadableGuardV1.java",
+                tempDir.resolve("ReloadableGuard.java"));
 
         PhaseAwareRuleHandler h1 = (PhaseAwareRuleHandler) compiler.compileFile(javaFile, RuleWhen.ENTRY, null);
         List<String> audits = new ArrayList<>();
         h1.onEnter(new InvocationContext("sig", null, new Object[0], null, null, audits::add));
         assertTrue(audits.get(0).endsWith("] 1"));
 
-        String v2 = String.join("\n",
-                "import io.byterules.bootstrap.InvocationContext;",
-                "import io.byterules.bootstrap.RuleHandler;",
-                "public class ReloadableGuard implements RuleHandler {",
-                "    public void onEnter(InvocationContext ctx) { ctx.audit(String.valueOf(2)); }",
-                "}"
-        );
-        Files.write(javaFile, v2.getBytes(StandardCharsets.UTF_8));
+        TestResources.copyTo("fixtures/compiler/java/ReloadableGuardV2.java", javaFile);
 
         PhaseAwareRuleHandler h2 = (PhaseAwareRuleHandler) compiler.compileFile(javaFile, RuleWhen.ENTRY, null);
         audits.clear();

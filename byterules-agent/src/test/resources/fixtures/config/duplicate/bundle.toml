@@ -1,0 +1,4 @@
+[bundle]
+id = 'io.byterules.dup'
+name = 'Dup'
+version = '1.0.0'
