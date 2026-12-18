@@ -1,5 +1,6 @@
 package io.byterules.demo.audit;
 
+import io.byterules.bootstrap.AuditEvent;
 import io.byterules.bootstrap.AuditSink;
 
 import java.io.PrintStream;
@@ -21,7 +22,7 @@ public final class AuditLogBuffer implements AuditSink {
 
     private final int capacity;
     private final PrintStream errStream;
-    private final Deque<String> entries = new ArrayDeque<String>();
+    private final Deque<String> entries = new ArrayDeque<>();
 
     public AuditLogBuffer() {
         this(DEFAULT_CAPACITY, System.err);
@@ -40,11 +41,26 @@ public final class AuditLogBuffer implements AuditSink {
     }
 
     @Override
+    public void audit(AuditEvent event) {
+        if (event == null) {
+            return;
+        }
+        record(event.format());
+    }
+
+    @Override
     public void audit(String message) {
         if (message == null) {
             return;
         }
-        String formatted = "[" + TIME_FORMATTER.format(Instant.now()) + " UTC] " + message;
+        if (message.startsWith("[ByteRules][")) {
+            record(message);
+        } else {
+            record("[" + TIME_FORMATTER.format(Instant.now()) + " UTC] " + message);
+        }
+    }
+
+    private void record(String formatted) {
         synchronized (this) {
             if (entries.size() >= capacity) {
                 entries.removeLast();
@@ -55,7 +71,7 @@ public final class AuditLogBuffer implements AuditSink {
     }
 
     public synchronized List<String> getRecentEntries() {
-        return Collections.unmodifiableList(new ArrayList<String>(entries));
+        return Collections.unmodifiableList(new ArrayList<>(entries));
     }
 
     public synchronized int size() {

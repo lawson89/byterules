@@ -1,6 +1,5 @@
 package io.byterules.agent.jmx;
 
-import io.byterules.agent.runtime.DynamicRuleManager;
 import io.byterules.agent.runtime.ReloadResult;
 
 import java.util.Objects;
@@ -16,11 +15,6 @@ public final class ByteRulesJmxRegistrar {
     private static final Object JMX_LOCK = new Object();
 
     private ByteRulesJmxRegistrar() {
-    }
-
-    public static void register(final DynamicRuleManager ruleManager) {
-        Objects.requireNonNull(ruleManager, "ruleManager must not be null");
-        register(OBJECT_NAME, ruleManager::reload);
     }
 
     public static void register(Supplier<ReloadResult> reloadAction) {

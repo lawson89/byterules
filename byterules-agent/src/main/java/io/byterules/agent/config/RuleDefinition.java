@@ -1,5 +1,7 @@
 package io.byterules.agent.config;
 
+import io.byterules.bootstrap.RuleMetadata;
+
 import java.util.Objects;
 
 public final class RuleDefinition {
@@ -90,5 +92,9 @@ public final class RuleDefinition {
 
     public HandlerSource getHandlerSource() {
         return handlerSource;
+    }
+
+    public RuleMetadata toRuleMetadata() {
+        return new RuleMetadata(bundleId, id, action.name(), message);
     }
 }

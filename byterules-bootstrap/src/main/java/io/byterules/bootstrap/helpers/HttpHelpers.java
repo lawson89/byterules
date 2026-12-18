@@ -189,7 +189,10 @@ public final class HttpHelpers {
         return null;
     }
 
-    private static String urlDecode(String value) {
+    public static String urlDecode(String value) {
+        if (value == null) {
+            return "";
+        }
         try {
             return URLDecoder.decode(value, "UTF-8");
         } catch (UnsupportedEncodingException | IllegalArgumentException ignored) {

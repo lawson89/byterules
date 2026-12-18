@@ -36,8 +36,8 @@ public final class TargetMatcherSpec {
         } else {
             this.classes = Collections.unmodifiableList(new ArrayList<>(classes));
         }
-        this.supertype = normalizeNullable(supertype);
-        this.classRegex = normalizeNullable(classRegex);
+        this.supertype = RuleFiles.normalizeNullable(supertype);
+        this.classRegex = RuleFiles.normalizeNullable(classRegex);
         this.classRegexPattern = classRegexPattern;
         if (method == null || method.trim().isEmpty()) {
             throw new IllegalArgumentException("TargetMatcherSpec method must not be blank");
@@ -52,17 +52,6 @@ public final class TargetMatcherSpec {
             throw new IllegalArgumentException(
                     "TargetMatcherSpec requires at least one of classes, supertype, or class_regex");
         }
-    }
-
-    private static String normalizeNullable(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        return trimmed;
     }
 
     public List<String> getClasses() {

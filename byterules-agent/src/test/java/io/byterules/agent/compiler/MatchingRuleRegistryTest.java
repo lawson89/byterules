@@ -54,7 +54,7 @@ class MatchingRuleRegistryTest {
 
         assertFalse(ruleSet.getRegistry().isEmpty());
         OrderService instance = new OrderService();
-        List<String> audits = new ArrayList<String>();
+        List<String> audits = new ArrayList<>();
         InvocationContext ctx = new InvocationContext(
                 OrderService.class.getName() + ".execute",
                 instance,
@@ -125,7 +125,7 @@ class MatchingRuleRegistryTest {
                 "b", "r3", true, supertypeStatic, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                 HandlerSource.jexlExpr("true")), hStatic));
 
-        MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiled, Collections.emptyMap());
+        MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiled);
 
         InvocationContext staticCtx = new InvocationContext(
                 "OrderService.staticOp", OrderService.class, null, new Object[0], null, null, null);

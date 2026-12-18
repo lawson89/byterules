@@ -39,8 +39,8 @@ public final class BundleStatus {
         this.id = requireNonBlank(id, "id");
         this.name = requireNonBlank(name, "name");
         this.version = requireNonBlank(version, "version");
-        this.description = normalizeNullable(description);
-        this.category = normalizeNullable(category);
+        this.description = BootstrapStrings.normalizeNullable(description);
+        this.category = BootstrapStrings.normalizeNullable(category);
         this.tags = copyTags(tags);
         this.enabled = enabled;
         if (ruleCount < 0) {
@@ -54,17 +54,6 @@ public final class BundleStatus {
             throw new IllegalArgumentException(fieldName + " must not be null or blank");
         }
         return value.trim();
-    }
-
-    private static String normalizeNullable(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        return trimmed;
     }
 
     private static List<String> copyTags(List<String> tags) {

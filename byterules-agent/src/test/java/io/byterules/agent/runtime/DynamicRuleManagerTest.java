@@ -62,7 +62,7 @@ class DynamicRuleManagerTest {
                 tempDir.resolve("bundle-two"),
                 "bundle.toml");
 
-        List<String> audits = new ArrayList<String>();
+        List<String> audits = new ArrayList<>();
         RuleDispatcher.setAuditSink(audits::add);
 
         manager = new DynamicRuleManager(instrumentation, Arrays.asList(bundleOne, bundleTwo));

@@ -57,7 +57,7 @@ class RuleSetCompilerTest {
         RuleDispatcher.setAuditSink(audits::add);
         RuleDispatcher.setRegistry(prodSet.getRegistry());
 
-        RuleDispatcher.onEnter("java.net.Socket#connect", null, new Object[]{"10.0.0.1"});
+        RuleDispatcher.onEnter("java.net.Socket#connect", null, "java.net.Socket#connect", null, new Object[]{"10.0.0.1"});
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("] 10.0.0.1"));
 
@@ -68,7 +68,7 @@ class RuleSetCompilerTest {
         RuleDispatcher.setRegistry(testSet.getRegistry());
         assertThrows(
                 SecurityException.class,
-                () -> RuleDispatcher.onEnter("com.example.TestTarget#ping", null, new Object[0]));
+                () -> RuleDispatcher.onEnter("com.example.TestTarget#ping", null, "com.example.TestTarget#ping", null, new Object[0]));
     }
 
     @Test
@@ -132,7 +132,7 @@ class RuleSetCompilerTest {
         List<String> audits = new ArrayList<>();
         RuleDispatcher.setAuditSink(audits::add);
         RuleDispatcher.setRegistry(ruleSet.getRegistry());
-        RuleDispatcher.onEnter("com.example.App#run", null, new Object[]{"val"});
+        RuleDispatcher.onEnter("com.example.App#run", null, "com.example.App#run", null, new Object[]{"val"});
         assertEquals(2, audits.size());
         assertTrue(audits.get(0).endsWith("jexl"));
         assertTrue(audits.get(1).endsWith("fmt:val"));

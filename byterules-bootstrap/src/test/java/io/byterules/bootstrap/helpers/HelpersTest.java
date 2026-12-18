@@ -70,7 +70,7 @@ class HelpersTest {
         }
 
         public Map<String, List<String>> getRequestHeaders() {
-            Map<String, List<String>> headers = new LinkedHashMap<String, List<String>>();
+            Map<String, List<String>> headers = new LinkedHashMap<>();
             headers.put("Authorization", Collections.singletonList("Bearer secret"));
             return headers;
         }
@@ -135,7 +135,12 @@ class HelpersTest {
         assertTrue(NetHelpers.isLoopbackOrPrivate("169.254.169.254"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("::1"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("[fe80::1%eth0]"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("fc00::1"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("[fd12:3456::1]"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("fd00:ec2::254"));
+        assertFalse(NetHelpers.isLoopbackOrPrivate("fc.example.com"));
+        assertFalse(NetHelpers.isLoopbackOrPrivate("fdic.gov"));
+        assertFalse(NetHelpers.isLoopbackOrPrivate("fdef:8080"));
         assertFalse(NetHelpers.isLoopbackOrPrivate("8.8.8.8"));
         assertFalse(NetHelpers.isLoopbackOrPrivate("172.32.0.1"));
 

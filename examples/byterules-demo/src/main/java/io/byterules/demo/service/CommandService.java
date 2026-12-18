@@ -73,7 +73,7 @@ public final class CommandService {
     }
 
     static List<String> tokenize(String commandLine) {
-        List<String> tokens = new ArrayList<String>();
+        List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inSingleQuote = false;
         boolean inDoubleQuote = false;

@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.byterules.bootstrap.ByteRulesStatus;
 import io.byterules.bootstrap.RuleContext;
+import io.byterules.bootstrap.helpers.HttpHelpers;
 import io.byterules.demo.audit.AuditLogBuffer;
 import io.byterules.demo.bundle.BundleDescriptor;
 import io.byterules.demo.bundle.BundleManager;
@@ -20,9 +21,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UnsupportedEncodingException;
 import java.net.InetSocketAddress;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -363,7 +362,7 @@ public final class DemoServer implements AutoCloseable {
     }
 
     static Map<String, String> parseForm(String body) {
-        Map<String, String> params = new LinkedHashMap<String, String>();
+        Map<String, String> params = new LinkedHashMap<>();
         if (body == null || body.isEmpty()) {
             return params;
         }
@@ -376,23 +375,15 @@ public final class DemoServer implements AutoCloseable {
             String key;
             String value;
             if (eq >= 0) {
-                key = urlDecode(pair.substring(0, eq));
-                value = urlDecode(pair.substring(eq + 1));
+                key = HttpHelpers.urlDecode(pair.substring(0, eq));
+                value = HttpHelpers.urlDecode(pair.substring(eq + 1));
             } else {
-                key = urlDecode(pair);
+                key = HttpHelpers.urlDecode(pair);
                 value = "";
             }
             params.put(key, value);
         }
         return params;
-    }
-
-    private static String urlDecode(String raw) {
-        try {
-            return URLDecoder.decode(raw, "UTF-8");
-        } catch (UnsupportedEncodingException e) {
-            throw new IllegalStateException("UTF-8 not supported", e);
-        }
     }
 
     private static void sendText(HttpExchange exchange, int status, String contentType, String text)

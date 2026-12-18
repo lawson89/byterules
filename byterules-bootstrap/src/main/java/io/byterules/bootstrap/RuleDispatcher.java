@@ -52,14 +52,6 @@ public final class RuleDispatcher {
         return Boolean.TRUE.equals(IN_AGENT.get());
     }
 
-    public static void onEnter(String signature, Object self, Object[] args) throws Throwable {
-        onEnter(signature, null, signature, self, args);
-    }
-
-    public static void onEnter(String targetKey, String signature, Object self, Object[] args) throws Throwable {
-        onEnter(targetKey, null, signature, self, args);
-    }
-
     public static void onEnter(
             String targetKey,
             Class<?> targetClass,
@@ -67,21 +59,6 @@ public final class RuleDispatcher {
             Object self,
             Object[] args) throws Throwable {
         dispatch(targetKey, targetClass, signature, self, args, null, null, false);
-    }
-
-    public static Object onExit(String signature, Object self, Object[] args, Object returnValue, Throwable thrown)
-            throws Throwable {
-        return onExit(signature, null, signature, self, args, returnValue, thrown);
-    }
-
-    public static Object onExit(
-            String targetKey,
-            String signature,
-            Object self,
-            Object[] args,
-            Object returnValue,
-            Throwable thrown) throws Throwable {
-        return onExit(targetKey, null, signature, self, args, returnValue, thrown);
     }
 
     public static Object onExit(

@@ -65,7 +65,7 @@ public final class PiiHelpers {
         if (map == null || map.isEmpty()) {
             return Collections.emptyMap();
         }
-        Set<String> normalizedKeys = new HashSet<String>();
+        Set<String> normalizedKeys = new HashSet<>();
         if (keys != null) {
             for (String key : keys) {
                 if (key != null) {
@@ -73,7 +73,7 @@ public final class PiiHelpers {
                 }
             }
         }
-        Map<Object, Object> copy = new LinkedHashMap<Object, Object>(map.size());
+        Map<Object, Object> copy = new LinkedHashMap<>(map.size());
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             Object k = entry.getKey();
             if (k != null && normalizedKeys.contains(String.valueOf(k).toLowerCase(Locale.ROOT))) {

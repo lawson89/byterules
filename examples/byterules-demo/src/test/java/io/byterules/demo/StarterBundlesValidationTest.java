@@ -68,7 +68,7 @@ class StarterBundlesValidationTest {
                 StarterBundlesValidationTest.class.getClassLoader(),
                 true);
 
-        final List<String> audits = new ArrayList<String>();
+        final List<String> audits = new ArrayList<>();
         RuleDispatcher.setAuditSink(new AuditSink() {
             @Override
             public void audit(String message) {
@@ -157,7 +157,7 @@ class StarterBundlesValidationTest {
         // 5. redact-pii-on-exit
         CompiledRule redactRule = ruleSet.findById("io.byterules.demo.app-policies:redact-pii-on-exit").orElse(null);
         assertNotNull(redactRule);
-        Map<String, String> profile = new LinkedHashMap<String, String>();
+        Map<String, String> profile = new LinkedHashMap<>();
         profile.put("id", "cust-1001");
         profile.put("ssn", "123-45-6789");
         InvocationContext exitCtx = new InvocationContext(

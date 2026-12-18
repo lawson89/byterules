@@ -16,7 +16,7 @@ public final class ProcessHelpers {
 
     public static final ProcessHelpers INSTANCE = new ProcessHelpers();
 
-    private static final Set<String> SHELL_NAMES = Collections.unmodifiableSet(new HashSet<String>(
+    private static final Set<String> SHELL_NAMES = Collections.unmodifiableSet(new HashSet<>(
             Arrays.asList("sh", "bash", "zsh", "dash", "ash", "ksh", "csh", "tcsh", "cmd", "powershell", "pwsh")));
 
     private ProcessHelpers() {
@@ -26,7 +26,7 @@ public final class ProcessHelpers {
         if (self instanceof ProcessBuilder) {
             List<String> cmd = ((ProcessBuilder) self).command();
             if (cmd != null) {
-                return Collections.unmodifiableList(new ArrayList<String>(cmd));
+                return Collections.unmodifiableList(new ArrayList<>(cmd));
             }
         }
         if (args == null || args.length == 0 || args[0] == null) {
@@ -35,7 +35,7 @@ public final class ProcessHelpers {
         Object first = args[0];
         if (first instanceof String[]) {
             String[] arr = (String[]) first;
-            List<String> result = new ArrayList<String>(arr.length);
+            List<String> result = new ArrayList<>(arr.length);
             for (String item : arr) {
                 if (item != null) {
                     result.add(item);
@@ -45,7 +45,7 @@ public final class ProcessHelpers {
         }
         if (first instanceof List<?>) {
             List<?> list = (List<?>) first;
-            List<String> result = new ArrayList<String>(list.size());
+            List<String> result = new ArrayList<>(list.size());
             for (Object item : list) {
                 if (item != null) {
                     result.add(String.valueOf(item));

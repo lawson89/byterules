@@ -48,9 +48,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         };
     }
 
-    public static MatchingRuleRegistry fromCompiledRules(
-            List<CompiledRule> compiledRules,
-            Map<String, List<RuleHandler>> directHandlersByKey) {
+    public static MatchingRuleRegistry fromCompiledRules(List<CompiledRule> compiledRules) {
         List<CompiledRule> safeRules;
         if (compiledRules == null || compiledRules.isEmpty()) {
             safeRules = Collections.emptyList();
@@ -58,17 +56,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             safeRules = Collections.unmodifiableList(new ArrayList<>(compiledRules));
         }
 
-        Map<String, List<RuleHandler>> safeDirect = new LinkedHashMap<>();
-        if (directHandlersByKey != null) {
-            for (Map.Entry<String, List<RuleHandler>> entry : directHandlersByKey.entrySet()) {
-                if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
-                    safeDirect.put(
-                            entry.getKey(),
-                            Collections.unmodifiableList(new ArrayList<>(entry.getValue())));
-                }
-            }
-        }
-
+        Map<String, List<RuleHandler>> mutableDirect = new LinkedHashMap<>();
         boolean dynamic = false;
         boolean params = false;
         for (CompiledRule rule : safeRules) {
@@ -79,9 +67,16 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             if (target.hasParams()) {
                 params = true;
             }
-            if (dynamic && params) {
-                break;
+            String method = target.getMethod();
+            for (String className : target.getClasses()) {
+                String key = className + "#" + method;
+                mutableDirect.computeIfAbsent(key, k -> new ArrayList<>()).add(rule.getHandler());
             }
+        }
+
+        Map<String, List<RuleHandler>> safeDirect = new LinkedHashMap<>(mutableDirect.size());
+        for (Map.Entry<String, List<RuleHandler>> entry : mutableDirect.entrySet()) {
+            safeDirect.put(entry.getKey(), Collections.unmodifiableList(entry.getValue()));
         }
 
         return new MatchingRuleRegistry(

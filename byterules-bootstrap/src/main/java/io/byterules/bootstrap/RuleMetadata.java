@@ -18,26 +18,15 @@ public final class RuleMetadata {
     private final String message;
 
     public RuleMetadata(String bundleId, String ruleId, String action, String message) {
-        this.bundleId = normalizeNullable(bundleId);
-        this.ruleId = normalizeNullable(ruleId);
-        String normalizedAction = normalizeNullable(action);
+        this.bundleId = BootstrapStrings.normalizeNullable(bundleId);
+        this.ruleId = BootstrapStrings.normalizeNullable(ruleId);
+        String normalizedAction = BootstrapStrings.normalizeNullable(action);
         if (normalizedAction == null) {
             this.action = ACTION_AUDIT;
         } else {
             this.action = normalizedAction.toUpperCase(Locale.ROOT);
         }
-        this.message = normalizeNullable(message);
-    }
-
-    private static String normalizeNullable(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        return trimmed;
+        this.message = BootstrapStrings.normalizeNullable(message);
     }
 
     public String getBundleId() {
@@ -49,13 +38,7 @@ public final class RuleMetadata {
     }
 
     public String getQualifiedId() {
-        if (bundleId != null && ruleId != null) {
-            return bundleId + ":" + ruleId;
-        }
-        if (ruleId != null) {
-            return ruleId;
-        }
-        return bundleId;
+        return BootstrapStrings.formatQualifiedId(bundleId, ruleId);
     }
 
     public String getAction() {
@@ -79,10 +62,6 @@ public final class RuleMetadata {
 
     public boolean isAudit() {
         return ACTION_AUDIT.equals(action);
-    }
-
-    public boolean isBlock() {
-        return ACTION_BLOCK.equals(action);
     }
 
     public boolean isInject() {

@@ -31,15 +31,11 @@ public final class BundleManager {
                 .normalize();
     }
 
-    public Path getBundlesDir() {
-        return bundlesDir;
-    }
-
     public List<BundleDescriptor> listBundles() {
         if (!Files.isDirectory(bundlesDir)) {
             return Collections.emptyList();
         }
-        List<Path> childDirs = new ArrayList<Path>();
+        List<Path> childDirs = new ArrayList<>();
         try (Stream<Path> stream = Files.list(bundlesDir)) {
             stream.filter(Files::isDirectory).forEach(childDirs::add);
         } catch (IOException e) {
@@ -47,7 +43,7 @@ public final class BundleManager {
         }
         childDirs.sort(Comparator.comparing(path -> path.getFileName().toString()));
 
-        List<BundleDescriptor> descriptors = new ArrayList<BundleDescriptor>();
+        List<BundleDescriptor> descriptors = new ArrayList<>();
         for (Path dir : childDirs) {
             Path manifest = dir.resolve("bundle.toml");
             if (Files.isRegularFile(manifest)) {
@@ -109,24 +105,12 @@ public final class BundleManager {
             String name = getStringOrDefault(bundleTable, "name", id);
             String version = getStringOrDefault(bundleTable, "version", "0.0.0");
             String description = getStringOrDefault(bundleTable, "description", "");
-            String category = getStringOrDefault(bundleTable, "category", "");
             String defaultMode = getStringOrDefault(bundleTable, "default_mode", "SECURITY");
 
             Boolean enabledBoxed = bundleTable.getBoolean("enabled");
             boolean enabled = true;
             if (enabledBoxed != null) {
                 enabled = enabledBoxed.booleanValue();
-            }
-
-            List<String> tags = new ArrayList<String>();
-            TomlArray tagsArray = bundleTable.getArray("tags");
-            if (tagsArray != null) {
-                for (int i = 0; i < tagsArray.size(); i++) {
-                    Object item = tagsArray.get(i);
-                    if (item != null) {
-                        tags.add(item.toString());
-                    }
-                }
             }
 
             int ruleCount = 0;
@@ -137,13 +121,10 @@ public final class BundleManager {
 
             return new BundleDescriptor(
                     directoryName,
-                    manifest,
                     id,
                     name,
                     version,
                     description,
-                    category,
-                    tags,
                     enabled,
                     ruleCount,
                     defaultMode);
@@ -162,7 +143,7 @@ public final class BundleManager {
 
     static List<String> rewriteBundleEnabled(List<String> lines, boolean enabled) {
         String replacementValue = Boolean.toString(enabled);
-        List<String> output = new ArrayList<String>(lines.size() + 1);
+        List<String> output = new ArrayList<>(lines.size() + 1);
         boolean inBundleSection = false;
         boolean seenBundleSection = false;
         boolean updatedExisting = false;

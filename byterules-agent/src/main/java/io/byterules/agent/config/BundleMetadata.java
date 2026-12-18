@@ -55,8 +55,8 @@ public final class BundleMetadata {
         this.id = id.trim();
         this.name = name.trim();
         this.version = version.trim();
-        this.description = normalizeNullable(description);
-        this.category = normalizeNullable(category);
+        this.description = RuleFiles.normalizeNullable(description);
+        this.category = RuleFiles.normalizeNullable(category);
         if (tags == null || tags.isEmpty()) {
             this.tags = Collections.emptyList();
         } else {
@@ -68,23 +68,16 @@ public final class BundleMetadata {
             }
             this.tags = Collections.unmodifiableList(copy);
         }
-        this.author = normalizeNullable(author);
-        this.date = normalizeNullable(date);
-        this.license = normalizeNullable(license);
-        this.url = normalizeNullable(url);
-        this.repository = normalizeNullable(repository);
-        this.icon = normalizeNullable(icon);
+        this.author = RuleFiles.normalizeNullable(author);
+        this.date = RuleFiles.normalizeNullable(date);
+        this.license = RuleFiles.normalizeNullable(license);
+        this.url = RuleFiles.normalizeNullable(url);
+        this.repository = RuleFiles.normalizeNullable(repository);
+        this.icon = RuleFiles.normalizeNullable(icon);
         this.iconPath = iconPath;
         this.enabled = enabled;
         this.defaultMode = Objects.requireNonNull(defaultMode, "defaultMode must not be null");
         this.defaultAction = defaultAction;
-    }
-
-    private static String normalizeNullable(String value) {
-        if (value == null || value.trim().isEmpty()) {
-            return null;
-        }
-        return value.trim();
     }
 
     public String getId() {

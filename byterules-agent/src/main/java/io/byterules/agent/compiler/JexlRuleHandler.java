@@ -6,7 +6,6 @@ import io.byterules.agent.config.RuleAction;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleFiles;
 import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleBlockedException;
 import io.byterules.bootstrap.RuleHandler;
 import io.byterules.bootstrap.RuleMetadata;
 import org.apache.commons.jexl3.JexlArithmetic;
@@ -33,11 +32,7 @@ public final class JexlRuleHandler implements RuleHandler {
             JexlExpression expression,
             JexlScript script) {
         this.rule = Objects.requireNonNull(rule, "rule must not be null");
-        this.ruleMetadata = new RuleMetadata(
-                rule.getBundleId(),
-                rule.getId(),
-                rule.getAction().name(),
-                rule.getMessage());
+        this.ruleMetadata = rule.toRuleMetadata();
         this.arithmetic = Objects.requireNonNull(arithmetic, "arithmetic must not be null");
         this.expression = expression;
         this.script = script;
@@ -106,7 +101,7 @@ public final class JexlRuleHandler implements RuleHandler {
     }
 
     private void evaluateAndEnforce(InvocationContext ctx) {
-        boolean restoreRule = ctx.rule() == null;
+        boolean restoreRule = ctx.rule() != ruleMetadata;
         RuleMetadata previousRule = null;
         if (restoreRule) {
             previousRule = ctx.setCurrentRule(ruleMetadata);
@@ -120,21 +115,14 @@ public final class JexlRuleHandler implements RuleHandler {
                 result = script.execute(jexlContext);
             }
 
-            RuleAction action = rule.getAction();
-            if (action == RuleAction.INJECT) {
+            if (rule.getAction() == RuleAction.INJECT) {
                 return;
             }
             String message = resolveViolationMessage(result);
             if (message == null) {
                 return;
             }
-
-            if (action == RuleAction.AUDIT) {
-                ctx.audit(message);
-            } else if (action == RuleAction.BLOCK) {
-                ctx.audit(message);
-                throw new RuleBlockedException(rule.getBundleId(), rule.getId(), message);
-            }
+            ctx.enforce(message);
         } finally {
             if (restoreRule) {
                 ctx.setCurrentRule(previousRule);

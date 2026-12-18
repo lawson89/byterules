@@ -14,7 +14,6 @@ import org.codehaus.commons.compiler.util.resource.ResourceFinder;
 import org.codehaus.commons.compiler.util.resource.StringResource;
 import org.codehaus.janino.ClassLoaderIClassLoader;
 import org.codehaus.janino.Compiler;
-import org.codehaus.janino.SimpleCompiler;
 
 import java.io.IOException;
 import java.lang.reflect.Constructor;
@@ -54,11 +53,7 @@ public final class JavaFileRuleCompiler {
             throw new RuleCompilationException(
                     "Rule '" + rule.getQualifiedId() + "' has no resolved path for handler: " + source.getRawValue());
         }
-        RuleMetadata metadata = new RuleMetadata(
-                rule.getBundleId(),
-                rule.getId(),
-                rule.getAction().name(),
-                rule.getMessage());
+        RuleMetadata metadata = rule.toRuleMetadata();
         try {
             return compileFile(javaFile, rule.getWhen(), metadata, parentClassLoader);
         } catch (RuleCompilationException e) {
@@ -76,6 +71,7 @@ public final class JavaFileRuleCompiler {
             return Collections.emptyMap();
         }
         Set<Path> sourceFiles = new LinkedHashSet<>();
+        Map<Path, String> preloadedSources = new LinkedHashMap<>();
         for (RuleDefinition rule : javaRules) {
             if (rule == null) {
                 continue;
@@ -93,7 +89,9 @@ public final class JavaFileRuleCompiler {
             }
             Path normalized = javaFile.toAbsolutePath().normalize();
             try {
-                RuleFiles.readUtf8File(normalized, "Java handler file", RuleCompilationException::new);
+                String sourceCode = RuleFiles.readUtf8File(
+                        normalized, "Java handler file", RuleCompilationException::new);
+                preloadedSources.put(normalized, sourceCode);
             } catch (RuleCompilationException e) {
                 throw new RuleCompilationException(
                         "Failed to compile handler for rule '" + rule.getQualifiedId() + "': " + e.getMessage(),
@@ -105,7 +103,7 @@ public final class JavaFileRuleCompiler {
 
         CompiledUnit compiledUnit;
         try {
-            compiledUnit = compileAllSources(new ArrayList<>(sourceFiles), parentClassLoader);
+            compiledUnit = compileAllSources(new ArrayList<>(sourceFiles), preloadedSources, parentClassLoader);
         } catch (RuleCompilationException e) {
             if (javaRules.size() == 1) {
                 throw new RuleCompilationException(
@@ -118,11 +116,7 @@ public final class JavaFileRuleCompiler {
         Map<String, RuleHandler> handlers = new LinkedHashMap<>();
         for (RuleDefinition rule : javaRules) {
             Path normalizedFile = rule.getHandlerSource().getResolvedPath().toAbsolutePath().normalize();
-            RuleMetadata metadata = new RuleMetadata(
-                    rule.getBundleId(),
-                    rule.getId(),
-                    rule.getAction().name(),
-                    rule.getMessage());
+            RuleMetadata metadata = rule.toRuleMetadata();
             try {
                 RuleHandler handler = selectAndInstantiate(
                         compiledUnit, normalizedFile, rule.getWhen(), metadata);
@@ -134,33 +128,6 @@ public final class JavaFileRuleCompiler {
             }
         }
         return Collections.unmodifiableMap(handlers);
-    }
-
-    public RuleHandler compileFiles(
-            List<Path> sourceFiles,
-            Path targetHandlerFile,
-            RuleWhen when,
-            RuleMetadata metadata,
-            ClassLoader parentClassLoader) {
-        if (sourceFiles == null || sourceFiles.isEmpty()) {
-            throw new RuleCompilationException("sourceFiles must not be empty");
-        }
-        if (targetHandlerFile == null) {
-            throw new RuleCompilationException("targetHandlerFile must not be null");
-        }
-        if (when == null) {
-            throw new RuleCompilationException("when must not be null");
-        }
-        Set<Path> uniquePaths = new LinkedHashSet<>();
-        for (Path path : sourceFiles) {
-            if (path != null) {
-                uniquePaths.add(path.toAbsolutePath().normalize());
-            }
-        }
-        Path normalizedTarget = targetHandlerFile.toAbsolutePath().normalize();
-        uniquePaths.add(normalizedTarget);
-        CompiledUnit compiledUnit = compileAllSources(new ArrayList<>(uniquePaths), parentClassLoader);
-        return selectAndInstantiate(compiledUnit, normalizedTarget, when, metadata);
     }
 
     public RuleHandler compileFile(Path javaFile, RuleWhen when, ClassLoader parentClassLoader) {
@@ -179,42 +146,15 @@ public final class JavaFileRuleCompiler {
             throw new RuleCompilationException("when must not be null");
         }
         Path normalized = javaFile.toAbsolutePath().normalize();
-        String sourceCode = RuleFiles.readUtf8File(normalized, "Java handler file", RuleCompilationException::new);
-
-        ClassLoader effectiveParent = resolveParentClassLoader(parentClassLoader);
-
-        // Create a fresh SimpleCompiler (and disposable ByteArrayClassLoader) per compilation
-        // with no static/instance retention so old handler classes can be GC'd on reload.
-        SimpleCompiler compiler = new SimpleCompiler();
-        compiler.setParentClassLoader(effectiveParent);
-        try {
-            compiler.cook(normalized.toString(), sourceCode);
-        } catch (CompileException e) {
-            throw new RuleCompilationException(
-                    "Janino compilation failed for '" + normalized + "': " + e.getMessage(),
-                    e);
-        }
-
-        ClassLoader compiledClassLoader = compiler.getClassLoader();
-        Set<String> classNames = compiler.getBytecodes().keySet();
-        if (classNames.isEmpty()) {
-            throw new RuleCompilationException("No classes were produced when compiling '" + normalized + "'");
-        }
-
-        List<Class<? extends RuleHandler>> candidates = loadHandlerCandidates(
-                compiledClassLoader, classNames, normalized);
-        if (candidates.isEmpty()) {
-            throw new RuleCompilationException(
-                    "No concrete implementation of " + RuleHandler.class.getName()
-                            + " found in '" + normalized + "'");
-        }
-
-        Class<? extends RuleHandler> selected = selectHandlerClass(candidates, normalized, null);
-        RuleHandler instance = instantiateHandler(selected, metadata, normalized);
-        return new PhaseAwareRuleHandler(instance, when, metadata);
+        CompiledUnit compiledUnit = compileAllSources(
+                Collections.singletonList(normalized), Collections.emptyMap(), parentClassLoader);
+        return selectAndInstantiate(compiledUnit, normalized, when, metadata);
     }
 
-    private static CompiledUnit compileAllSources(List<Path> sourceFiles, ClassLoader parentClassLoader) {
+    private static CompiledUnit compileAllSources(
+            List<Path> sourceFiles,
+            Map<Path, String> preloadedSources,
+            ClassLoader parentClassLoader) {
         if (sourceFiles.isEmpty()) {
             throw new RuleCompilationException("No Java source files to compile");
         }
@@ -224,8 +164,11 @@ public final class JavaFileRuleCompiler {
 
         for (Path path : sourceFiles) {
             Path normalized = path.toAbsolutePath().normalize();
-            String sourceCode = RuleFiles.readUtf8File(
-                    normalized, "Java handler file", RuleCompilationException::new);
+            String sourceCode = preloadedSources.get(normalized);
+            if (sourceCode == null) {
+                sourceCode = RuleFiles.readUtf8File(
+                        normalized, "Java handler file", RuleCompilationException::new);
+            }
             packagesByFile.put(normalized, extractPackageName(sourceCode));
             resources.add(new StringResource(normalized.toString(), sourceCode));
         }
@@ -239,6 +182,12 @@ public final class JavaFileRuleCompiler {
         try {
             compiler.compile(resources.toArray(new Resource[0]));
         } catch (CompileException | IOException e) {
+            if (sourceFiles.size() == 1) {
+                Path singleFile = sourceFiles.get(0).toAbsolutePath().normalize();
+                throw new RuleCompilationException(
+                        "Janino compilation failed for '" + singleFile + "': " + e.getMessage(),
+                        e);
+            }
             throw new RuleCompilationException(
                     "Janino multi-file compilation failed: " + e.getMessage(),
                     e);

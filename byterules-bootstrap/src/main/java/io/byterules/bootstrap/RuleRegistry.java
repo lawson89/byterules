@@ -1,7 +1,7 @@
 package io.byterules.bootstrap;
 
+import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Immutable target-to-handler lookup contract atomically swapped into {@link RuleDispatcher}
@@ -16,10 +16,21 @@ public interface RuleRegistry {
     }
 
     static RuleRegistry empty() {
-        return SnapshotRuleRegistry.EMPTY;
+        return EmptyRuleRegistry.INSTANCE;
+    }
+}
+
+final class EmptyRuleRegistry implements RuleRegistry {
+
+    static final RuleRegistry INSTANCE = new EmptyRuleRegistry();
+
+    @Override
+    public List<RuleHandler> resolveHandlers(String targetKey, InvocationContext ctx) {
+        return Collections.emptyList();
     }
 
-    static RuleRegistry ofMap(Map<String, List<RuleHandler>> handlersByKey) {
-        return SnapshotRuleRegistry.fromMap(handlersByKey);
+    @Override
+    public boolean isEmpty() {
+        return true;
     }
 }

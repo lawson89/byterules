@@ -6,6 +6,7 @@ import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.BundleMetadata;
 import io.byterules.agent.config.HandlerSource;
+import io.byterules.agent.config.RuleFiles;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.agent.watch.DebouncedWatchService;
@@ -73,25 +74,13 @@ public final class DynamicRuleManager {
             ClassLoader handlerParentClassLoader) {
         this.instrumentationEngine = new ByteBuddyInstrumentationEngine(instrumentation);
         this.compiler = Objects.requireNonNull(compiler, "compiler must not be null");
-        this.bundlePaths = normalizeBundlePaths(bundlePaths);
+        this.bundlePaths = RuleFiles.normalizeBundlePaths(bundlePaths);
         this.testModeEnabled = testModeEnabled;
         if (handlerParentClassLoader != null) {
             this.handlerParentClassLoader = handlerParentClassLoader;
         } else {
             this.handlerParentClassLoader = DynamicRuleManager.class.getClassLoader();
         }
-    }
-
-    private static List<Path> normalizeBundlePaths(List<Path> paths) {
-        if (paths == null || paths.isEmpty()) {
-            throw new IllegalArgumentException("bundlePaths must not be null or empty");
-        }
-        List<Path> normalized = new ArrayList<>(paths.size());
-        for (Path path : paths) {
-            Objects.requireNonNull(path, "bundlePath element must not be null");
-            normalized.add(path.toAbsolutePath().normalize());
-        }
-        return Collections.unmodifiableList(normalized);
     }
 
     public ReloadResult reload() {
@@ -169,7 +158,7 @@ public final class DynamicRuleManager {
     }
 
     public ReloadResult updateBundlePaths(List<Path> newBundlePaths) {
-        List<Path> normalized = normalizeBundlePaths(newBundlePaths);
+        List<Path> normalized = RuleFiles.normalizeBundlePaths(newBundlePaths);
         synchronized (lifecycleLock) {
             this.bundlePaths = normalized;
             return reload();

@@ -51,8 +51,7 @@ byterules/
 │       ├── RuleDispatcher.java           # Central Byte Buddy advice target & failure-isolation boundary
 │       ├── RuleHandler.java              # Handler SPI (metadata(), onEnter(), onExit())
 │       ├── RuleMetadata.java             # Immutable rule identity, action, and effective message
-│       ├── RuleRegistry.java             # Hot-swappable handler lookup contract
-│       └── SnapshotRuleRegistry.java     # Default snapshot-backed RuleRegistry
+│       └── RuleRegistry.java             # Hot-swappable handler lookup contract
 ├── byterules-agent/                      # Shaded -javaagent / AgentMain implementation
 │   └── src/main/java/io/byterules/agent/
 │       ├── AgentConfig.java              # Parses agent args & -Dbyterules.* system properties

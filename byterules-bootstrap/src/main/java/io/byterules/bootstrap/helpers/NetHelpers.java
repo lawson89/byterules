@@ -136,7 +136,7 @@ public final class NetHelpers {
                 || normalized.startsWith("fea0:") || normalized.startsWith("feb0:")) {
             return true;
         }
-        return normalized.startsWith("fc") || normalized.startsWith("fd");
+        return isIpv6UniqueLocal(normalized);
     }
 
     public static boolean isCloudMetadataIp(String host) {
@@ -235,6 +235,21 @@ public final class NetHelpers {
             return host.substring(0, pct);
         }
         return host;
+    }
+
+    private static boolean isIpv6UniqueLocal(String normalized) {
+        if (!normalized.startsWith("fc") && !normalized.startsWith("fd")) {
+            return false;
+        }
+        int colon = normalized.indexOf(':');
+        if (colon != 4 || normalized.indexOf(':', colon + 1) <= colon) {
+            return false;
+        }
+        return isHexDigit(normalized.charAt(2)) && isHexDigit(normalized.charAt(3));
+    }
+
+    private static boolean isHexDigit(char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
     }
 
     private static String nonNull(String value) {

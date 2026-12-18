@@ -10,18 +10,8 @@ public class RuleBlockedException extends SecurityException {
     private final String bundleId;
     private final String ruleId;
 
-    public RuleBlockedException(String message) {
-        this(null, null, message);
-    }
-
     public RuleBlockedException(String bundleId, String ruleId, String message) {
         super(message);
-        this.bundleId = bundleId;
-        this.ruleId = ruleId;
-    }
-
-    public RuleBlockedException(String bundleId, String ruleId, String message, Throwable cause) {
-        super(message, cause);
         this.bundleId = bundleId;
         this.ruleId = ruleId;
     }
@@ -35,12 +25,6 @@ public class RuleBlockedException extends SecurityException {
     }
 
     public String getQualifiedRuleId() {
-        if (bundleId != null && ruleId != null) {
-            return bundleId + ":" + ruleId;
-        }
-        if (ruleId != null) {
-            return ruleId;
-        }
-        return bundleId;
+        return BootstrapStrings.formatQualifiedId(bundleId, ruleId);
     }
 }

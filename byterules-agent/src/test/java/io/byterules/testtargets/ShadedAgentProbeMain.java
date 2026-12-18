@@ -95,7 +95,7 @@ public final class ShadedAgentProbeMain {
         Object safeLookup = jndi.lookup("java:comp/env/safe");
         assertEquals("bound:java:comp/env/safe", String.valueOf(safeLookup), "safe JNDI lookup");
 
-        final List<String> audits = Collections.synchronizedList(new ArrayList<String>());
+        final List<String> audits = Collections.synchronizedList(new ArrayList<>());
         RuleDispatcher.setAuditSink(new AuditSink() {
             @Override
             public void audit(String message) {

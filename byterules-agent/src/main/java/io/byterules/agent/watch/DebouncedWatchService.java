@@ -1,6 +1,7 @@
 package io.byterules.agent.watch;
 
 import io.byterules.agent.config.BundleLoader;
+import io.byterules.agent.config.RuleFiles;
 
 import java.io.IOException;
 import java.nio.file.ClosedWatchServiceException;
@@ -69,15 +70,7 @@ public final class DebouncedWatchService implements AutoCloseable {
     }
 
     public DebouncedWatchService(List<Path> bundlePaths, long debounceMillis, Runnable onReload) {
-        if (bundlePaths == null || bundlePaths.isEmpty()) {
-            throw new IllegalArgumentException("bundlePaths must not be null or empty");
-        }
-        List<Path> normalized = new ArrayList<>(bundlePaths.size());
-        for (Path path : bundlePaths) {
-            Objects.requireNonNull(path, "bundlePath element must not be null");
-            normalized.add(path.toAbsolutePath().normalize());
-        }
-        this.bundlePaths = Collections.unmodifiableList(normalized);
+        this.bundlePaths = RuleFiles.normalizeBundlePaths(bundlePaths);
         if (debounceMillis <= 0L) {
             this.debounceMillis = DEFAULT_DEBOUNCE_MS;
         } else {

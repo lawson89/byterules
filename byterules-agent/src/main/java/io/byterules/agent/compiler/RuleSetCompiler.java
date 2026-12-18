@@ -7,7 +7,6 @@ import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleMode;
-import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.bootstrap.RuleHandler;
 import io.byterules.bootstrap.RuleRegistry;
 import org.apache.commons.jexl3.JexlEngine;
@@ -15,7 +14,6 @@ import org.apache.commons.jexl3.JexlEngine;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -81,7 +79,6 @@ public final class RuleSetCompiler {
 
         List<BundleMetadata> activeBundles = new ArrayList<>();
         List<CompiledRule> compiledRules = new ArrayList<>();
-        Map<String, List<RuleHandler>> handlersByKey = new LinkedHashMap<>();
 
         for (RuleBundle bundle : bundleSet.getBundles()) {
             BundleMetadata metadata = bundle.getMetadata();
@@ -120,28 +117,18 @@ public final class RuleSetCompiler {
                                 "Missing compiled Java handler for rule '" + rule.getQualifiedId() + "'");
                     }
                 } else {
-                    handler = compileSingleRule(rule, parentClassLoader);
+                    handler = compileJexlRule(rule);
                 }
                 compiledRules.add(new CompiledRule(metadata, rule, handler));
-
-                TargetMatcherSpec target = rule.getTarget();
-                String method = target.getMethod();
-                for (String className : target.getClasses()) {
-                    String key = className + "#" + method;
-                    handlersByKey.computeIfAbsent(key, k -> new ArrayList<>()).add(handler);
-                }
             }
         }
 
-        RuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiledRules, handlersByKey);
+        RuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiledRules);
         return new CompiledRuleSet(activeBundles, compiledRules, registry);
     }
 
-    private RuleHandler compileSingleRule(RuleDefinition rule, ClassLoader parentClassLoader) {
+    private RuleHandler compileJexlRule(RuleDefinition rule) {
         HandlerSourceType type = rule.getHandlerSource().getType();
-        if (type == HandlerSourceType.JAVA_FILE) {
-            return javaCompiler.compile(rule, parentClassLoader);
-        }
         if (type == HandlerSourceType.JEXL_EXPR || type == HandlerSourceType.JEXL_SCRIPT) {
             return JexlRuleHandler.compile(rule, jexlEngine);
         }

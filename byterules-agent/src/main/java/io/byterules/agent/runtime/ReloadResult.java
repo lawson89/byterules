@@ -27,7 +27,7 @@ public final class ReloadResult {
         if (retransformedClasses == null || retransformedClasses.isEmpty()) {
             this.retransformedClasses = Collections.emptyList();
         } else {
-            this.retransformedClasses = Collections.unmodifiableList(new ArrayList<String>(retransformedClasses));
+            this.retransformedClasses = Collections.unmodifiableList(new ArrayList<>(retransformedClasses));
         }
         this.errorMessage = errorMessage;
     }
@@ -46,7 +46,7 @@ public final class ReloadResult {
                 activeBundleCount,
                 activeRuleCount,
                 false,
-                Collections.<String>emptyList(),
+                Collections.emptyList(),
                 errorMessage);
     }
 

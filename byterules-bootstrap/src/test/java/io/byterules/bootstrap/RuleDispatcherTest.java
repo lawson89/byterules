@@ -33,6 +33,10 @@ class RuleDispatcherTest {
         RuleContext.current().clear();
     }
 
+    private static RuleRegistry mapRegistry(Map<String, List<RuleHandler>> map) {
+        return (targetKey, ctx) -> map.getOrDefault(targetKey, Collections.emptyList());
+    }
+
     @Test
     void recursionProtectionForOnEnterAndOnExit() throws Throwable {
         AtomicInteger enterCalls = new AtomicInteger(0);
@@ -43,28 +47,28 @@ class RuleDispatcherTest {
             public void onEnter(InvocationContext ctx) throws Throwable {
                 assertTrue(RuleDispatcher.isInAgent());
                 enterCalls.incrementAndGet();
-                RuleDispatcher.onEnter("target", "sig", null, new Object[0]);
-                RuleDispatcher.onExit("target", "sig", null, new Object[0], "ignored", null);
+                RuleDispatcher.onEnter("target", null, "sig", null, new Object[0]);
+                RuleDispatcher.onExit("target", null, "sig", null, new Object[0], "ignored", null);
             }
 
             @Override
             public void onExit(InvocationContext ctx) throws Throwable {
                 assertTrue(RuleDispatcher.isInAgent());
                 exitCalls.incrementAndGet();
-                RuleDispatcher.onEnter("target", "sig", null, new Object[0]);
-                RuleDispatcher.onExit("target", "sig", null, new Object[0], "ignored", null);
+                RuleDispatcher.onEnter("target", null, "sig", null, new Object[0]);
+                RuleDispatcher.onExit("target", null, "sig", null, new Object[0], "ignored", null);
             }
         };
 
-        Map<String, List<RuleHandler>> map = new HashMap<String, List<RuleHandler>>();
+        Map<String, List<RuleHandler>> map = new HashMap<>();
         map.put("target", Collections.singletonList(reentrantHandler));
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(map));
+        RuleDispatcher.setRegistry(mapRegistry(map));
 
         assertFalse(RuleDispatcher.isInAgent());
-        RuleDispatcher.onEnter("target", "sig", null, new Object[0]);
+        RuleDispatcher.onEnter("target", null, "sig", null, new Object[0]);
         assertFalse(RuleDispatcher.isInAgent());
 
-        Object result = RuleDispatcher.onExit("target", "sig", null, new Object[0], "ok", null);
+        Object result = RuleDispatcher.onExit("target", null, "sig", null, new Object[0], "ok", null);
         assertEquals("ok", result);
         assertFalse(RuleDispatcher.isInAgent());
 
@@ -89,19 +93,19 @@ class RuleDispatcherTest {
             }
         };
 
-        Map<String, List<RuleHandler>> map = new HashMap<String, List<RuleHandler>>();
+        Map<String, List<RuleHandler>> map = new HashMap<>();
         map.put("op", Collections.singletonList(throwingHandler));
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(map));
+        RuleDispatcher.setRegistry(mapRegistry(map));
 
         assertThrows(IllegalStateException.class, () ->
-                RuleDispatcher.onEnter("op", "op()", null, new Object[0]));
+                RuleDispatcher.onEnter("op", null, "op()", null, new Object[0]));
         assertFalse(RuleDispatcher.isInAgent());
 
         assertThrows(Exception.class, () ->
-                RuleDispatcher.onEnter("op", "op()", null, new Object[0]));
+                RuleDispatcher.onEnter("op", null, "op()", null, new Object[0]));
         assertFalse(RuleDispatcher.isInAgent());
 
-        RuleDispatcher.onEnter("op", "op()", null, new Object[0]);
+        RuleDispatcher.onEnter("op", null, "op()", null, new Object[0]);
         assertEquals(3, invocations.get());
         assertFalse(RuleDispatcher.isInAgent());
     }
@@ -124,9 +128,9 @@ class RuleDispatcherTest {
             }
         };
 
-        Map<String, List<RuleHandler>> map = new HashMap<String, List<RuleHandler>>();
+        Map<String, List<RuleHandler>> map = new HashMap<>();
         map.put("concurrent", Collections.singletonList(blockingHandler));
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(map));
+        RuleDispatcher.setRegistry(mapRegistry(map));
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
@@ -134,7 +138,7 @@ class RuleDispatcherTest {
                 @Override
                 public Void call() throws Exception {
                     try {
-                        RuleDispatcher.onEnter("concurrent", "concurrent(String)", null, new Object[]{"A"});
+                        RuleDispatcher.onEnter("concurrent", null, "concurrent(String)", null, new Object[]{"A"});
                     } catch (Throwable t) {
                         throw new RuntimeException(t);
                     }
@@ -148,7 +152,7 @@ class RuleDispatcherTest {
                 @Override
                 public Void call() throws Exception {
                     try {
-                        RuleDispatcher.onEnter("concurrent", "concurrent(String)", null, new Object[]{"B"});
+                        RuleDispatcher.onEnter("concurrent", null, "concurrent(String)", null, new Object[]{"B"});
                     } catch (Throwable t) {
                         throw new RuntimeException(t);
                     }
@@ -167,68 +171,55 @@ class RuleDispatcherTest {
     }
 
     @Test
-    void atomicRegistrySwapAndDefensiveCopyImmutability() throws Throwable {
-        List<String> calls = new ArrayList<String>();
+    void atomicRegistrySwapAndNullReset() throws Throwable {
+        List<String> calls = new ArrayList<>();
 
-        List<RuleHandler> mutableList = new ArrayList<RuleHandler>();
-        mutableList.add(new RuleHandler() {
+        Map<String, List<RuleHandler>> v1Map = new HashMap<>();
+        v1Map.put("rule", Collections.singletonList(new RuleHandler() {
             @Override
             public void onEnter(InvocationContext ctx) {
                 calls.add("v1");
             }
-        });
-        Map<String, List<RuleHandler>> sourceMap = new HashMap<String, List<RuleHandler>>();
-        sourceMap.put("rule", mutableList);
+        }));
 
-        RuleRegistry v1 = RuleRegistry.ofMap(sourceMap);
-
-        // Mutating original collections after ofMap() must not affect the snapshot
-        mutableList.add(new RuleHandler() {
-            @Override
-            public void onEnter(InvocationContext ctx) {
-                calls.add("mutated");
-            }
-        });
-        sourceMap.clear();
-
-        RuleDispatcher.setRegistry(v1);
-        RuleDispatcher.onEnter("rule", "rule()", null, new Object[0]);
+        RuleDispatcher.setRegistry(mapRegistry(v1Map));
+        RuleDispatcher.onEnter("rule", null, "rule()", null, new Object[0]);
         assertEquals(Collections.singletonList("v1"), calls);
 
         // Swap to v2
-        Map<String, List<RuleHandler>> v2Map = new HashMap<String, List<RuleHandler>>();
+        Map<String, List<RuleHandler>> v2Map = new HashMap<>();
         v2Map.put("rule", Collections.singletonList(new RuleHandler() {
             @Override
             public void onEnter(InvocationContext ctx) {
                 calls.add("v2");
             }
         }));
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(v2Map));
-        RuleDispatcher.onEnter("rule", "rule()", null, new Object[0]);
+        RuleDispatcher.setRegistry(mapRegistry(v2Map));
+        RuleDispatcher.onEnter("rule", null, "rule()", null, new Object[0]);
         assertEquals(2, calls.size());
         assertEquals("v2", calls.get(1));
 
         // Reset to empty via null
         RuleDispatcher.setRegistry(null);
         assertTrue(RuleDispatcher.getRegistry().isEmpty());
-        RuleDispatcher.onEnter("rule", "rule()", null, new Object[0]);
+        RuleDispatcher.onEnter("rule", null, "rule()", null, new Object[0]);
         assertEquals(2, calls.size());
     }
 
     @Test
     void onExitPreservesAndOverridesReturnValueIncludingNull() throws Throwable {
-        Map<String, List<RuleHandler>> preserveMap = new HashMap<String, List<RuleHandler>>();
+        Map<String, List<RuleHandler>> preserveMap = new HashMap<>();
         preserveMap.put("preserve", Collections.singletonList(new RuleHandler() {
             @Override
             public void onExit(InvocationContext ctx) {
                 // No override
             }
         }));
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(preserveMap));
-        Object preserved = RuleDispatcher.onExit("preserve", "sig", null, new Object[0], "original", null);
+        RuleDispatcher.setRegistry(mapRegistry(preserveMap));
+        Object preserved = RuleDispatcher.onExit("preserve", null, "sig", null, new Object[0], "original", null);
         assertEquals("original", preserved);
 
-        Map<String, List<RuleHandler>> overrideMap = new HashMap<String, List<RuleHandler>>();
+        Map<String, List<RuleHandler>> overrideMap = new HashMap<>();
         overrideMap.put("override", Collections.singletonList(new RuleHandler() {
             @Override
             public void onExit(InvocationContext ctx) {
@@ -241,12 +232,12 @@ class RuleDispatcherTest {
                 ctx.setReturnValue(null);
             }
         }));
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(overrideMap));
+        RuleDispatcher.setRegistry(mapRegistry(overrideMap));
 
-        Object replaced = RuleDispatcher.onExit("override", "sig", null, new Object[0], "original", null);
+        Object replaced = RuleDispatcher.onExit("override", null, "sig", null, new Object[0], "original", null);
         assertEquals("replaced", replaced);
 
-        Object nulled = RuleDispatcher.onExit("overrideNull", "sig", null, new Object[0], "original", null);
+        Object nulled = RuleDispatcher.onExit("overrideNull", null, "sig", null, new Object[0], "original", null);
         assertNull(nulled);
     }
 
@@ -294,7 +285,7 @@ class RuleDispatcherTest {
         handlers.add(healthyAuditHandler);
         Map<String, List<RuleHandler>> map = new HashMap<>();
         map.put("op", handlers);
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(map));
+        RuleDispatcher.setRegistry(mapRegistry(map));
 
         RuleDispatcher.onEnter("op", String.class, "op()", null, new Object[0]);
         assertEquals(1, secondHandlerCalls.get());
@@ -317,7 +308,7 @@ class RuleDispatcherTest {
                 throw new IllegalStateException("unexpected block bug");
             }
         };
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(Collections.singletonMap(
+        RuleDispatcher.setRegistry(mapRegistry(Collections.singletonMap(
                 "op", Collections.singletonList(buggyBlockHandler))));
         assertThrows(IllegalStateException.class, () ->
                 RuleDispatcher.onEnter("op", String.class, "op()", null, new Object[0]));
@@ -334,7 +325,7 @@ class RuleDispatcherTest {
                 throw new AssertionError("fatal");
             }
         };
-        RuleDispatcher.setRegistry(RuleRegistry.ofMap(Collections.singletonMap(
+        RuleDispatcher.setRegistry(mapRegistry(Collections.singletonMap(
                 "op", Collections.singletonList(errorAuditHandler))));
         assertThrows(AssertionError.class, () ->
                 RuleDispatcher.onEnter("op", String.class, "op()", null, new Object[0]));

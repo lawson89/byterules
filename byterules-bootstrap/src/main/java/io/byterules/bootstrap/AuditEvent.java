@@ -29,9 +29,9 @@ public final class AuditEvent {
         } else {
             this.timestamp = timestamp;
         }
-        this.bundleId = normalizeNullable(bundleId);
-        this.ruleId = normalizeNullable(ruleId);
-        String normalizedAction = normalizeNullable(action);
+        this.bundleId = BootstrapStrings.normalizeNullable(bundleId);
+        this.ruleId = BootstrapStrings.normalizeNullable(ruleId);
+        String normalizedAction = BootstrapStrings.normalizeNullable(action);
         if (normalizedAction == null) {
             this.action = RuleMetadata.ACTION_AUDIT;
         } else {
@@ -54,17 +54,6 @@ public final class AuditEvent {
         }
     }
 
-    private static String normalizeNullable(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        return trimmed;
-    }
-
     public Instant getTimestamp() {
         return timestamp;
     }
@@ -78,13 +67,7 @@ public final class AuditEvent {
     }
 
     public String getQualifiedRuleId() {
-        if (bundleId != null && ruleId != null) {
-            return bundleId + ":" + ruleId;
-        }
-        if (ruleId != null) {
-            return ruleId;
-        }
-        return bundleId;
+        return BootstrapStrings.formatQualifiedId(bundleId, ruleId);
     }
 
     public String getAction() {

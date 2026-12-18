@@ -12,7 +12,7 @@ public class CustomerService {
         } else {
             id = customerId.trim();
         }
-        Map<String, String> profile = new LinkedHashMap<String, String>();
+        Map<String, String> profile = new LinkedHashMap<>();
         profile.put("id", id);
         if ("cust-1002".equals(id)) {
             profile.put("name", "Bob Vance");
