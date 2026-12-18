@@ -2,7 +2,7 @@
 
 Modern JVM Runtime Injection & Security Agent (Java 8+).
 
-ByteRules lets you enforce runtime security guardrails, audit sensitive calls, inject return values, and run controlled chaos tests using self-contained **Rule Bundles** (`bundle.toml` + Janino `.java` handlers + sandboxed JEXL 3 expressions/scripts) with hot-reload support.
+ByteRules lets you enforce runtime security guardrails, audit sensitive calls, inject return values, and run controlled chaos tests using self-contained **Rule Bundles** (`bundle.toml` + Janino `.java` handlers + sandboxed JEXL 3 expressions/scripts) with phase-aware Byte Buddy instrumentation, structured auditing, and hot-reload support.
 
 ## Quickstart
 
@@ -32,11 +32,71 @@ java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=example
 
 See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for full walkthroughs (unprotected baseline, protected mode, and `TEST`-mode chaos injection).
 
-## Modules
+## Architecture & Project Structure
 
-- `byterules-bootstrap`: Zero-dependency bootstrap classes (`RuleContext`, `InvocationContext`, `RuleDispatcher`, `RuleHandler`, `RuleRegistry`, `AuditSink`, `ByteRulesStatus`) automatically injected onto the Bootstrap ClassLoader.
-- `byterules-agent`: Bundle-first configuration loader (`BundleLoader`), Janino `.java` handler compiler (`JavaFileRuleCompiler`), sandboxed JEXL 3 handler (`JexlRuleHandler`), atomic `RuleSetCompiler`, Byte Buddy instrumentation (`DynamicRuleManager`), JMX MXBean (`ByteRulesAgentMXBean`), and hot-reload watcher (`DebouncedWatchService`).
-- `examples/byterules-demo`: Opt-in (`-Pdemo`) interactive web application and starter bundles.
+ByteRules is organized as a two-module Maven build targeting Java 8 (`--release 8`), plus an opt-in demo module and a JSON Schema for editor support:
+
+```text
+byterules/
+├── byterules-bootstrap/                  # Injected onto the Bootstrap ClassLoader
+│   └── src/main/java/io/byterules/bootstrap/
+│       ├── AgentStatus.java              # Immutable snapshot of active bundles, rules, & reload state
+│       ├── AuditEvent.java               # Structured audit event (timestamp, rule, action, user, signature)
+│       ├── AuditSink.java                # Functional sink receiving formatted or structured audit events
+│       ├── BundleStatus.java             # Immutable per-bundle status & metadata
+│       ├── ByteRulesStatus.java          # In-JVM status API (isActive(), current())
+│       ├── InvocationContext.java        # Per-call context, return override, audit(), & enforce()
+│       ├── RuleBlockedException.java     # SecurityException carrying bundleId & ruleId on BLOCK
+│       ├── RuleContext.java              # Scoped (AutoCloseable) & global context key/value store
+│       ├── RuleDispatcher.java           # Central Byte Buddy advice target & failure-isolation boundary
+│       ├── RuleHandler.java              # Handler SPI (metadata(), onEnter(), onExit())
+│       ├── RuleMetadata.java             # Immutable rule identity, action, and effective message
+│       ├── RuleRegistry.java             # Hot-swappable handler lookup contract
+│       └── SnapshotRuleRegistry.java     # Default snapshot-backed RuleRegistry
+├── byterules-agent/                      # Shaded -javaagent / AgentMain implementation
+│   └── src/main/java/io/byterules/agent/
+│       ├── AgentConfig.java              # Parses agent args & -Dbyterules.* system properties
+│       ├── ByteRulesAgent.java           # premain / agentmain entry points & bootstrap JAR injection
+│       ├── ByteRulesRuntime.java         # Coordinates DynamicRuleManager, JMX, & DebouncedWatchService
+│       ├── config/
+│       │   ├── BundleLoader.java         # Parses & validates bundle.toml manifests (TomlJ)
+│       │   ├── BundleMetadata.java       # Bundle id, version, defaults, & icon resolution
+│       │   ├── BundleSet.java            # Loaded collection of bundles with TEST-mode filtering
+│       │   ├── HandlerSource.java        # Discriminated source (.java, inline JEXL expr, .jexl script)
+│       │   ├── RuleAction.java           # AUDIT | BLOCK | INJECT
+│       │   ├── RuleDefinition.java       # Parsed [[rules]] entry
+│       │   ├── RuleMode.java             # SECURITY | TEST
+│       │   ├── RuleWhen.java             # ENTRY | EXIT | BOTH
+│       │   └── TargetMatcherSpec.java    # classes / supertype / class_regex / method / params matcher
+│       ├── compiler/
+│       │   ├── CompiledRule.java         # BundleMetadata + RuleDefinition + compiled RuleHandler
+│       │   ├── CompiledRuleSet.java      # Atomic compiled bundle set & MatchingRuleRegistry
+│       │   ├── InvocationJexlContext.java# Allocation-free JexlContext backed by InvocationContext
+│       │   ├── JavaFileRuleCompiler.java # Compiles .java handlers in-memory with Janino
+│       │   ├── JexlEngineFactory.java    # Restricted JEXL 3 engine (io.byterules.bootstrap.*)
+│       │   ├── JexlRuleHandler.java      # Evaluates JEXL expressions/scripts & enforces actions
+│       │   ├── MatchingRuleRegistry.java # ClassValue-cached runtime matcher for target classes & params
+│       │   ├── PhaseAwareRuleHandler.java# Wraps RuleHandler to dispatch only on configured RuleWhen
+│       │   └── RuleSetCompiler.java      # Compiles all enabled bundles into a CompiledRuleSet
+│       ├── runtime/
+│       │   ├── ByteBuddyInstrumentationEngine.java # Phase-aware transformer & delta retransformation
+│       │   ├── DynamicRuleManager.java   # Atomic reload, status publishing, & rollback on failure
+│       │   ├── ConstructorAdvice.java / ConstructorExitAdvice.java
+│       │   ├── MethodEntryAdvice.java / VoidMethodAdvice.java / VoidMethodExitAdvice.java
+│       │   ├── NonVoidMethodAdvice.java / NonVoidMethodExitAdvice.java
+│       │   └── TargetKey.java / TargetKeyOffsetMapping.java
+│       ├── watch/
+│       │   └── DebouncedWatchService.java# Recursive WatchService for bundle.toml, handlers/, scripts/
+│       └── jmx/
+│           ├── ByteRulesAgentMXBean.java # JMX management interface (io.byterules:type=Agent)
+│           └── ByteRulesJmxRegistrar.java# Registers/unregisters the MXBean
+├── examples/byterules-demo/              # Opt-in (-Pdemo) vulnerable web app & starter bundles
+└── schemas/bundle.schema.json            # JSON Schema (Draft-07) for bundle.toml IDE autocomplete
+```
+
+- **`byterules-bootstrap`**: Zero-dependency runtime SPI automatically appended to the Bootstrap ClassLoader so instrumented JDK and application classes can invoke `RuleDispatcher`, `RuleContext`, and `ByteRulesStatus` without classloader leaks.
+- **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) with phase-aware instrumentation (attaching entry-only, exit-only, or entry+exit Byte Buddy advice per matched method), `ClassValue`-cached target resolution in `MatchingRuleRegistry`, and atomic `RuleSetCompiler` swaps.
+- **`examples/byterules-demo`**: Interactive demo application with starter `jvm-security`, `app-policies`, and `chaos-testing` bundles.
 
 ## Rule Bundles (`bundle.toml`)
 
@@ -55,6 +115,8 @@ my-security-bundle/
 Example `bundle.toml`:
 
 ```toml
+#:schema ./schemas/bundle.schema.json
+
 [bundle]
 id = "io.byterules.security.owasp"
 name = "OWASP Guardrails"
@@ -74,18 +136,307 @@ default_action = "AUDIT"
 id = "block-high-value-transfer"
 classes = ["com.example.PaymentService"]
 method = "transfer"
+params = ["double", "java.lang.String"]
 when = "ENTRY"
 action = "BLOCK"
 message = "High value transfer blocked"
 expr = "args[0] != null && args[0] > 500"
 ```
 
-### Actions & `TEST` Mode Gating
+### Target Matching & Hook Phases
+
+Each `[[rules]]` entry specifies what to instrument and when:
+
+- **Class Targeting** (at least one required):
+  - `classes = ["com.example.Foo", ...]` — Exact fully-qualified class names.
+  - `supertype = "javax.naming.Context"` — Matches any class or interface assignable to the given supertype.
+  - `class_regex = 'com\.example\.service\..*Service'` — Matches class names against a Java regular expression.
+- **Method & Constructor Targeting**:
+  - `method = "transfer"` — Exact method name, or `"<init>"` to instrument constructors.
+  - `params = [...]` *(optional)* — Exact parameter type list for overload disambiguation (e.g., `[]` for a no-arg method, `["java.lang.String", "*"]` where `"*"` acts as a single-parameter wildcard). Omit `params` to match all overloads.
+- **Hook Phases (`when`):** `ENTRY` (before method/constructor body), `EXIT` (after method/constructor returns or throws), or `BOTH`. Byte Buddy installs only the minimal advice needed for the matched phase(s).
+- **Handler Source** (exactly one required per rule):
+  - `expr = "..."` — Inline JEXL 3 expression.
+  - `script = "scripts/my-rule.jexl"` — External JEXL 3 script file relative to the bundle directory.
+  - `handler = "handlers/MyHandler.java"` — External Java 8 `RuleHandler` source file compiled at load time with Janino.
+
+### Actions, `TEST` Mode Gating & Failure Isolation
 
 - **Actions:** `AUDIT` (default), `BLOCK`, `INJECT`. Rules inherit `[bundle].default_action` (or `AUDIT` if omitted) and `[bundle].default_mode` (or `SECURITY` if omitted).
-- **JEXL Return Values (`AUDIT` / `BLOCK`):** Returning a non-blank `String` triggers the rule using that string as the audit / `SecurityException` message; returning any other truthy value uses the rule's configured `message`; returning `null`, `false`, or a blank `String` takes no action.
+- **`RuleBlockedException`:** `BLOCK` rules throw `RuleBlockedException` (a subclass of `SecurityException`) carrying `getBundleId()`, `getRuleId()`, and `getQualifiedRuleId()` (`<bundle.id>:<rule.id>`).
 - **`TEST` Mode Gating:** Rules with `mode = "TEST"` are ignored by default and only loaded when `-Dbyterules.test.enabled=true` is set.
-- **Qualified Rule IDs:** Rules are uniquely identified across bundles as `<bundle.id>:<rule.id>`.
+- **Failure Isolation:**
+  - `AUDIT` rules **fail open**: if an `AUDIT` handler throws an unexpected exception (anything other than `Error` or `RuleBlockedException`), `RuleDispatcher` emits a structured `ERROR` `AuditEvent` and allows the target call to continue.
+  - `BLOCK` and `INJECT` rules **fail closed**: exceptions propagate to the caller so security or fault-injection guarantees are never silently bypassed.
+
+## Writing JEXL Rules
+
+JEXL rules run inside a **sandboxed** Apache Commons JEXL 3 engine (`JexlEngineFactory`) configured with `JexlPermissions.RESTRICTED` plus `io.byterules.bootstrap.*`. Expressions and scripts execute against an allocation-free `InvocationJexlContext` exposing the following variables:
+
+| Variable | Type | Description |
+| :--- | :--- | :--- |
+| `ctx` | `InvocationContext` | Full invocation context (`ctx.audit(...)`, `ctx.enforce(...)`, `ctx.setReturnValue(...)`, `ctx.currentUser()`, `ctx.targetClass()`) |
+| `self` | `Object` | Target instance (`this`), or `null` for static methods |
+| `args` | `Object[]` | Method or constructor arguments array (check `args != null && size(args) > 0`) |
+| `signature` | `String` | Instrumented method/constructor signature |
+| `returnValue` | `Object` | Return value on `EXIT` (or `null` on `ENTRY` / `void` methods) |
+| `thrown` | `Throwable` | Exception thrown by the target method on `EXIT`, or `null` |
+| `user` | `String` | Current principal from `RuleContext.current().getUser()`, or `"anonymous"` |
+| `ruleContext` | `RuleContext` | Active request-scoped `RuleContext` (`ruleContext.get('role')`) |
+| `rule` | `RuleMetadata` | Active rule's metadata (`rule.qualifiedId`, `rule.bundleId`, `rule.ruleId`, `rule.action`) |
+
+### JEXL Return-Value Semantics
+
+- **`AUDIT` / `BLOCK`:**
+  - Returning a non-blank `String` triggers the rule using that string as the dynamic audit / `RuleBlockedException` message.
+  - Returning any other truthy value (`true`, non-zero number, non-empty collection) triggers the rule using the rule's configured `message`.
+  - Returning `null`, `false`, or a blank `String` takes no action.
+- **`INJECT`:** Return value is ignored; mutate the outcome explicitly via `ctx.setReturnValue(...)` (on `EXIT`) or `ctx.audit(...)`.
+
+### JEXL Examples
+
+#### 1. Inline `expr` `BLOCK` with `RuleContext` and `params` Overload Matching
+
+```toml
+[[rules]]
+id = "block-unprivileged-high-transfer"
+classes = ["com.example.PaymentService"]
+method = "transfer"
+params = ["double", "java.lang.String"]
+when = "ENTRY"
+action = "BLOCK"
+message = "Transfers over 500 require ADMIN role"
+expr = "args[0] > 500 && ruleContext.get('role') != 'ADMIN'"
+```
+
+#### 2. Inline `expr` `BLOCK` Using `supertype` (Remote JNDI Guard)
+
+```toml
+[[rules]]
+id = "block-remote-jndi"
+supertype = "javax.naming.Context"
+method = "lookup"
+when = "ENTRY"
+action = "BLOCK"
+message = "Blocked remote JNDI lookup (ldap/ldaps/rmi)"
+expr = "args != null && size(args) > 0 && args[0] != null && (args[0].toString().toLowerCase().startsWith('ldap://') || args[0].toString().toLowerCase().startsWith('ldaps://') || args[0].toString().toLowerCase().startsWith('rmi://'))"
+```
+
+#### 3. External `.jexl` Script `AUDIT` Returning a Custom Diagnostic `String`
+
+In `bundle.toml`:
+
+```toml
+[[rules]]
+id = "audit-suspicious-sql"
+supertype = "java.sql.Statement"
+method = "executeQuery"
+when = "ENTRY"
+action = "AUDIT"
+message = "Suspicious SQL query detected"
+script = "scripts/audit-suspicious-sql.jexl"
+```
+
+In `scripts/audit-suspicious-sql.jexl`:
+
+```javascript
+if (args != null && size(args) > 0 && args[0] != null) {
+    var sql = args[0].toString();
+    var lower = sql.toLowerCase();
+    if (lower.contains("union select")
+            || lower.contains("or 1=1")
+            || lower.contains("; drop")
+            || lower.contains("--")) {
+        return "Suspicious SQL query by user '" + user + "': " + sql;
+    }
+}
+```
+
+#### 4. External `.jexl` Script `INJECT` Overriding a Return Value on `EXIT`
+
+In `bundle.toml`:
+
+```toml
+[[rules]]
+id = "force-maintenance-flag"
+classes = ["com.example.FeatureFlags"]
+method = "isCheckoutEnabled"
+params = []
+when = "EXIT"
+action = "INJECT"
+mode = "TEST"
+script = "scripts/disable-checkout.jexl"
+```
+
+In `scripts/disable-checkout.jexl`:
+
+```javascript
+ctx.audit("Overriding checkout feature flag to false for user '" + user + "'");
+ctx.setReturnValue(false);
+```
+
+## Writing Java Rules (Janino)
+
+For complex logic, collection manipulation, or full Java library access, implement `io.byterules.bootstrap.RuleHandler` in a `.java` file under `handlers/`.
+
+- **Java 8 Compatibility:** Handlers are compiled in-memory at load time by Janino—write standard Java 8 syntax (avoid Java 10+ `var`, switch expressions, or records inside handler files).
+- **Constructors:** Provide either a public no-arg constructor or a `public MyHandler(RuleMetadata metadata)` constructor (Janino compiler injects the rule's `RuleMetadata` automatically when present).
+- **Action-Aware Enforcement:** Prefer `ctx.enforce()` or `ctx.enforce("custom message")` over throwing exceptions directly. `ctx.enforce(...)` automatically emits an `AuditEvent` and throws `RuleBlockedException` when `action = "BLOCK"`, or logs an audit event without blocking when `action = "AUDIT"` or `"INJECT"`.
+
+### Java Examples
+
+#### 1. `ENTRY` Security Guard Using `ctx.enforce(...)`
+
+In `bundle.toml`:
+
+```toml
+[[rules]]
+id = "block-shell-exec"
+classes = ["java.lang.ProcessBuilder"]
+method = "start"
+when = "ENTRY"
+action = "BLOCK"
+message = "Blocked shell command execution via ProcessBuilder.start()"
+handler = "handlers/BlockShellExecHandler.java"
+```
+
+In `handlers/BlockShellExecHandler.java`:
+
+```java
+import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleHandler;
+
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+public final class BlockShellExecHandler implements RuleHandler {
+
+    private static final Set<String> BLOCKED_SHELLS = new HashSet<String>(
+            Arrays.asList("sh", "bash", "zsh", "dash", "cmd", "powershell", "pwsh"));
+
+    @Override
+    public void onEnter(InvocationContext ctx) {
+        if (!(ctx.self() instanceof ProcessBuilder)) {
+            return;
+        }
+        List<String> command = ((ProcessBuilder) ctx.self()).command();
+        if (command == null || command.isEmpty() || command.get(0) == null) {
+            return;
+        }
+        String raw = command.get(0).trim();
+        int slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+        String baseName = raw;
+        if (slash >= 0 && slash + 1 < raw.length()) {
+            baseName = raw.substring(slash + 1);
+        }
+        String lower = baseName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".exe")) {
+            lower = lower.substring(0, lower.length() - 4);
+        }
+        if (BLOCKED_SHELLS.contains(lower)) {
+            ctx.enforce("Blocked shell execution '" + raw + "' by user '" + ctx.currentUser() + "'");
+        }
+    }
+}
+```
+
+#### 2. `EXIT` PII Return-Value Redaction (`INJECT`)
+
+In `bundle.toml`:
+
+```toml
+[[rules]]
+id = "redact-customer-ssn"
+classes = ["com.example.CustomerService"]
+method = "getCustomerProfile"
+when = "EXIT"
+action = "INJECT"
+handler = "handlers/RedactPiiHandler.java"
+```
+
+In `handlers/RedactPiiHandler.java`:
+
+```java
+import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleHandler;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public final class RedactPiiHandler implements RuleHandler {
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public void onExit(InvocationContext ctx) {
+        Object returnValue = ctx.returnValue();
+        if (!(returnValue instanceof Map)) {
+            return;
+        }
+        Map<Object, Object> redacted = new LinkedHashMap<Object, Object>((Map<Object, Object>) returnValue);
+        Object rawSsn = redacted.get("ssn");
+        if (rawSsn != null) {
+            String ssnStr = rawSsn.toString();
+            String masked = "***-**-****";
+            if (ssnStr.length() >= 4) {
+                masked = "***-**-" + ssnStr.substring(ssnStr.length() - 4);
+            }
+            redacted.put("ssn", masked);
+        }
+        ctx.audit("Redacted customer SSN for user '" + ctx.currentUser() + "'");
+        ctx.setReturnValue(redacted);
+    }
+}
+```
+
+#### 3. Constructor (`<init>`) & `RuleMetadata` Injection Handler
+
+In `bundle.toml`:
+
+```toml
+[[rules]]
+id = "audit-socket-construction"
+classes = ["java.net.Socket"]
+method = "<init>"
+params = ["java.lang.String", "int"]
+when = "ENTRY"
+action = "AUDIT"
+mode = "TEST"
+message = "Outbound socket connection opened"
+handler = "handlers/SocketAuditHandler.java"
+```
+
+In `handlers/SocketAuditHandler.java`:
+
+```java
+import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleHandler;
+import io.byterules.bootstrap.RuleMetadata;
+
+public final class SocketAuditHandler implements RuleHandler {
+
+    private final RuleMetadata metadata;
+
+    public SocketAuditHandler(RuleMetadata metadata) {
+        this.metadata = metadata;
+    }
+
+    @Override
+    public RuleMetadata metadata() {
+        return metadata;
+    }
+
+    @Override
+    public void onEnter(InvocationContext ctx) {
+        Object[] args = ctx.args();
+        if (args != null && args.length >= 2) {
+            ctx.enforce("Socket connect to " + args[0] + ":" + args[1]);
+        }
+    }
+}
+```
 
 ### Agent Arguments & Java 21+ Dynamic Attach
 
@@ -95,13 +446,13 @@ Pass one or more bundle directories, `bundle.toml` manifests, or parent director
 java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=/opt/byterules/bundles,watch=true,debounceMs=150 -jar app.jar
 ```
 
-Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`.
+Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`. When `watch=true`, `DebouncedWatchService` recursively monitors `bundle.toml` manifests as well as `handlers/` and `scripts/` subdirectories for live hot-reload.
 
 > **Java 21+ Note:** Starting with JDK 21, attaching an agent dynamically after startup (`agentmain`) emits a JVM warning unless `-XX:+EnableDynamicAgentLoading` is passed. Startup attachment via `-javaagent:...` requires no extra flags.
 
 ## Request-Scoped & Global Context (`RuleContext`)
 
-Use `RuleContext` from `byterules-bootstrap` to pass principal identity or request attributes into JEXL expressions (`ctx.currentUser()`, `ruleContext.get('role')`) and `.java` handlers:
+Use `RuleContext` from `byterules-bootstrap` to pass principal identity or request attributes into JEXL expressions (`user`, `ruleContext.get('role')`) and `.java` handlers:
 
 ```java
 try (RuleContext scope = RuleContext.open().withUser("alice").with("role", "USER")) {
@@ -116,7 +467,26 @@ Cross-request state can be stored via `RuleContext.global()`.
 - **System Property Marker:** `System.getProperty("byterules.agent.active")` is `"true"` while the agent is initialized.
 - **In-JVM Status API:** `ByteRulesStatus.isActive()` and `ByteRulesStatus.current()` return an immutable `AgentStatus` snapshot (active bundle count, rule count, retransformation count, last reload timestamp/error, and `BundleStatus` metadata).
 - **JMX MXBean:** Registered at `io.byterules:type=Agent`, exposing live status attributes and a `reload()` operation.
-- **Custom Audit Sink:** Call `RuleDispatcher.setAuditSink(AuditSink)` to route `AUDIT` events to your application logger or security telemetry pipeline.
+- **Structured Auditing (`AuditEvent` & `AuditSink`):** `RuleDispatcher` and `InvocationContext` emit immutable `AuditEvent` instances (`timestamp`, `bundleId`, `ruleId`, `qualifiedRuleId`, `action`, `signature`, `user`, `message`, and `format()`). Register a custom `AuditSink` via `RuleDispatcher.setAuditSink(...)` to route structured events to your logger or telemetry pipeline:
+
+```java
+RuleDispatcher.setAuditSink(new AuditSink() {
+    @Override
+    public void audit(String message) {
+        logger.info(message);
+    }
+
+    @Override
+    public void audit(AuditEvent event) {
+        logger.info("rule={} action={} user={} sig={} msg={}",
+                event.getQualifiedRuleId(),
+                event.getAction(),
+                event.getUser(),
+                event.getSignature(),
+                event.getMessage());
+    }
+});
+```
 
 ### IDE Autocomplete & Validation
 
