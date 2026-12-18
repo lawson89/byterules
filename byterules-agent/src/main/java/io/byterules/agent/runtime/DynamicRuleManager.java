@@ -5,10 +5,14 @@ import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.MatchingRuleRegistry;
 import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
+import io.byterules.agent.config.BundleMetadata;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.agent.watch.DebouncedWatchService;
+import io.byterules.bootstrap.AgentStatus;
+import io.byterules.bootstrap.BundleStatus;
+import io.byterules.bootstrap.ByteRulesStatus;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.RuleRegistry;
 import net.bytebuddy.agent.builder.AgentBuilder;
@@ -29,8 +33,10 @@ import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -130,7 +136,12 @@ public final class DynamicRuleManager {
                     currentBundleCount = activeRuleSet.getBundleCount();
                     currentRuleCount = activeRuleSet.size();
                 }
-                return ReloadResult.failure(currentBundleCount, currentRuleCount, ex.getMessage());
+                String errorMessage = ex.getMessage();
+                if (errorMessage == null || errorMessage.trim().isEmpty()) {
+                    errorMessage = ex.getClass().getName();
+                }
+                publishFailureStatus(errorMessage);
+                return ReloadResult.failure(currentBundleCount, currentRuleCount, errorMessage);
             }
 
             Set<TargetMatcherSpec> newTargetSpecs = extractTargetSpecs(newRuleSet);
@@ -139,6 +150,7 @@ public final class DynamicRuleManager {
             if (!targetsChanged) {
                 RuleDispatcher.setRegistry(newRuleSet.getRegistry());
                 this.activeRuleSet = newRuleSet;
+                publishSuccessStatus(newRuleSet);
                 LOGGER.log(
                         Level.INFO,
                         "Reloaded {0} rules across {1} bundles (logic-only update, 0 class retransformations)",
@@ -167,6 +179,7 @@ public final class DynamicRuleManager {
 
             this.activeRuleSet = newRuleSet;
             this.activeTargetSpecs = newTargetSpecs;
+            publishSuccessStatus(newRuleSet);
 
             LOGGER.log(
                     Level.INFO,
@@ -217,12 +230,80 @@ public final class DynamicRuleManager {
             }
             this.activeTargetSpecs = Collections.emptySet();
             this.activeRuleSet = null;
+            ByteRulesStatus.reset();
 
             if (!previousTargets.isEmpty()) {
                 List<Class<?>> deltaClasses = collectDeltaClasses(previousTargets, Collections.emptySet());
                 retransformDeltaClasses(deltaClasses);
             }
         }
+    }
+
+    private void publishSuccessStatus(CompiledRuleSet ruleSet) {
+        ByteRulesStatus.update(new AgentStatus(
+                true,
+                toBundleStatuses(ruleSet),
+                ruleSet.getBundleCount(),
+                ruleSet.size(),
+                retransformationCount.get(),
+                System.currentTimeMillis(),
+                true,
+                null));
+    }
+
+    private void publishFailureStatus(String errorMessage) {
+        boolean active = false;
+        List<BundleStatus> bundles = Collections.emptyList();
+        int bundleCount = 0;
+        int ruleCount = 0;
+        if (activeRuleSet != null) {
+            active = true;
+            bundles = toBundleStatuses(activeRuleSet);
+            bundleCount = activeRuleSet.getBundleCount();
+            ruleCount = activeRuleSet.size();
+        }
+        ByteRulesStatus.update(new AgentStatus(
+                active,
+                bundles,
+                bundleCount,
+                ruleCount,
+                retransformationCount.get(),
+                System.currentTimeMillis(),
+                false,
+                errorMessage));
+    }
+
+    private static List<BundleStatus> toBundleStatuses(CompiledRuleSet ruleSet) {
+        Map<String, Integer> countsByBundle = new HashMap<>();
+        for (CompiledRule compiledRule : ruleSet.getCompiledRules()) {
+            String bundleId = compiledRule.getBundleMetadata().getId();
+            Integer existing = countsByBundle.get(bundleId);
+            if (existing == null) {
+                countsByBundle.put(bundleId, 1);
+            } else {
+                countsByBundle.put(bundleId, existing + 1);
+            }
+        }
+
+        List<BundleMetadata> bundles = ruleSet.getBundles();
+        List<BundleStatus> statuses = new ArrayList<>(bundles.size());
+        for (BundleMetadata metadata : bundles) {
+            Integer count = countsByBundle.get(metadata.getId());
+            int ruleCount = 0;
+            if (count != null) {
+                ruleCount = count;
+            }
+            statuses.add(new BundleStatus(
+                    metadata.getId(),
+                    metadata.getName(),
+                    metadata.getVersion(),
+                    metadata.getDescription(),
+                    metadata.getCategory(),
+                    metadata.getTags(),
+                    metadata.isEnabled(),
+                    ruleCount));
+        }
+        return Collections.unmodifiableList(statuses);
     }
 
     public List<Path> getBundlePaths() {

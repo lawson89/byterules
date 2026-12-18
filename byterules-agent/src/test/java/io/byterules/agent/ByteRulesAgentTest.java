@@ -1,13 +1,20 @@
 package io.byterules.agent;
 
+import io.byterules.agent.jmx.ByteRulesAgentMXBean;
+import io.byterules.agent.jmx.ByteRulesJmxRegistrar;
+import io.byterules.bootstrap.ByteRulesStatus;
 import io.byterules.testtargets.TestTargets;
 import net.bytebuddy.agent.ByteBuddyAgent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.management.JMX;
+import javax.management.MBeanServer;
+import javax.management.ObjectName;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +23,7 @@ import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +33,7 @@ class ByteRulesAgentTest {
     void cleanup() {
         ByteRulesAgent.shutdown();
         System.clearProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY);
+        System.clearProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY);
     }
 
     @Test
@@ -79,6 +88,12 @@ class ByteRulesAgentTest {
 
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=false", inst);
         assertTrue(ByteRulesAgent.isInitialized());
+        assertEquals("true", System.getProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY));
+        assertTrue(ByteRulesStatus.isActive());
+        assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
+        MBeanServer mbeanServer = ManagementFactory.getPlatformMBeanServer();
+        ObjectName agentObjectName = new ObjectName(ByteRulesJmxRegistrar.OBJECT_NAME);
+        assertTrue(mbeanServer.isRegistered(agentObjectName));
         assertEquals("attached-v1", target.value());
 
         // Duplicate agentmain call reloads updated rules without re-initializing
@@ -98,9 +113,15 @@ class ByteRulesAgentTest {
         Files.write(manifest, tomlV2.getBytes(StandardCharsets.UTF_8));
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=false", inst);
         assertEquals("attached-v2", target.value());
+        assertEquals("1.0.1", ByteRulesStatus.current().getBundles().get(0).getVersion());
+        ByteRulesAgentMXBean proxy = JMX.newMXBeanProxy(mbeanServer, agentObjectName, ByteRulesAgentMXBean.class);
+        assertEquals("1.0.1", proxy.getBundles().get(0).getVersion());
 
         ByteRulesAgent.shutdown();
         assertFalse(ByteRulesAgent.isInitialized());
+        assertNull(System.getProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY));
+        assertFalse(ByteRulesStatus.isActive());
+        assertFalse(mbeanServer.isRegistered(agentObjectName));
         assertEquals("original", target.value());
     }
 }

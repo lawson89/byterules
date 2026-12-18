@@ -12,6 +12,8 @@ import java.util.logging.Logger;
 
 public final class ByteRulesAgent {
 
+    public static final String ACTIVE_SYSTEM_PROPERTY = "byterules.agent.active";
+
     private static final Logger LOGGER = Logger.getLogger(ByteRulesAgent.class.getName());
     private static final String BOOTSTRAP_RESOURCE = "/META-INF/byterules-bootstrap.jar";
     private static final String BOOTSTRAP_PROBE_CLASS = "io.byterules.bootstrap.RuleDispatcher";

@@ -1,5 +1,8 @@
 package io.byterules.agent.runtime;
 
+import io.byterules.bootstrap.AgentStatus;
+import io.byterules.bootstrap.BundleStatus;
+import io.byterules.bootstrap.ByteRulesStatus;
 import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.testtargets.TestTargets;
@@ -20,6 +23,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +45,7 @@ class DynamicRuleManagerTest {
             manager = null;
         }
         RuleDispatcher.setAuditSink(null);
+        ByteRulesStatus.reset();
     }
 
     @Test
@@ -122,6 +128,28 @@ class DynamicRuleManagerTest {
         assertEquals(2, result.getActiveBundleCount());
         assertEquals(5, result.getActiveRuleCount());
 
+        assertTrue(ByteRulesStatus.isActive());
+        AgentStatus multiStatus = ByteRulesStatus.current();
+        assertTrue(multiStatus.isActive());
+        assertEquals(2, multiStatus.getActiveBundleCount());
+        assertEquals(5, multiStatus.getActiveRuleCount());
+        assertTrue(multiStatus.isLastReloadSuccess());
+        assertNull(multiStatus.getLastReloadError());
+        assertTrue(multiStatus.getLastReloadEpochMillis() > 0L);
+        assertEquals(2, multiStatus.getBundles().size());
+        BundleStatus statusOne = multiStatus.getBundles().get(0);
+        assertEquals("io.byterules.sample.one", statusOne.getId());
+        assertEquals("Sample Bundle One", statusOne.getName());
+        assertEquals("1.0.0", statusOne.getVersion());
+        assertTrue(statusOne.isEnabled());
+        assertEquals(3, statusOne.getRuleCount());
+        BundleStatus statusTwo = multiStatus.getBundles().get(1);
+        assertEquals("io.byterules.sample.two", statusTwo.getId());
+        assertEquals("Sample Bundle Two", statusTwo.getName());
+        assertEquals("1.0.0", statusTwo.getVersion());
+        assertTrue(statusTwo.isEnabled());
+        assertEquals(2, statusTwo.getRuleCount());
+
         TestTargets.AuditSampleTarget sample = new TestTargets.AuditSampleTarget();
         try (RuleContext rc = RuleContext.open().withUser("alice")) {
             sample.doWork("login");
@@ -181,9 +209,12 @@ class DynamicRuleManagerTest {
         ProcessBuilder pb = new ProcessBuilder("echo", "hi");
         assertThrows(SecurityException.class, pb::start);
 
+        assertTrue(ByteRulesStatus.isActive());
         manager.shutdown();
         manager = null;
 
+        assertFalse(ByteRulesStatus.isActive());
+        assertEquals(AgentStatus.inactive(), ByteRulesStatus.current());
         assertEquals(5, decoder.decode("blocked").length);
     }
 
@@ -234,6 +265,13 @@ class DynamicRuleManagerTest {
         assertFalse(r1.getRetransformedClasses().contains(TestTargets.HotReloadTargetBeta.class.getName()));
         assertEquals("v1", alpha.ping());
 
+        AgentStatus initialStatus = ByteRulesStatus.current();
+        assertTrue(initialStatus.isActive());
+        assertTrue(initialStatus.isLastReloadSuccess());
+        assertNull(initialStatus.getLastReloadError());
+        assertTrue(initialStatus.getLastReloadEpochMillis() > 0L);
+        assertEquals(manager.getRetransformationCount(), initialStatus.getRetransformationCount());
+
         long retransformsBeforeLogicEdit = manager.getRetransformationCount();
 
         // 1. Logic-only edit -> 0 retransformations
@@ -256,12 +294,29 @@ class DynamicRuleManagerTest {
         assertEquals(retransformsBeforeLogicEdit, manager.getRetransformationCount());
         assertEquals("v2", alpha.ping());
 
+        AgentStatus logicReloadStatus = ByteRulesStatus.current();
+        assertTrue(logicReloadStatus.isActive());
+        assertTrue(logicReloadStatus.isLastReloadSuccess());
+        assertNull(logicReloadStatus.getLastReloadError());
+        assertTrue(logicReloadStatus.getLastReloadEpochMillis() >= initialStatus.getLastReloadEpochMillis());
+        assertEquals(retransformsBeforeLogicEdit, logicReloadStatus.getRetransformationCount());
+        assertEquals(1, logicReloadStatus.getActiveBundleCount());
+        assertEquals(1, logicReloadStatus.getActiveRuleCount());
+
         // 2. Broken Java edit -> reload fails atomically, previous v2 stays active
         Files.write(handlerFile, "public class AlphaHandler { BROKEN SYNTAX".getBytes(StandardCharsets.UTF_8));
         ReloadResult rBrokenJava = manager.reload();
         assertFalse(rBrokenJava.isSuccess());
         assertEquals(1, rBrokenJava.getActiveBundleCount());
         assertEquals("v2", alpha.ping());
+
+        AgentStatus brokenJavaStatus = ByteRulesStatus.current();
+        assertTrue(brokenJavaStatus.isActive());
+        assertFalse(brokenJavaStatus.isLastReloadSuccess());
+        assertNotNull(brokenJavaStatus.getLastReloadError());
+        assertEquals(1, brokenJavaStatus.getActiveBundleCount());
+        assertEquals(1, brokenJavaStatus.getActiveRuleCount());
+        assertEquals("io.byterules.hotreload", brokenJavaStatus.getBundles().get(0).getId());
 
         // Restore valid handler, then test malformed TOML rollback
         Files.write(handlerFile, handlerV2.getBytes(StandardCharsets.UTF_8));
@@ -270,6 +325,14 @@ class DynamicRuleManagerTest {
         assertFalse(rBrokenToml.isSuccess());
         assertEquals(1, rBrokenToml.getActiveBundleCount());
         assertEquals("v2", alpha.ping());
+
+        AgentStatus brokenTomlStatus = ByteRulesStatus.current();
+        assertTrue(brokenTomlStatus.isActive());
+        assertFalse(brokenTomlStatus.isLastReloadSuccess());
+        assertNotNull(brokenTomlStatus.getLastReloadError());
+        assertEquals(1, brokenTomlStatus.getActiveBundleCount());
+        assertEquals(1, brokenTomlStatus.getActiveRuleCount());
+        assertEquals("io.byterules.hotreload", brokenTomlStatus.getBundles().get(0).getId());
 
         // 3. Target delta: remove Alpha, add Beta -> both delta classes retransformed
         String tomlBetaOnly = String.join("\n",
@@ -294,5 +357,12 @@ class DynamicRuleManagerTest {
         assertTrue(r3.getRetransformedClasses().contains(TestTargets.HotReloadTargetBeta.class.getName()));
         assertEquals("alpha-orig", alpha.ping());
         assertEquals("beta-hooked", beta.pong());
+
+        AgentStatus deltaStatus = ByteRulesStatus.current();
+        assertTrue(deltaStatus.isActive());
+        assertTrue(deltaStatus.isLastReloadSuccess());
+        assertNull(deltaStatus.getLastReloadError());
+        assertTrue(deltaStatus.getRetransformationCount() > retransformsBeforeLogicEdit);
+        assertEquals(manager.getRetransformationCount(), deltaStatus.getRetransformationCount());
     }
 }
