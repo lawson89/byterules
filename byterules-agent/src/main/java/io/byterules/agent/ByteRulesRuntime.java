@@ -7,7 +7,6 @@ import io.byterules.agent.watch.DebouncedWatchService;
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.nio.file.Path;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -22,11 +21,9 @@ final class ByteRulesRuntime {
 
     private ByteRulesRuntime(
             DynamicRuleManager ruleManager,
-            DebouncedWatchService watchService,
             boolean watchEnabled,
             long debounceMillis) {
         this.ruleManager = ruleManager;
-        this.watchService = watchService;
         this.watchEnabled = watchEnabled;
         this.debounceMillis = debounceMillis;
     }
@@ -42,11 +39,14 @@ final class ByteRulesRuntime {
                             + initial.getErrorMessage());
         }
 
-        DebouncedWatchService watcher = null;
+        ByteRulesRuntime runtime = new ByteRulesRuntime(
+                manager,
+                config.isWatchEnabled(),
+                config.getDebounceMillis());
         if (config.isWatchEnabled()) {
-            watcher = startWatcher(manager, config.getRulesFile(), config.getDebounceMillis());
+            runtime.watchService = runtime.startWatcher(config.getRulesFile(), config.getDebounceMillis());
         }
-        return new ByteRulesRuntime(manager, watcher, config.isWatchEnabled(), config.getDebounceMillis());
+        return runtime;
     }
 
     synchronized void reconfigureOrReload(AgentConfig config) {
@@ -74,7 +74,7 @@ final class ByteRulesRuntime {
             this.watchEnabled = config.isWatchEnabled();
             this.debounceMillis = config.getDebounceMillis();
             if (config.isWatchEnabled()) {
-                watchService = startWatcher(ruleManager, requestedRules, config.getDebounceMillis());
+                watchService = startWatcher(requestedRules, config.getDebounceMillis());
             }
         } else if (watchService != null) {
             watchService.updateWatchedDirectories(ruleManager.getWatchedDirectories());
@@ -89,34 +89,25 @@ final class ByteRulesRuntime {
         ruleManager.shutdown();
     }
 
-    DynamicRuleManager getRuleManager() {
-        return ruleManager;
-    }
-
-    private static DebouncedWatchService startWatcher(
-            final DynamicRuleManager manager,
-            Path rulesFile,
-            long debounceMillis) {
-        final AtomicReference<DebouncedWatchService> watcherRef = new AtomicReference<DebouncedWatchService>();
-        DebouncedWatchService watcher = new DebouncedWatchService(rulesFile, debounceMillis, new Runnable() {
-            @Override
-            public void run() {
-                ReloadResult result = manager.reload();
-                if (result.isSuccess()) {
-                    DebouncedWatchService activeWatcher = watcherRef.get();
-                    if (activeWatcher != null) {
-                        activeWatcher.updateWatchedDirectories(manager.getWatchedDirectories());
-                    }
-                }
-            }
-        });
-        watcherRef.set(watcher);
+    private DebouncedWatchService startWatcher(Path rulesFile, long debounceMillis) {
+        DebouncedWatchService watcher = new DebouncedWatchService(rulesFile, debounceMillis, this::onWatchReload);
         try {
-            watcher.start(manager.getWatchedDirectories());
+            watcher.start(ruleManager.getWatchedDirectories());
             return watcher;
         } catch (IOException ex) {
             LOGGER.log(Level.WARNING, "Failed to start DebouncedWatchService for " + rulesFile, ex);
             return null;
+        }
+    }
+
+    private void onWatchReload() {
+        ReloadResult result = ruleManager.reload();
+        if (result.isSuccess()) {
+            synchronized (this) {
+                if (watchService != null) {
+                    watchService.updateWatchedDirectories(ruleManager.getWatchedDirectories());
+                }
+            }
         }
     }
 }

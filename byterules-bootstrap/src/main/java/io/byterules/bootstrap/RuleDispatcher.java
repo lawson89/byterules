@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class RuleDispatcher {
 
-    private static final ThreadLocal<Boolean> IN_AGENT = new ThreadLocal<Boolean>();
-    private static final AtomicReference<RuleRegistry> REGISTRY = new AtomicReference<RuleRegistry>(RuleRegistry.empty());
-    private static final AtomicReference<AuditSink> AUDIT_SINK = new AtomicReference<AuditSink>(RuleDispatcher::defaultAudit);
+    private static final ThreadLocal<Boolean> IN_AGENT = new ThreadLocal<>();
+    private static final AtomicReference<RuleRegistry> REGISTRY = new AtomicReference<>(RuleRegistry.empty());
+    private static final AtomicReference<AuditSink> AUDIT_SINK = new AtomicReference<>(RuleDispatcher::defaultAudit);
 
     private RuleDispatcher() {
     }
@@ -56,25 +56,7 @@ public final class RuleDispatcher {
     }
 
     public static void onEnter(String targetKey, String signature, Object self, Object[] args) throws Throwable {
-        if (Boolean.TRUE.equals(IN_AGENT.get())) {
-            return;
-        }
-        RuleRegistry snapshot = REGISTRY.get();
-        if (snapshot == null || snapshot.isEmpty()) {
-            return;
-        }
-        IN_AGENT.set(Boolean.TRUE);
-        try {
-            InvocationContext ctx = new InvocationContext(signature, self, args, null, null, AUDIT_SINK.get());
-            List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, ctx);
-            if (handlers != null) {
-                for (RuleHandler handler : handlers) {
-                    handler.onEnter(ctx);
-                }
-            }
-        } finally {
-            IN_AGENT.set(Boolean.FALSE);
-        }
+        dispatch(targetKey, signature, self, args, null, null, false);
     }
 
     public static Object onExit(String signature, Object self, Object[] args, Object returnValue, Throwable thrown)
@@ -89,6 +71,17 @@ public final class RuleDispatcher {
             Object[] args,
             Object returnValue,
             Throwable thrown) throws Throwable {
+        return dispatch(targetKey, signature, self, args, returnValue, thrown, true);
+    }
+
+    private static Object dispatch(
+            String targetKey,
+            String signature,
+            Object self,
+            Object[] args,
+            Object returnValue,
+            Throwable thrown,
+            boolean exit) throws Throwable {
         if (Boolean.TRUE.equals(IN_AGENT.get())) {
             return returnValue;
         }
@@ -102,15 +95,19 @@ public final class RuleDispatcher {
             List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, ctx);
             if (handlers != null) {
                 for (RuleHandler handler : handlers) {
-                    handler.onExit(ctx);
+                    if (exit) {
+                        handler.onExit(ctx);
+                    } else {
+                        handler.onEnter(ctx);
+                    }
                 }
             }
-            if (ctx.isReturnValueOverridden()) {
+            if (exit && ctx.isReturnValueOverridden()) {
                 return ctx.returnValue();
             }
             return returnValue;
         } finally {
-            IN_AGENT.set(Boolean.FALSE);
+            IN_AGENT.remove();
         }
     }
 }

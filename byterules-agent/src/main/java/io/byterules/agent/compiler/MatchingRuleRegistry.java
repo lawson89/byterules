@@ -34,7 +34,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         this.rules = rules;
         this.directHandlersByKey = directHandlersByKey;
         this.hasDynamicMatchers = hasDynamicMatchers;
-        this.resolvedCache = new ConcurrentHashMap<String, List<RuleHandler>>();
+        this.resolvedCache = new ConcurrentHashMap<>();
     }
 
     public static MatchingRuleRegistry fromCompiledRules(
@@ -44,16 +44,16 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         if (compiledRules == null || compiledRules.isEmpty()) {
             safeRules = Collections.emptyList();
         } else {
-            safeRules = Collections.unmodifiableList(new ArrayList<CompiledRule>(compiledRules));
+            safeRules = Collections.unmodifiableList(new ArrayList<>(compiledRules));
         }
 
-        Map<String, List<RuleHandler>> safeDirect = new LinkedHashMap<String, List<RuleHandler>>();
+        Map<String, List<RuleHandler>> safeDirect = new LinkedHashMap<>();
         if (directHandlersByKey != null) {
             for (Map.Entry<String, List<RuleHandler>> entry : directHandlersByKey.entrySet()) {
                 if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
                     safeDirect.put(
                             entry.getKey(),
-                            Collections.unmodifiableList(new ArrayList<RuleHandler>(entry.getValue())));
+                            Collections.unmodifiableList(new ArrayList<>(entry.getValue())));
                 }
             }
         }
@@ -89,18 +89,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
 
         int hashIndex = targetKey.indexOf('#');
         if (hashIndex <= 0 || hashIndex == targetKey.length() - 1) {
-            List<RuleHandler> direct = directHandlersByKey.get(targetKey);
-            if (direct != null) {
-                return direct;
-            }
             return Collections.emptyList();
-        }
-
-        if (targetKey.startsWith("supertype:") || targetKey.startsWith("regex:")) {
-            List<RuleHandler> direct = directHandlersByKey.get(targetKey);
-            if (direct != null) {
-                return direct;
-            }
         }
 
         String declaringClassName = targetKey.substring(0, hashIndex);
@@ -129,7 +118,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             runtimeClass = tryLoadClass(declaringClassName);
         }
 
-        Set<RuleHandler> matched = new LinkedHashSet<RuleHandler>();
+        Set<RuleHandler> matched = new LinkedHashSet<>();
         for (CompiledRule rule : rules) {
             TargetMatcherSpec target = rule.getDefinition().getTarget();
             if (!target.getMethod().equals(methodName)) {
@@ -144,7 +133,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         if (matched.isEmpty()) {
             result = Collections.emptyList();
         } else {
-            result = Collections.unmodifiableList(new ArrayList<RuleHandler>(matched));
+            result = Collections.unmodifiableList(new ArrayList<>(matched));
         }
 
         if (resolvedCache.size() < MAX_CACHE_SIZE) {
@@ -162,8 +151,8 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         if (candidate == null || supertypeName == null || supertypeName.isEmpty()) {
             return false;
         }
-        Deque<Class<?>> queue = new ArrayDeque<Class<?>>();
-        Set<Class<?>> visited = new HashSet<Class<?>>();
+        Deque<Class<?>> queue = new ArrayDeque<>();
+        Set<Class<?>> visited = new HashSet<>();
         queue.add(candidate);
         visited.add(candidate);
 

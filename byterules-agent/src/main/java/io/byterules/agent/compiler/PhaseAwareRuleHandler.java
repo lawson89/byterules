@@ -20,10 +20,6 @@ public final class PhaseAwareRuleHandler implements RuleHandler {
         return delegate;
     }
 
-    public RuleWhen getWhen() {
-        return when;
-    }
-
     @Override
     public void onEnter(InvocationContext ctx) throws Throwable {
         if (when.isEntry()) {

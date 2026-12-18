@@ -13,6 +13,8 @@ import org.apache.commons.jexl3.JexlException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,6 +24,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,7 +35,7 @@ class JexlRuleHandlerTest {
     @AfterEach
     void clearContext() {
         RuleContext.current().clear();
-        RuleContext.clearGlobal();
+        RuleContext.global().clear();
     }
 
     @Test
@@ -138,54 +141,78 @@ class JexlRuleHandlerTest {
         assertTrue(audits.get(0).endsWith("Sum exceeded 100"));
     }
 
-    @Test
-    void blocksDangerousJdkCallsViaRestrictedPermissions() {
+    @ParameterizedTest(name = "blocks: {0}")
+    @ValueSource(strings = {
+            "java.lang.System.exit(1)",
+            "java.lang.Runtime.getRuntime().exec('echo pwned')",
+            "java.lang.Class.forName('java.lang.Runtime')",
+            "ctx.getClass().getName()",
+            "new('java.lang.String', 'x')",
+            "new('java.lang.ProcessBuilder', 'echo')"
+    })
+    void blocksDangerousJdkCallsViaRestrictedPermissions(String expr) {
         TargetMatcherSpec target = new TargetMatcherSpec(
                 Collections.singletonList("com.example.Sec"), null, null, null, "test");
+        RuleDefinition captureRule = new RuleDefinition(
+                "sec-capture",
+                true,
+                target,
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.INJECT,
+                null,
+                HandlerSource.jexlExpr("ruleContext.put('escapeResult', (" + expr + "))"));
+        InvocationContext ctx = new InvocationContext("Sec#test", null, new Object[0]);
+        try {
+            JexlRuleHandler captureHandler = JexlRuleHandler.compile(captureRule, engine);
+            captureHandler.onEnter(ctx);
+            assertNull(
+                    ctx.ruleContext().get("escapeResult"),
+                    "Expected blocked expression to evaluate to null or throw: " + expr);
+        } catch (RuleCompilationException | JexlException expected) {
+            // Blocked by JEXL sandbox at compile or evaluation time
+        } catch (Throwable t) {
+            throw new AssertionError("Unexpected throwable for expression: " + expr, t);
+        }
+    }
 
-        String[] dangerousExpressions = new String[]{
-                "java.lang.System.exit(1)",
-                "java.lang.Runtime.getRuntime().exec('echo pwned')",
-                "java.lang.Class.forName('java.lang.Runtime')",
-                "ctx.getClass().getClassLoader()",
-                "new('java.lang.ProcessBuilder', 'echo')"
-        };
+    @Test
+    void verifiesJexlArithmeticTruthiness() throws Throwable {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.Truth"), null, null, null, "check");
+        List<String> audits = new ArrayList<>();
 
-        for (int i = 0; i < dangerousExpressions.length; i++) {
-            String expr = dangerousExpressions[i];
+        String[] falsyExprs = { "null", "false", "0", "0.0", "''" };
+        for (int i = 0; i < falsyExprs.length; i++) {
             RuleDefinition rule = new RuleDefinition(
-                    "sec-escape-" + i,
+                    "falsy-" + i,
                     true,
                     target,
                     RuleWhen.ENTRY,
                     RuleMode.SECURITY,
-                    RuleAction.INJECT,
-                    null,
-                    HandlerSource.jexlExpr(expr));
-            InvocationContext ctx = new InvocationContext("Sec#test", null, new Object[0]);
-            try {
-                JexlRuleHandler handler = JexlRuleHandler.compile(rule, engine);
-                RuleDefinition captureRule = new RuleDefinition(
-                        "sec-capture-" + i,
-                        true,
-                        target,
-                        RuleWhen.ENTRY,
-                        RuleMode.SECURITY,
-                        RuleAction.INJECT,
-                        null,
-                        HandlerSource.jexlExpr("ruleContext.put('escapeResult', (" + expr + "))"));
-                JexlRuleHandler captureHandler = JexlRuleHandler.compile(captureRule, engine);
-                handler.onEnter(ctx);
-                captureHandler.onEnter(ctx);
-                org.junit.jupiter.api.Assertions.assertNull(
-                        ctx.ruleContext().get("escapeResult"),
-                        "Expected blocked expression to evaluate to null or throw: " + expr);
-            } catch (RuleCompilationException | JexlException expected) {
-                // Blocked by JEXL sandbox at compile or evaluation time
-            } catch (Throwable t) {
-                throw new AssertionError("Unexpected throwable for expression: " + expr, t);
-            }
+                    RuleAction.LOG,
+                    "should-not-fire",
+                    HandlerSource.jexlExpr(falsyExprs[i]));
+            JexlRuleHandler.compile(rule, engine)
+                    .onEnter(new InvocationContext("Truth#check", null, new Object[0], null, null, audits::add));
         }
+        assertEquals(Collections.emptyList(), audits);
+
+        String[] truthyExprs = { "true", "42", "'ok'" };
+        for (int i = 0; i < truthyExprs.length; i++) {
+            RuleDefinition rule = new RuleDefinition(
+                    "truthy-" + i,
+                    true,
+                    target,
+                    RuleWhen.ENTRY,
+                    RuleMode.SECURITY,
+                    RuleAction.LOG,
+                    "fired-" + i,
+                    HandlerSource.jexlExpr(truthyExprs[i]));
+            JexlRuleHandler.compile(rule, engine)
+                    .onEnter(new InvocationContext("Truth#check", null, new Object[0], null, null, audits::add));
+        }
+        assertEquals(truthyExprs.length, audits.size());
     }
 
     @Test

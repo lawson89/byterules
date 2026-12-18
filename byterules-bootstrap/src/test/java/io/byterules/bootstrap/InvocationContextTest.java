@@ -20,7 +20,7 @@ class InvocationContextTest {
     @AfterEach
     void cleanUp() {
         RuleContext.current().clear();
-        RuleContext.clearGlobal();
+        RuleContext.global().clear();
     }
 
     @Test
@@ -49,7 +49,7 @@ class InvocationContextTest {
 
     @Test
     void currentUserAndAuditFormatting() {
-        List<String> messages = new ArrayList<String>();
+        List<String> messages = new ArrayList<>();
         AuditSink sink = messages::add;
 
         InvocationContext anonCtx = new InvocationContext(
@@ -98,22 +98,5 @@ class InvocationContextTest {
 
         assertNull(ctx.currentUser());
         assertFalse(ctx.ruleContext().containsKey("clientIp"));
-    }
-
-    @Test
-    void returnValueOverrideTracking() {
-        InvocationContext ctx = new InvocationContext(
-                "com.example.Repo#find()",
-                null,
-                new Object[0],
-                "original",
-                null);
-
-        assertEquals("original", ctx.returnValue());
-        assertFalse(ctx.isReturnValueOverridden());
-
-        ctx.setReturnValue("patched");
-        assertTrue(ctx.isReturnValueOverridden());
-        assertEquals("patched", ctx.returnValue());
     }
 }

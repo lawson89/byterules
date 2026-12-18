@@ -4,8 +4,10 @@ import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleAction;
 import io.byterules.agent.config.RuleDefinition;
+import io.byterules.agent.config.RuleFiles;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleHandler;
+import org.apache.commons.jexl3.JexlArithmetic;
 import org.apache.commons.jexl3.JexlContext;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlException;
@@ -13,20 +15,23 @@ import org.apache.commons.jexl3.JexlExpression;
 import org.apache.commons.jexl3.JexlScript;
 import org.apache.commons.jexl3.MapContext;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 
 public final class JexlRuleHandler implements RuleHandler {
 
     private final RuleDefinition rule;
+    private final JexlArithmetic arithmetic;
     private final JexlExpression expression;
     private final JexlScript script;
 
-    private JexlRuleHandler(RuleDefinition rule, JexlExpression expression, JexlScript script) {
+    private JexlRuleHandler(
+            RuleDefinition rule,
+            JexlArithmetic arithmetic,
+            JexlExpression expression,
+            JexlScript script) {
         this.rule = Objects.requireNonNull(rule, "rule must not be null");
+        this.arithmetic = Objects.requireNonNull(arithmetic, "arithmetic must not be null");
         this.expression = expression;
         this.script = script;
     }
@@ -42,7 +47,7 @@ public final class JexlRuleHandler implements RuleHandler {
         if (source.getType() == HandlerSourceType.JEXL_EXPR) {
             try {
                 JexlExpression expr = engine.createExpression(source.getRawValue());
-                return new JexlRuleHandler(rule, expr, null);
+                return new JexlRuleHandler(rule, engine.getArithmetic(), expr, null);
             } catch (JexlException e) {
                 throw new RuleCompilationException(
                         "Failed to compile JEXL expression for rule '" + rule.getId() + "': " + e.getMessage(),
@@ -56,22 +61,13 @@ public final class JexlRuleHandler implements RuleHandler {
                         "Rule '" + rule.getId() + "' has no resolved path for script: " + source.getRawValue());
             }
             Path normalized = scriptPath.toAbsolutePath().normalize();
-            if (!Files.exists(normalized) || !Files.isRegularFile(normalized)) {
-                throw new RuleCompilationException(
-                        "JEXL script file does not exist for rule '" + rule.getId() + "': " + normalized);
-            }
-            final String scriptText;
-            try {
-                byte[] bytes = Files.readAllBytes(normalized);
-                scriptText = new String(bytes, StandardCharsets.UTF_8);
-            } catch (IOException e) {
-                throw new RuleCompilationException(
-                        "Failed to read JEXL script file '" + normalized + "' for rule '" + rule.getId() + "'",
-                        e);
-            }
+            String scriptText = RuleFiles.readUtf8File(
+                    normalized,
+                    "JEXL script file for rule '" + rule.getId() + "'",
+                    RuleCompilationException::new);
             try {
                 JexlScript compiledScript = engine.createScript(scriptText);
-                return new JexlRuleHandler(rule, null, compiledScript);
+                return new JexlRuleHandler(rule, engine.getArithmetic(), null, compiledScript);
             } catch (JexlException e) {
                 throw new RuleCompilationException(
                         "Failed to compile JEXL script '" + normalized + "' for rule '"
@@ -110,7 +106,7 @@ public final class JexlRuleHandler implements RuleHandler {
         if (action == RuleAction.INJECT) {
             return;
         }
-        if (!isTruthy(result)) {
+        if (!arithmetic.toBoolean(result)) {
             return;
         }
 
@@ -134,21 +130,5 @@ public final class JexlRuleHandler implements RuleHandler {
         context.set("user", ctx.currentUser());
         context.set("ruleContext", ctx.ruleContext());
         return context;
-    }
-
-    private static boolean isTruthy(Object value) {
-        if (value == null) {
-            return false;
-        }
-        if (value instanceof Boolean) {
-            return ((Boolean) value).booleanValue();
-        }
-        if (value instanceof Number) {
-            return ((Number) value).doubleValue() != 0.0d;
-        }
-        if (value instanceof String) {
-            return !((String) value).isEmpty();
-        }
-        return true;
     }
 }

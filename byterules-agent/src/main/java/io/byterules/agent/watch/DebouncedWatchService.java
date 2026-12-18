@@ -9,8 +9,10 @@ import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -18,7 +20,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
@@ -37,9 +38,9 @@ public final class DebouncedWatchService implements AutoCloseable {
     private final Object lifecycleLock = new Object();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final Set<Path> registeredDirectories = ConcurrentHashMap.newKeySet();
-    private final Map<WatchKey, Path> keyToDirectory = new ConcurrentHashMap<WatchKey, Path>();
+    private final Map<WatchKey, Path> keyToDirectory = new ConcurrentHashMap<>();
 
-    private WatchService watchService;
+    private volatile WatchService watchService;
     private Thread watchThread;
     private ScheduledExecutorService debounceExecutor;
     private ScheduledFuture<?> pendingReload;
@@ -64,7 +65,7 @@ public final class DebouncedWatchService implements AutoCloseable {
     }
 
     public void start() throws IOException {
-        start(Collections.<Path>emptySet());
+        start(Collections.emptySet());
     }
 
     public void start(Collection<Path> additionalDirectories) throws IOException {
@@ -74,13 +75,10 @@ public final class DebouncedWatchService implements AutoCloseable {
                 return;
             }
             this.watchService = FileSystems.getDefault().newWatchService();
-            this.debounceExecutor = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
-                @Override
-                public Thread newThread(Runnable r) {
-                    Thread t = new Thread(r, "byterules-watch-debounce");
-                    t.setDaemon(true);
-                    return t;
-                }
+            this.debounceExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "byterules-watch-debounce");
+                t.setDaemon(true);
+                return t;
             });
 
             registerDefaultDirectories();
@@ -91,12 +89,7 @@ public final class DebouncedWatchService implements AutoCloseable {
             }
 
             running.set(true);
-            this.watchThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    runWatchLoop();
-                }
-            }, "byterules-watch-loop");
+            this.watchThread = new Thread(this::runWatchLoop, "byterules-watch-loop");
             this.watchThread.setDaemon(true);
             this.watchThread.start();
         }
@@ -155,11 +148,26 @@ public final class DebouncedWatchService implements AutoCloseable {
         return running.get();
     }
 
+    public static List<Path> defaultWatchedDirectories(Path rulesFile) {
+        if (rulesFile == null) {
+            return Collections.emptyList();
+        }
+        Path parent = rulesFile.toAbsolutePath().normalize().getParent();
+        if (parent == null) {
+            return Collections.emptyList();
+        }
+        List<Path> dirs = new ArrayList<>(2);
+        dirs.add(parent);
+        Path handlersDir = parent.resolve("handlers");
+        if (Files.isDirectory(handlersDir)) {
+            dirs.add(handlersDir);
+        }
+        return Collections.unmodifiableList(dirs);
+    }
+
     private void registerDefaultDirectories() {
-        Path parent = rulesFile.getParent();
-        if (parent != null) {
-            registerDirectoryIfPresent(parent);
-            registerDirectoryIfPresent(parent.resolve("handlers"));
+        for (Path dir : defaultWatchedDirectories(rulesFile)) {
+            registerDirectoryIfPresent(dir);
         }
     }
 
@@ -276,17 +284,14 @@ public final class DebouncedWatchService implements AutoCloseable {
             if (pendingReload != null) {
                 pendingReload.cancel(false);
             }
-            pendingReload = debounceExecutor.schedule(new Runnable() {
-                @Override
-                public void run() {
-                    if (!running.get()) {
-                        return;
-                    }
-                    try {
-                        onReload.run();
-                    } catch (Throwable ex) {
-                        LOGGER.log(Level.SEVERE, "Error during debounced rule reload", ex);
-                    }
+            pendingReload = debounceExecutor.schedule(() -> {
+                if (!running.get()) {
+                    return;
+                }
+                try {
+                    onReload.run();
+                } catch (Throwable ex) {
+                    LOGGER.log(Level.SEVERE, "Error during debounced rule reload", ex);
                 }
             }, debounceMillis, TimeUnit.MILLISECONDS);
         }

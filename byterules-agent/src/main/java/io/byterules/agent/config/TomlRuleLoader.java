@@ -8,9 +8,6 @@ import org.tomlj.TomlParseResult;
 import org.tomlj.TomlPosition;
 import org.tomlj.TomlTable;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -18,7 +15,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Locale;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -69,16 +66,7 @@ public final class TomlRuleLoader {
             throw new RuleConfigException("rulesFile must not be null");
         }
         Path normalizedFile = rulesFile.toAbsolutePath().normalize();
-        if (!Files.exists(normalizedFile) || !Files.isRegularFile(normalizedFile)) {
-            throw new RuleConfigException("Rules file does not exist or is not a regular file: " + normalizedFile);
-        }
-        final String content;
-        try {
-            byte[] bytes = Files.readAllBytes(normalizedFile);
-            content = new String(bytes, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new RuleConfigException("Failed to read rules file: " + normalizedFile, e);
-        }
+        String content = RuleFiles.readUtf8File(normalizedFile, "Rules file", RuleConfigException::new);
         Path baseDir = normalizedFile.getParent();
         return parse(content, baseDir, testModeEnabled);
     }
@@ -173,41 +161,9 @@ public final class TomlRuleLoader {
 
             TargetMatcherSpec target = parseTargetMatcher(table, ruleLabel);
 
-            RuleWhen when = RuleWhen.ENTRY;
-            if (table.contains("when")) {
-                String rawWhen = requireNonBlankString(table, "when", ruleLabel);
-                Optional<RuleWhen> parsedWhen = RuleWhen.tryParse(rawWhen);
-                if (!parsedWhen.isPresent()) {
-                    throw new RuleConfigException(
-                            "Invalid 'when' value '" + rawWhen + "' in " + ruleLabel
-                                    + ". Expected ENTRY, EXIT, or BOTH.");
-                }
-                when = parsedWhen.get();
-            }
-
-            RuleMode mode = RuleMode.SECURITY;
-            if (table.contains("mode")) {
-                String rawMode = requireNonBlankString(table, "mode", ruleLabel);
-                Optional<RuleMode> parsedMode = RuleMode.tryParse(rawMode);
-                if (!parsedMode.isPresent()) {
-                    throw new RuleConfigException(
-                            "Invalid 'mode' value '" + rawMode + "' in " + ruleLabel
-                                    + ". Expected SECURITY or TEST.");
-                }
-                mode = parsedMode.get();
-            }
-
-            RuleAction action = RuleAction.LOG;
-            if (table.contains("action")) {
-                String rawAction = requireNonBlankString(table, "action", ruleLabel);
-                Optional<RuleAction> parsedAction = RuleAction.tryParse(rawAction);
-                if (!parsedAction.isPresent()) {
-                    throw new RuleConfigException(
-                            "Invalid 'action' value '" + rawAction + "' in " + ruleLabel
-                                    + ". Expected LOG, BLOCK, or INJECT.");
-                }
-                action = parsedAction.get();
-            }
+            RuleWhen when = parseEnum(table, "when", RuleWhen.class, RuleWhen.ENTRY, ruleLabel);
+            RuleMode mode = parseEnum(table, "mode", RuleMode.class, RuleMode.SECURITY, ruleLabel);
+            RuleAction action = parseEnum(table, "action", RuleAction.class, RuleAction.LOG, ruleLabel);
 
             String message = null;
             if (table.contains("message")) {
@@ -333,6 +289,25 @@ public final class TomlRuleLoader {
                             + formatPosition(table.inputPositionOf(key)));
         }
         return value.trim();
+    }
+
+    private static <E extends Enum<E>> E parseEnum(
+            TomlTable table,
+            String key,
+            Class<E> enumType,
+            E defaultValue,
+            String ruleLabel) {
+        if (!table.contains(key)) {
+            return defaultValue;
+        }
+        String rawValue = requireNonBlankString(table, key, ruleLabel);
+        try {
+            return Enum.valueOf(enumType, rawValue.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new RuleConfigException(
+                    "Invalid '" + key + "' value '" + rawValue + "' in " + ruleLabel
+                            + ". Expected one of " + Arrays.toString(enumType.getEnumConstants()) + ".");
+        }
     }
 
     private static String formatPosition(TomlPosition position) {

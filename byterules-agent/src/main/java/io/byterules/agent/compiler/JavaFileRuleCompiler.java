@@ -3,15 +3,13 @@ package io.byterules.agent.compiler;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleDefinition;
+import io.byterules.agent.config.RuleFiles;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.bootstrap.RuleHandler;
 import org.codehaus.commons.compiler.CompileException;
 import org.codehaus.janino.SimpleCompiler;
 
-import java.io.IOException;
 import java.lang.reflect.Modifier;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,17 +51,7 @@ public final class JavaFileRuleCompiler {
             throw new RuleCompilationException("when must not be null");
         }
         Path normalized = javaFile.toAbsolutePath().normalize();
-        if (!Files.exists(normalized) || !Files.isRegularFile(normalized)) {
-            throw new RuleCompilationException("Java handler file does not exist: " + normalized);
-        }
-
-        final String sourceCode;
-        try {
-            byte[] bytes = Files.readAllBytes(normalized);
-            sourceCode = new String(bytes, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new RuleCompilationException("Failed to read Java handler file: " + normalized, e);
-        }
+        String sourceCode = RuleFiles.readUtf8File(normalized, "Java handler file", RuleCompilationException::new);
 
         ClassLoader effectiveParent = parentClassLoader;
         if (effectiveParent == null) {

@@ -32,8 +32,4 @@ public final class RuleConfig {
     public boolean isTestModeEnabled() {
         return testModeEnabled;
     }
-
-    public boolean isEmpty() {
-        return rules.isEmpty();
-    }
 }

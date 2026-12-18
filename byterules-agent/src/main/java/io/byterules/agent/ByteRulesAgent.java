@@ -46,12 +46,6 @@ public final class ByteRulesAgent {
         }
     }
 
-    static ByteRulesRuntime getActiveRuntime() {
-        synchronized (INIT_LOCK) {
-            return activeRuntime;
-        }
-    }
-
     private static void initialize(String agentArgs, Instrumentation inst, String mode) {
         if (inst == null) {
             throw new IllegalArgumentException("Instrumentation must not be null");
@@ -109,12 +103,7 @@ public final class ByteRulesAgent {
             return;
         }
         shutdownHookRegistered = true;
-        Thread hook = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                shutdown();
-            }
-        }, "byterules-shutdown");
+        Thread hook = new Thread(ByteRulesAgent::shutdown, "byterules-shutdown");
         Runtime.getRuntime().addShutdownHook(hook);
     }
 }

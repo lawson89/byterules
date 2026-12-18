@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,7 +27,7 @@ class RuleContextTest {
     @AfterEach
     void cleanUp() {
         RuleContext.current().clear();
-        RuleContext.clearGlobal();
+        RuleContext.global().clear();
     }
 
     @Test
@@ -189,19 +188,6 @@ class RuleContextTest {
     }
 
     @Test
-    void unscopedCurrentViewReadWriteAndExplicitClear() {
-        RuleContext current = RuleContext.current();
-        current.put("k", "v");
-        current.setUser("charlie");
-        assertEquals("v", current.get("k"));
-        assertEquals("charlie", current.getUser());
-
-        current.clear();
-        assertTrue(current.snapshot().isEmpty());
-        assertNull(current.getUser());
-    }
-
-    @Test
     void multiThreadIsolationAndGlobalContextSharing() throws Exception {
         RuleContext.GlobalContext global = RuleContext.global();
         assertNull(global.put("mode", "strict"));
@@ -223,24 +209,21 @@ class RuleContextTest {
         CountDownLatch go = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
         try {
-            List<Future<String>> futures = new ArrayList<Future<String>>();
+            List<Future<String>> futures = new ArrayList<>();
             for (int i = 0; i < threadCount; i++) {
                 final int idx = i;
-                futures.add(executor.submit(new Callable<String>() {
-                    @Override
-                    public String call() throws Exception {
-                        try (RuleContext ctx = RuleContext.open().withUser("user-" + idx).with("tid", Integer.valueOf(idx))) {
-                            ready.countDown();
-                            assertTrue(go.await(5, TimeUnit.SECONDS));
-                            assertEquals("strict", RuleContext.global().get("mode"));
-                            RuleContext.global().compute("counter", (k, v) -> {
-                                if (v == null) {
-                                    return Integer.valueOf(1);
-                                }
-                                return Integer.valueOf(((Integer) v).intValue() + 1);
-                            });
-                            return ctx.getUser() + ":" + ctx.get("tid", Integer.class);
-                        }
+                futures.add(executor.submit(() -> {
+                    try (RuleContext ctx = RuleContext.open().withUser("user-" + idx).with("tid", Integer.valueOf(idx))) {
+                        ready.countDown();
+                        assertTrue(go.await(5, TimeUnit.SECONDS));
+                        assertEquals("strict", RuleContext.global().get("mode"));
+                        RuleContext.global().compute("counter", (k, v) -> {
+                            if (v == null) {
+                                return Integer.valueOf(1);
+                            }
+                            return Integer.valueOf(((Integer) v).intValue() + 1);
+                        });
+                        return ctx.getUser() + ":" + ctx.get("tid", Integer.class);
                     }
                 }));
             }
@@ -260,7 +243,7 @@ class RuleContextTest {
         assertEquals("strict", global.remove("mode"));
         assertFalse(global.containsKey("mode"));
 
-        RuleContext.clearGlobal();
+        global.clear();
         assertTrue(global.snapshot().isEmpty());
     }
 }

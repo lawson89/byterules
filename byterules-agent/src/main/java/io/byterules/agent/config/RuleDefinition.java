@@ -68,7 +68,7 @@ public final class RuleDefinition {
     }
 
     public String getEffectiveMessage() {
-        if (message != null && !message.trim().isEmpty()) {
+        if (message != null) {
             return message;
         }
         return "Rule " + id;

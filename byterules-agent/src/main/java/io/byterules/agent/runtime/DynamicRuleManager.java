@@ -8,6 +8,7 @@ import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.agent.config.TomlRuleLoader;
+import io.byterules.agent.watch.DebouncedWatchService;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.RuleRegistry;
 import net.bytebuddy.agent.builder.AgentBuilder;
@@ -26,18 +27,27 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public final class DynamicRuleManager {
 
     private static final Logger LOGGER = Logger.getLogger(DynamicRuleManager.class.getName());
+    private static final List<String> IGNORED_PACKAGE_PREFIXES = Collections.unmodifiableList(Arrays.asList(
+            "io.byterules.agent.",
+            "io.byterules.shaded.",
+            "io.byterules.bootstrap.",
+            "net.bytebuddy.",
+            "jdk.internal.reflect.",
+            "sun.reflect."));
 
     private final Instrumentation instrumentation;
     private final RuleSetCompiler compiler;
@@ -49,7 +59,6 @@ public final class DynamicRuleManager {
     private volatile CompiledRuleSet activeRuleSet;
     private ResettableClassFileTransformer activeTransformer;
     private Set<TargetMatcherSpec> activeTargetSpecs = Collections.emptySet();
-    private final AtomicLong reloadCount = new AtomicLong(0L);
     private final AtomicLong retransformationCount = new AtomicLong(0L);
 
     public DynamicRuleManager(Instrumentation instrumentation, Path rulesFile) {
@@ -110,12 +119,11 @@ public final class DynamicRuleManager {
             if (!targetsChanged) {
                 RuleDispatcher.setRegistry(newRuleSet.getRegistry());
                 this.activeRuleSet = newRuleSet;
-                this.reloadCount.incrementAndGet();
                 LOGGER.log(
                         Level.INFO,
                         "Reloaded {0} rules (logic-only update, 0 class retransformations)",
                         newRuleSet.size());
-                return ReloadResult.success(newRuleSet.size(), false, Collections.<String>emptyList());
+                return ReloadResult.success(newRuleSet.size(), false, Collections.emptyList());
             }
 
             Set<TargetMatcherSpec> oldTargetSpecs = this.activeTargetSpecs;
@@ -135,7 +143,6 @@ public final class DynamicRuleManager {
 
             this.activeRuleSet = newRuleSet;
             this.activeTargetSpecs = newTargetSpecs;
-            this.reloadCount.incrementAndGet();
 
             LOGGER.log(
                     Level.INFO,
@@ -156,15 +163,7 @@ public final class DynamicRuleManager {
 
     public Set<Path> getWatchedDirectories() {
         synchronized (lifecycleLock) {
-            Set<Path> dirs = new LinkedHashSet<>();
-            Path parent = rulesFile.getParent();
-            if (parent != null) {
-                dirs.add(parent.toAbsolutePath().normalize());
-                Path handlersDir = parent.resolve("handlers");
-                if (Files.isDirectory(handlersDir)) {
-                    dirs.add(handlersDir.toAbsolutePath().normalize());
-                }
-            }
+            Set<Path> dirs = new LinkedHashSet<>(DebouncedWatchService.defaultWatchedDirectories(rulesFile));
             if (activeRuleSet != null) {
                 for (CompiledRule rule : activeRuleSet.getCompiledRules()) {
                     HandlerSource source = rule.getDefinition().getHandlerSource();
@@ -192,7 +191,7 @@ public final class DynamicRuleManager {
             this.activeRuleSet = null;
 
             if (!previousTargets.isEmpty()) {
-                List<Class<?>> deltaClasses = collectDeltaClasses(previousTargets, Collections.<TargetMatcherSpec>emptySet());
+                List<Class<?>> deltaClasses = collectDeltaClasses(previousTargets, Collections.emptySet());
                 retransformDeltaClasses(deltaClasses);
             }
         }
@@ -204,10 +203,6 @@ public final class DynamicRuleManager {
 
     public CompiledRuleSet getActiveRuleSet() {
         return activeRuleSet;
-    }
-
-    public long getReloadCount() {
-        return reloadCount.get();
     }
 
     public long getRetransformationCount() {
@@ -234,7 +229,10 @@ public final class DynamicRuleManager {
                 .ignore(createIgnoreMatcher())
                 .type(combinedTypeMatcher)
                 .transform((DynamicType.Builder<?> builder, TypeDescription typeDescription, ClassLoader classLoader, JavaModule module, ProtectionDomain protectionDomain) -> {
-                    Set<String> methodNames = collectMatchedMethodNames(typeDescription, targetSpecs);
+                    Set<String> methodNames = collectMatchedMethodNames(
+                            typeDescription.getName(),
+                            targetSpecs,
+                            supertype -> ElementMatchers.hasSuperType(ElementMatchers.named(supertype)).matches(typeDescription));
                     if (methodNames.isEmpty()) {
                         return builder;
                     }
@@ -262,8 +260,9 @@ public final class DynamicRuleManager {
             if (!instrumentation.isModifiableClass(loaded) || isIgnoredClass(loaded)) {
                 continue;
             }
-            Set<String> oldMethods = matchedMethodNames(loaded, oldTargetSpecs);
-            Set<String> newMethods = matchedMethodNames(loaded, newTargetSpecs);
+            Predicate<String> supertypeMatcher = supertype -> MatchingRuleRegistry.hasSupertype(loaded, supertype);
+            Set<String> oldMethods = collectMatchedMethodNames(loaded.getName(), oldTargetSpecs, supertypeMatcher);
+            Set<String> newMethods = collectMatchedMethodNames(loaded.getName(), newTargetSpecs, supertypeMatcher);
             if (!oldMethods.equals(newMethods)) {
                 delta.add(loaded);
             }
@@ -336,33 +335,17 @@ public final class DynamicRuleManager {
     }
 
     private static Set<String> collectMatchedMethodNames(
-            TypeDescription typeDescription,
-            Set<TargetMatcherSpec> targetSpecs) {
-        Set<String> methodNames = new LinkedHashSet<>();
-        String typeName = typeDescription.getName();
-        for (TargetMatcherSpec spec : targetSpecs) {
-            boolean matches = spec.matchesClassName(typeName);
-            if (!matches && spec.hasSupertype()) {
-                matches = ElementMatchers.hasSuperType(ElementMatchers.named(spec.getSupertype()))
-                        .matches(typeDescription);
-            }
-            if (matches) {
-                methodNames.add(spec.getMethod());
-            }
-        }
-        return methodNames;
-    }
-
-    private static Set<String> matchedMethodNames(Class<?> loaded, Set<TargetMatcherSpec> targetSpecs) {
+            String typeName,
+            Set<TargetMatcherSpec> targetSpecs,
+            Predicate<String> supertypeMatcher) {
         if (targetSpecs.isEmpty()) {
             return Collections.emptySet();
         }
         Set<String> methodNames = new LinkedHashSet<>();
-        String className = loaded.getName();
         for (TargetMatcherSpec spec : targetSpecs) {
-            boolean matches = spec.matchesClassName(className);
+            boolean matches = spec.matchesClassName(typeName);
             if (!matches && spec.hasSupertype()) {
-                matches = MatchingRuleRegistry.hasSupertype(loaded, spec.getSupertype());
+                matches = supertypeMatcher.test(spec.getSupertype());
             }
             if (matches) {
                 methodNames.add(spec.getMethod());
@@ -372,13 +355,11 @@ public final class DynamicRuleManager {
     }
 
     private static ElementMatcher.Junction<TypeDescription> createIgnoreMatcher() {
-        return ElementMatchers.nameStartsWith("io.byterules.agent.")
-                .or(ElementMatchers.nameStartsWith("io.byterules.shaded."))
-                .or(ElementMatchers.nameStartsWith("io.byterules.bootstrap."))
-                .or(ElementMatchers.nameStartsWith("net.bytebuddy."))
-                .or(ElementMatchers.nameStartsWith("jdk.internal.reflect."))
-                .or(ElementMatchers.nameStartsWith("sun.reflect."))
-                .or(ElementMatchers.isSynthetic());
+        ElementMatcher.Junction<TypeDescription> matcher = ElementMatchers.isSynthetic();
+        for (String prefix : IGNORED_PACKAGE_PREFIXES) {
+            matcher = matcher.or(ElementMatchers.nameStartsWith(prefix));
+        }
+        return matcher;
     }
 
     private static boolean isIgnoredClass(Class<?> clazz) {
@@ -386,14 +367,12 @@ public final class DynamicRuleManager {
             return true;
         }
         String name = clazz.getName();
-        return name.startsWith("io.byterules.agent.")
-                || name.startsWith("io.byterules.shaded.")
-                || name.startsWith("io.byterules.bootstrap.")
-                || name.startsWith("net.bytebuddy.")
-                || name.startsWith("jdk.internal.reflect.")
-                || name.startsWith("sun.reflect.")
-                || name.contains("$$ByteBuddy$$")
-                || name.contains("$ByteBuddy$");
+        for (String prefix : IGNORED_PACKAGE_PREFIXES) {
+            if (name.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return name.contains("$$ByteBuddy$$") || name.contains("$ByteBuddy$");
     }
 
     private static AgentBuilder.Listener createErrorLoggingListener() {

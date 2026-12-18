@@ -32,7 +32,7 @@ public final class RuleContext implements AutoCloseable {
 
     public static final String USER_KEY = "user";
 
-    private static final ThreadLocal<Map<String, Object>> THREAD_LOCAL = new ThreadLocal<Map<String, Object>>();
+    private static final ThreadLocal<Map<String, Object>> THREAD_LOCAL = new ThreadLocal<>();
     private static final RuleContext CURRENT_VIEW = new RuleContext(false);
     private static final GlobalContext GLOBAL_CONTEXT = new GlobalContext();
 
@@ -47,7 +47,7 @@ public final class RuleContext implements AutoCloseable {
             if (current == null || current.isEmpty()) {
                 this.previousSnapshot = null;
             } else {
-                this.previousSnapshot = new HashMap<String, Object>(current);
+                this.previousSnapshot = new HashMap<>(current);
             }
         } else {
             this.previousSnapshot = null;
@@ -77,13 +77,6 @@ public final class RuleContext implements AutoCloseable {
      */
     public static GlobalContext global() {
         return GLOBAL_CONTEXT;
-    }
-
-    /**
-     * Clears all entries from the JVM-global shared context store.
-     */
-    public static void clearGlobal() {
-        GLOBAL_CONTEXT.clear();
     }
 
     private static boolean isBlankKey(String key) {
@@ -126,28 +119,27 @@ public final class RuleContext implements AutoCloseable {
         }
         Map<String, Object> map = THREAD_LOCAL.get();
         if (map == null) {
-            map = new HashMap<String, Object>();
+            map = new HashMap<>();
             THREAD_LOCAL.set(map);
         }
         return map.put(key, value);
     }
 
-    public RuleContext with(String key, Object value) {
+    private RuleContext runWithScopeRollback(Runnable action) {
         ensureOpen();
         try {
-            put(key, value);
-        } catch (RuntimeException e) {
-            if (scoped) {
-                close();
-            }
-            throw e;
-        } catch (Error e) {
+            action.run();
+        } catch (RuntimeException | Error e) {
             if (scoped) {
                 close();
             }
             throw e;
         }
         return this;
+    }
+
+    public RuleContext with(String key, Object value) {
+        return runWithScopeRollback(() -> put(key, value));
     }
 
     public Object get(String key) {
@@ -162,9 +154,6 @@ public final class RuleContext implements AutoCloseable {
     }
 
     public <T> T get(String key, Class<T> type) {
-        if (type == null) {
-            throw new IllegalArgumentException("Target type must not be null");
-        }
         return castValue(key, get(key), type);
     }
 
@@ -209,7 +198,7 @@ public final class RuleContext implements AutoCloseable {
         if (map == null || map.isEmpty()) {
             return Collections.emptyMap();
         }
-        return Collections.unmodifiableMap(new HashMap<String, Object>(map));
+        return Collections.unmodifiableMap(new HashMap<>(map));
     }
 
     public void clear() {
@@ -227,21 +216,7 @@ public final class RuleContext implements AutoCloseable {
     }
 
     public RuleContext withUser(String user) {
-        ensureOpen();
-        try {
-            setUser(user);
-        } catch (RuntimeException e) {
-            if (scoped) {
-                close();
-            }
-            throw e;
-        } catch (Error e) {
-            if (scoped) {
-                close();
-            }
-            throw e;
-        }
-        return this;
+        return runWithScopeRollback(() -> setUser(user));
     }
 
     public String getUser() {
@@ -283,7 +258,7 @@ public final class RuleContext implements AutoCloseable {
      */
     public static final class GlobalContext {
 
-        private final ConcurrentHashMap<String, Object> store = new ConcurrentHashMap<String, Object>();
+        private final ConcurrentHashMap<String, Object> store = new ConcurrentHashMap<>();
 
         private GlobalContext() {
         }
@@ -320,9 +295,6 @@ public final class RuleContext implements AutoCloseable {
         }
 
         public <T> T get(String key, Class<T> type) {
-            if (type == null) {
-                throw new IllegalArgumentException("Target type must not be null");
-            }
             return castValue(key, get(key), type);
         }
 
@@ -353,7 +325,7 @@ public final class RuleContext implements AutoCloseable {
             if (store.isEmpty()) {
                 return Collections.emptyMap();
             }
-            return Collections.unmodifiableMap(new HashMap<String, Object>(store));
+            return Collections.unmodifiableMap(new HashMap<>(store));
         }
 
         public void clear() {

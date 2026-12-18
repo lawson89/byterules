@@ -13,11 +13,9 @@ import org.apache.commons.jexl3.JexlEngine;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 public final class RuleSetCompiler {
 
@@ -75,16 +73,13 @@ public final class RuleSetCompiler {
             }
 
             RuleHandler handler = compileSingleRule(rule, parentClassLoader);
-            List<String> targetKeys = buildTargetKeys(rule);
-            compiledRules.add(new CompiledRule(rule, handler, targetKeys));
+            compiledRules.add(new CompiledRule(rule, handler));
 
-            for (String key : targetKeys) {
-                List<RuleHandler> list = handlersByKey.get(key);
-                if (list == null) {
-                    list = new ArrayList<>();
-                    handlersByKey.put(key, list);
-                }
-                list.add(handler);
+            TargetMatcherSpec target = rule.getTarget();
+            String method = target.getMethod();
+            for (String className : target.getClasses()) {
+                String key = className + "#" + method;
+                handlersByKey.computeIfAbsent(key, k -> new ArrayList<>()).add(handler);
             }
         }
 
@@ -102,22 +97,5 @@ public final class RuleSetCompiler {
         }
         throw new RuleCompilationException(
                 "Unsupported handler source type '" + type + "' for rule '" + rule.getId() + "'");
-    }
-
-    private static List<String> buildTargetKeys(RuleDefinition rule) {
-        Set<String> keys = new LinkedHashSet<>();
-        TargetMatcherSpec target = rule.getTarget();
-        String method = target.getMethod();
-        for (String className : target.getClasses()) {
-            keys.add(className + "#" + method);
-        }
-        if (target.hasSupertype()) {
-            keys.add("supertype:" + target.getSupertype() + "#" + method);
-        }
-        if (target.hasClassRegex()) {
-            keys.add("regex:" + target.getClassRegex() + "#" + method);
-        }
-        keys.add(rule.getId());
-        return new ArrayList<>(keys);
     }
 }

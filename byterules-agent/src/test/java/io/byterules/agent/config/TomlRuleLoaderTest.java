@@ -2,11 +2,15 @@ package io.byterules.agent.config;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -130,50 +134,49 @@ class TomlRuleLoaderTest {
             }
         }
     }
-
-    @Test
-    void rejectsValidationErrors(@TempDir Path tempDir) {
-        assertThrows(RuleConfigException.class, () -> loader.parse("[[rules]\nid = 'x'", tempDir, false));
-
-        String dupIds = String.join("\n",
-                "[[rules]]", "id = 'dup'", "classes = ['A']", "method = 'm'", "expr = 'true'",
-                "[[rules]]", "id = 'dup'", "classes = ['B']", "method = 'm'", "expr = 'true'"
-        );
-        RuleConfigException dupEx = assertThrows(RuleConfigException.class, () -> loader.parse(dupIds, tempDir, false));
-        assertTrue(dupEx.getMessage().contains("Duplicate rule id 'dup'"));
-
-        String missingTarget = String.join("\n",
-                "[[rules]]", "id = 'no-target'", "method = 'm'", "expr = 'true'"
-        );
-        assertThrows(RuleConfigException.class, () -> loader.parse(missingTarget, tempDir, false));
-
-        String conflicting = String.join("\n",
-                "[[rules]]", "id = 'conflict'", "classes = ['A']", "method = 'm'", "handler = 'A.java'", "expr = 'true'"
-        );
-        assertThrows(RuleConfigException.class, () -> loader.parse(conflicting, tempDir, false));
-
-        String missingSource = String.join("\n",
-                "[[rules]]", "id = 'no-source'", "classes = ['A']", "method = 'm'"
-        );
-        assertThrows(RuleConfigException.class, () -> loader.parse(missingSource, tempDir, false));
-
-        String badEnum = String.join("\n",
-                "[[rules]]", "id = 'bad-enum'", "classes = ['A']", "method = 'm'", "when = 'NEVER'", "expr = 'true'"
-        );
-        assertThrows(RuleConfigException.class, () -> loader.parse(badEnum, tempDir, false));
-
-        String badRegex = String.join("\n",
-                "[[rules]]", "id = 'bad-regex'", "class_regex = '[unclosed'", "method = 'm'", "expr = 'true'"
-        );
-        assertThrows(RuleConfigException.class, () -> loader.parse(badRegex, tempDir, false));
-
-        String unknownKey = String.join("\n",
-                "[[rules]]", "id = 'unknown'", "classes = ['A']", "method = 'm'", "expr = 'true'", "extra_key = 123"
-        );
-        RuleConfigException unknownEx = assertThrows(
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidTomlCases")
+    void rejectsValidationErrors(String caseName, String toml, String expectedMessagePart, @TempDir Path tempDir) {
+        RuleConfigException ex = assertThrows(
                 RuleConfigException.class,
-                () -> loader.parse(unknownKey, tempDir, false));
-        assertNotNull(unknownEx.getMessage());
-        assertTrue(unknownEx.getMessage().contains("Unknown key 'extra_key'"));
+                () -> loader.parse(toml, tempDir, false));
+        assertNotNull(ex.getMessage());
+        assertTrue(
+                ex.getMessage().contains(expectedMessagePart),
+                "Expected '" + expectedMessagePart + "' in: " + ex.getMessage());
+    }
+
+    private static Stream<Arguments> invalidTomlCases() {
+        return Stream.of(
+                Arguments.of("syntax error", "[[rules]\nid = 'x'", "Failed to parse TOML rules"),
+                Arguments.of("duplicate id", String.join("\n",
+                        "[[rules]]", "id = 'dup'", "classes = ['A']", "method = 'm'", "expr = 'true'",
+                        "[[rules]]", "id = 'dup'", "classes = ['B']", "method = 'm'", "expr = 'true'"
+                ), "Duplicate rule id 'dup'"),
+                Arguments.of("missing target", String.join("\n",
+                        "[[rules]]", "id = 'no-target'", "method = 'm'", "expr = 'true'"
+                ), "Missing target matcher"),
+                Arguments.of("conflicting handler sources", String.join("\n",
+                        "[[rules]]", "id = 'conflict'", "classes = ['A']", "method = 'm'", "handler = 'A.java'", "expr = 'true'"
+                ), "Conflicting handler sources"),
+                Arguments.of("missing handler source", String.join("\n",
+                        "[[rules]]", "id = 'no-source'", "classes = ['A']", "method = 'm'"
+                ), "Missing handler source"),
+                Arguments.of("invalid when enum", String.join("\n",
+                        "[[rules]]", "id = 'bad-enum'", "classes = ['A']", "method = 'm'", "when = 'NEVER'", "expr = 'true'"
+                ), "Invalid 'when' value 'NEVER'"),
+                Arguments.of("invalid mode enum", String.join("\n",
+                        "[[rules]]", "id = 'bad-mode'", "classes = ['A']", "method = 'm'", "mode = 'DEBUG'", "expr = 'true'"
+                ), "Invalid 'mode' value 'DEBUG'"),
+                Arguments.of("invalid action enum", String.join("\n",
+                        "[[rules]]", "id = 'bad-action'", "classes = ['A']", "method = 'm'", "action = 'DENY'", "expr = 'true'"
+                ), "Invalid 'action' value 'DENY'"),
+                Arguments.of("invalid regex", String.join("\n",
+                        "[[rules]]", "id = 'bad-regex'", "class_regex = '[unclosed'", "method = 'm'", "expr = 'true'"
+                ), "Invalid 'class_regex' pattern"),
+                Arguments.of("unknown key", String.join("\n",
+                        "[[rules]]", "id = 'unknown'", "classes = ['A']", "method = 'm'", "expr = 'true'", "extra_key = 123"
+                ), "Unknown key 'extra_key'")
+        );
     }
 }

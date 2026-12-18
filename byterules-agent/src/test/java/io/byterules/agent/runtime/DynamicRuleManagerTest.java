@@ -162,8 +162,8 @@ class DynamicRuleManagerTest {
         manager.shutdown();
         manager = null;
 
-        // Verify clean un-instrumentation of java.util.Base64$Decoder
-        assertThrows(IllegalArgumentException.class, () -> decoder.decode("!"));
+        // Verify clean un-instrumentation of java.util.Base64$Decoder ("blocked" no longer throws SecurityException)
+        assertEquals(5, decoder.decode("blocked").length);
     }
 
     @Test
