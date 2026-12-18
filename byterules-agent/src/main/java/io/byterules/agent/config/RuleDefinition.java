@@ -4,6 +4,7 @@ import java.util.Objects;
 
 public final class RuleDefinition {
 
+    private final String bundleId;
     private final String id;
     private final boolean enabled;
     private final TargetMatcherSpec target;
@@ -14,6 +15,7 @@ public final class RuleDefinition {
     private final HandlerSource handlerSource;
 
     public RuleDefinition(
+            String bundleId,
             String id,
             boolean enabled,
             TargetMatcherSpec target,
@@ -22,9 +24,13 @@ public final class RuleDefinition {
             RuleAction action,
             String message,
             HandlerSource handlerSource) {
+        if (bundleId == null || bundleId.trim().isEmpty()) {
+            throw new IllegalArgumentException("Bundle id must not be blank");
+        }
         if (id == null || id.trim().isEmpty()) {
             throw new IllegalArgumentException("Rule id must not be blank");
         }
+        this.bundleId = bundleId.trim();
         this.id = id.trim();
         this.enabled = enabled;
         this.target = Objects.requireNonNull(target, "target must not be null");
@@ -39,8 +45,16 @@ public final class RuleDefinition {
         this.handlerSource = Objects.requireNonNull(handlerSource, "handlerSource must not be null");
     }
 
+    public String getBundleId() {
+        return bundleId;
+    }
+
     public String getId() {
         return id;
+    }
+
+    public String getQualifiedId() {
+        return bundleId + ":" + id;
     }
 
     public boolean isEnabled() {
@@ -71,7 +85,7 @@ public final class RuleDefinition {
         if (message != null) {
             return message;
         }
-        return "Rule " + id;
+        return "Rule " + getQualifiedId();
     }
 
     public HandlerSource getHandlerSource() {

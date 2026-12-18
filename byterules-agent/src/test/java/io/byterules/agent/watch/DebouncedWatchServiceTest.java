@@ -20,15 +20,16 @@ class DebouncedWatchServiceTest {
 
     @Test
     void coalescesRapidWritesAndAtomicRenamesAndIgnoresSwapFiles(@TempDir Path tempDir) throws Exception {
-        Path rulesFile = tempDir.resolve("rules.toml");
-        Files.write(rulesFile, "[[rules]]".getBytes(StandardCharsets.UTF_8));
-        Path handlersDir = tempDir.resolve("handlers");
+        Path bundleDir = tempDir.resolve("my-bundle");
+        Path handlersDir = bundleDir.resolve("handlers");
         Files.createDirectories(handlersDir);
+        Path manifest = bundleDir.resolve("bundle.toml");
+        Files.write(manifest, "[bundle]\nid='b'\nname='B'\nversion='1.0.0'".getBytes(StandardCharsets.UTF_8));
 
         AtomicInteger reloadCount = new AtomicInteger(0);
         CountDownLatch firstReload = new CountDownLatch(1);
 
-        try (DebouncedWatchService watcher = new DebouncedWatchService(rulesFile, 120L, new Runnable() {
+        try (DebouncedWatchService watcher = new DebouncedWatchService(bundleDir, 120L, new Runnable() {
             @Override
             public void run() {
                 reloadCount.incrementAndGet();
@@ -39,18 +40,18 @@ class DebouncedWatchServiceTest {
             assertTrue(watcher.isRunning());
 
             // Swap file should be ignored
-            Files.write(tempDir.resolve("rules.toml.swp"), "swap".getBytes(StandardCharsets.UTF_8));
+            Files.write(bundleDir.resolve("bundle.toml.swp"), "swap".getBytes(StandardCharsets.UTF_8));
             Thread.sleep(250L);
             assertEquals(0, reloadCount.get());
 
             // Rapid burst of writes + atomic rename should coalesce into 1 callback
-            Files.write(rulesFile, "[[rules]]\n# edit 1".getBytes(StandardCharsets.UTF_8));
+            Files.write(manifest, "[bundle]\nid='b'\nname='B'\nversion='1.0.1'".getBytes(StandardCharsets.UTF_8));
             Thread.sleep(20L);
             Files.write(handlersDir.resolve("MyRule.java"), "class MyRule {}".getBytes(StandardCharsets.UTF_8));
             Thread.sleep(20L);
-            Path tmpAtomic = tempDir.resolve("rules.toml.tmp");
-            Files.write(tmpAtomic, "[[rules]]\n# edit 2".getBytes(StandardCharsets.UTF_8));
-            Files.move(tmpAtomic, rulesFile, StandardCopyOption.REPLACE_EXISTING);
+            Path tmpAtomic = bundleDir.resolve("bundle.toml.tmp");
+            Files.write(tmpAtomic, "[bundle]\nid='b'\nname='B'\nversion='1.0.2'".getBytes(StandardCharsets.UTF_8));
+            Files.move(tmpAtomic, manifest, StandardCopyOption.REPLACE_EXISTING);
 
             assertTrue(firstReload.await(5L, TimeUnit.SECONDS));
             Thread.sleep(250L);
@@ -58,6 +59,31 @@ class DebouncedWatchServiceTest {
 
             watcher.stop();
             assertFalse(watcher.isRunning());
+        }
+    }
+
+    @Test
+    void detectsNewBundleAddedUnderWatchedBundlesRoot(@TempDir Path tempDir) throws Exception {
+        Path bundlesRoot = tempDir.resolve("bundles");
+        Path existingBundle = bundlesRoot.resolve("existing");
+        Files.createDirectories(existingBundle);
+        Files.write(
+                existingBundle.resolve("bundle.toml"),
+                "[bundle]\nid='b1'\nname='B1'\nversion='1.0.0'".getBytes(StandardCharsets.UTF_8));
+
+        CountDownLatch reloadLatch = new CountDownLatch(1);
+        try (DebouncedWatchService watcher = new DebouncedWatchService(bundlesRoot, 100L, reloadLatch::countDown)) {
+            watcher.start();
+            assertTrue(watcher.isRunning());
+
+            // Add a brand-new bundle directory containing bundle.toml
+            Path newBundle = bundlesRoot.resolve("added-bundle");
+            Files.createDirectories(newBundle);
+            Files.write(
+                    newBundle.resolve("bundle.toml"),
+                    "[bundle]\nid='b2'\nname='B2'\nversion='1.0.0'".getBytes(StandardCharsets.UTF_8));
+
+            assertTrue(reloadLatch.await(5L, TimeUnit.SECONDS));
         }
     }
 }

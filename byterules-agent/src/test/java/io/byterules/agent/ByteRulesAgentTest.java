@@ -6,10 +6,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.lang.instrument.Instrumentation;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,37 +24,47 @@ class ByteRulesAgentTest {
     @AfterEach
     void cleanup() {
         ByteRulesAgent.shutdown();
-        System.clearProperty(AgentConfig.RULES_SYSTEM_PROPERTY);
+        System.clearProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY);
     }
 
     @Test
-    void parsesAgentArgsBarePathKeyValueAndSystemProperty(@TempDir Path tempDir) {
-        Path rulesPath = tempDir.resolve("rules.toml").toAbsolutePath().normalize();
+    void parsesAgentArgsBarePathsKeyValueAndSystemProperty(@TempDir Path tempDir) {
+        Path bundleA = tempDir.resolve("bundle-a").toAbsolutePath().normalize();
+        Path bundleB = tempDir.resolve("bundle-b").toAbsolutePath().normalize();
 
-        AgentConfig bare = AgentConfig.parse(rulesPath.toString());
-        assertEquals(rulesPath, bare.getRulesFile());
+        AgentConfig bare = AgentConfig.parse(bundleA.toString());
+        assertEquals(Collections.singletonList(bundleA), bare.getBundlePaths());
         assertTrue(bare.isWatchEnabled());
         assertEquals(150L, bare.getDebounceMillis());
 
-        AgentConfig kv = AgentConfig.parse("rules=" + rulesPath + ",watch=false,debounceMs=250");
-        assertEquals(rulesPath, kv.getRulesFile());
+        String multiPath = bundleA + File.pathSeparator + bundleB;
+        AgentConfig kv = AgentConfig.parse("bundles=" + multiPath + ",watch=false,debounceMs=250");
+        assertEquals(Arrays.asList(bundleA, bundleB), kv.getBundlePaths());
         assertFalse(kv.isWatchEnabled());
         assertEquals(250L, kv.getDebounceMillis());
 
-        System.setProperty(AgentConfig.RULES_SYSTEM_PROPERTY, rulesPath.toString());
+        System.setProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY, multiPath);
         AgentConfig fromProp = AgentConfig.parse(null);
-        assertEquals(rulesPath, fromProp.getRulesFile());
+        assertEquals(Arrays.asList(bundleA, bundleB), fromProp.getBundlePaths());
 
-        System.clearProperty(AgentConfig.RULES_SYSTEM_PROPERTY);
+        System.clearProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY);
         assertThrows(IllegalArgumentException.class, () -> AgentConfig.parse(""));
         assertThrows(IllegalArgumentException.class, () -> AgentConfig.parse("unknown=1"));
+        assertThrows(IllegalArgumentException.class, () -> AgentConfig.parse("rules=" + bundleA));
     }
 
     @Test
     void agentmainInitializesGuardsDuplicatesAndShutsDown(@TempDir Path tempDir) throws Exception {
         Instrumentation inst = ByteBuddyAgent.install();
-        Path rulesFile = tempDir.resolve("rules.toml");
+        Path bundleDir = tempDir.resolve("attach-bundle");
+        Files.createDirectories(bundleDir);
+        Path manifest = bundleDir.resolve("bundle.toml");
         String tomlV1 = String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.attach'",
+                "name = 'Attach Test'",
+                "version = '1.0.0'",
+                "",
                 "[[rules]]",
                 "id = 'attach-v1'",
                 "classes = ['" + TestTargets.AgentAttachTarget.class.getName() + "']",
@@ -59,17 +72,22 @@ class ByteRulesAgentTest {
                 "when = 'EXIT'",
                 "expr = 'ctx.setReturnValue(\"attached-v1\")'"
         );
-        Files.write(rulesFile, tomlV1.getBytes(StandardCharsets.UTF_8));
+        Files.write(manifest, tomlV1.getBytes(StandardCharsets.UTF_8));
 
         TestTargets.AgentAttachTarget target = new TestTargets.AgentAttachTarget();
         assertEquals("original", target.value());
 
-        ByteRulesAgent.agentmain("rules=" + rulesFile + ",watch=false", inst);
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=false", inst);
         assertTrue(ByteRulesAgent.isInitialized());
         assertEquals("attached-v1", target.value());
 
         // Duplicate agentmain call reloads updated rules without re-initializing
         String tomlV2 = String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.attach'",
+                "name = 'Attach Test'",
+                "version = '1.0.1'",
+                "",
                 "[[rules]]",
                 "id = 'attach-v2'",
                 "classes = ['" + TestTargets.AgentAttachTarget.class.getName() + "']",
@@ -77,8 +95,8 @@ class ByteRulesAgentTest {
                 "when = 'EXIT'",
                 "expr = 'ctx.setReturnValue(\"attached-v2\")'"
         );
-        Files.write(rulesFile, tomlV2.getBytes(StandardCharsets.UTF_8));
-        ByteRulesAgent.agentmain("rules=" + rulesFile + ",watch=false", inst);
+        Files.write(manifest, tomlV2.getBytes(StandardCharsets.UTF_8));
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=false", inst);
         assertEquals("attached-v2", target.value());
 
         ByteRulesAgent.shutdown();

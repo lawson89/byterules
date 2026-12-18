@@ -1,0 +1,183 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://byterules.io/schemas/bundle.schema.json",
+  "title": "ByteRules Bundle Manifest",
+  "description": "Schema for ByteRules bundle.toml manifest files.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bundle"],
+  "properties": {
+    "bundle": {
+      "type": "object",
+      "description": "Required metadata and defaults for a ByteRules rule bundle ([bundle]).",
+      "additionalProperties": false,
+      "required": ["id", "name", "version"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique bundle identifier (e.g., io.byterules.security.owasp)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable bundle display name."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Bundle version (e.g., SemVer 1.0.0)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Short summary of the bundle's purpose."
+        },
+        "category": {
+          "type": "string",
+          "description": "Bundle category (e.g., security, testing, observability, compliance)."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Descriptive tags for categorizing and searching bundles."
+        },
+        "author": {
+          "type": "string",
+          "description": "Bundle author or maintainer."
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "description": "Release or publication date (ISO-8601)."
+        },
+        "license": {
+          "type": "string",
+          "description": "License identifier (e.g., Apache-2.0)."
+        },
+        "url": {
+          "type": "string",
+          "description": "Documentation or homepage URL."
+        },
+        "repository": {
+          "type": "string",
+          "description": "Source repository URL."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative path to a .svg or .png icon inside the bundle directory."
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether this bundle is enabled."
+        },
+        "default_mode": {
+          "type": "string",
+          "enum": ["SECURITY", "TEST"],
+          "default": "SECURITY",
+          "description": "Default rule mode inherited by rules that omit 'mode'."
+        },
+        "default_action": {
+          "type": "string",
+          "enum": ["AUDIT", "BLOCK", "INJECT"],
+          "default": "AUDIT",
+          "description": "Default rule action inherited by rules that omit 'action'."
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "description": "List of runtime security and test rules ([[rules]]).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "method"],
+        "anyOf": [
+          { "required": ["classes"] },
+          { "required": ["supertype"] },
+          { "required": ["class_regex"] }
+        ],
+        "oneOf": [
+          { "required": ["handler"] },
+          { "required": ["expr"] },
+          { "required": ["script"] }
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique rule identifier within the bundle."
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether this rule is enabled."
+          },
+          "classes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Exact fully-qualified target class names."
+          },
+          "supertype": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target superclass or interface name."
+          },
+          "class_regex": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Regular expression matching target class names."
+          },
+          "method": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target method name or matcher pattern."
+          },
+          "when": {
+            "type": "string",
+            "enum": ["ENTRY", "EXIT", "BOTH"],
+            "default": "ENTRY",
+            "description": "Hook point when the rule handler executes."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["SECURITY", "TEST"],
+            "description": "Rule mode (defaults to [bundle].default_mode). TEST rules require -Dbyterules.test.enabled=true."
+          },
+          "action": {
+            "type": "string",
+            "enum": ["AUDIT", "BLOCK", "INJECT"],
+            "description": "Action semantics for JEXL handlers (defaults to [bundle].default_action or AUDIT)."
+          },
+          "message": {
+            "type": "string",
+            "description": "Audit log message or SecurityException message."
+          },
+          "handler": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Relative path to a standalone .java RuleHandler file compiled with Janino."
+          },
+          "expr": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Inline Apache Commons JEXL 3 expression."
+          },
+          "script": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Relative path to a standalone .jexl script file."
+          }
+        }
+      }
+    }
+  }
+}

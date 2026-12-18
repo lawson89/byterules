@@ -1,7 +1,8 @@
 package io.byterules.agent.compiler;
 
-import io.byterules.agent.config.RuleConfig;
-import io.byterules.agent.config.TomlRuleLoader;
+import io.byterules.agent.config.BundleLoader;
+import io.byterules.agent.config.BundleSet;
+import io.byterules.agent.config.RuleBundle;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleHandler;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,6 +36,11 @@ class MatchingRuleRegistryTest {
     @Test
     void resolvesExactSupertypeAndRegexInDeterministicOrder(@TempDir Path tempDir) {
         String toml = String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.registry.test'",
+                "name = 'Registry Test'",
+                "version = '1.0.0'",
+                "",
                 "[[rules]]",
                 "id = 'rule-1-exact'",
                 "classes = ['" + OrderService.class.getName() + "']",
@@ -53,10 +60,11 @@ class MatchingRuleRegistryTest {
                 "expr = 'ctx.audit(\"regex\")'"
         );
 
-        TomlRuleLoader loader = new TomlRuleLoader();
-        RuleConfig config = loader.parse(toml, tempDir, false);
+        BundleLoader loader = new BundleLoader();
+        RuleBundle bundle = loader.parseBundle(toml, tempDir, false);
+        BundleSet bundleSet = new BundleSet(Collections.singletonList(bundle), false);
         RuleSetCompiler compiler = new RuleSetCompiler();
-        CompiledRuleSet ruleSet = compiler.compile(config, null, false);
+        CompiledRuleSet ruleSet = compiler.compile(bundleSet, null, false);
 
         assertFalse(ruleSet.getRegistry().isEmpty());
         OrderService instance = new OrderService();

@@ -1,17 +1,20 @@
 package io.byterules.agent.compiler;
 
+import io.byterules.agent.config.BundleLoader;
+import io.byterules.agent.config.BundleMetadata;
+import io.byterules.agent.config.BundleSet;
 import io.byterules.agent.config.HandlerSourceType;
-import io.byterules.agent.config.RuleConfig;
+import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleMode;
 import io.byterules.agent.config.TargetMatcherSpec;
-import io.byterules.agent.config.TomlRuleLoader;
 import io.byterules.bootstrap.RuleHandler;
 import io.byterules.bootstrap.RuleRegistry;
 import org.apache.commons.jexl3.JexlEngine;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,72 +22,96 @@ import java.util.Objects;
 
 public final class RuleSetCompiler {
 
-    private final TomlRuleLoader ruleLoader;
+    private final BundleLoader bundleLoader;
     private final JavaFileRuleCompiler javaCompiler;
     private final JexlEngine jexlEngine;
 
     public RuleSetCompiler() {
-        this(new TomlRuleLoader(), new JavaFileRuleCompiler(), JexlEngineFactory.createDefaultEngine());
+        this(new BundleLoader(), new JavaFileRuleCompiler(), JexlEngineFactory.createDefaultEngine());
     }
 
     public RuleSetCompiler(
-            TomlRuleLoader ruleLoader,
+            BundleLoader bundleLoader,
             JavaFileRuleCompiler javaCompiler,
             JexlEngine jexlEngine) {
-        this.ruleLoader = Objects.requireNonNull(ruleLoader, "ruleLoader must not be null");
+        this.bundleLoader = Objects.requireNonNull(bundleLoader, "bundleLoader must not be null");
         this.javaCompiler = Objects.requireNonNull(javaCompiler, "javaCompiler must not be null");
         this.jexlEngine = Objects.requireNonNull(jexlEngine, "jexlEngine must not be null");
     }
 
-    public CompiledRuleSet compile(Path rulesFile) {
-        return compile(rulesFile, null, TomlRuleLoader.isTestModeEnabled());
+    public CompiledRuleSet compile(Path bundlePath) {
+        return compile(bundlePath, null, BundleLoader.isTestModeEnabled());
     }
 
-    public CompiledRuleSet compile(Path rulesFile, ClassLoader parentClassLoader) {
-        return compile(rulesFile, parentClassLoader, TomlRuleLoader.isTestModeEnabled());
+    public CompiledRuleSet compile(Path bundlePath, ClassLoader parentClassLoader) {
+        return compile(bundlePath, parentClassLoader, BundleLoader.isTestModeEnabled());
     }
 
-    public CompiledRuleSet compile(Path rulesFile, ClassLoader parentClassLoader, boolean testModeEnabled) {
-        RuleConfig config = ruleLoader.load(rulesFile, testModeEnabled);
-        return compile(config, parentClassLoader, testModeEnabled);
-    }
-
-    public CompiledRuleSet compile(RuleConfig config, ClassLoader parentClassLoader) {
-        if (config == null) {
-            throw new RuleCompilationException("RuleConfig must not be null");
+    public CompiledRuleSet compile(Path bundlePath, ClassLoader parentClassLoader, boolean testModeEnabled) {
+        if (bundlePath == null) {
+            throw new RuleCompilationException("bundlePath must not be null");
         }
-        return compile(config, parentClassLoader, config.isTestModeEnabled());
+        return compile(Collections.singletonList(bundlePath), parentClassLoader, testModeEnabled);
     }
 
-    public CompiledRuleSet compile(RuleConfig config, ClassLoader parentClassLoader, boolean testModeEnabled) {
-        if (config == null) {
-            throw new RuleCompilationException("RuleConfig must not be null");
+    public CompiledRuleSet compile(List<Path> bundlePaths) {
+        return compile(bundlePaths, null, BundleLoader.isTestModeEnabled());
+    }
+
+    public CompiledRuleSet compile(List<Path> bundlePaths, ClassLoader parentClassLoader) {
+        return compile(bundlePaths, parentClassLoader, BundleLoader.isTestModeEnabled());
+    }
+
+    public CompiledRuleSet compile(List<Path> bundlePaths, ClassLoader parentClassLoader, boolean testModeEnabled) {
+        BundleSet bundleSet = bundleLoader.loadBundles(bundlePaths, testModeEnabled);
+        return compile(bundleSet, parentClassLoader, testModeEnabled);
+    }
+
+    public CompiledRuleSet compile(BundleSet bundleSet, ClassLoader parentClassLoader) {
+        if (bundleSet == null) {
+            throw new RuleCompilationException("BundleSet must not be null");
+        }
+        return compile(bundleSet, parentClassLoader, bundleSet.isTestModeEnabled());
+    }
+
+    public CompiledRuleSet compile(BundleSet bundleSet, ClassLoader parentClassLoader, boolean testModeEnabled) {
+        if (bundleSet == null) {
+            throw new RuleCompilationException("BundleSet must not be null");
         }
 
+        List<BundleMetadata> activeBundles = new ArrayList<>();
         List<CompiledRule> compiledRules = new ArrayList<>();
         Map<String, List<RuleHandler>> handlersByKey = new LinkedHashMap<>();
 
-        for (RuleDefinition rule : config.getRules()) {
-            if (!rule.isEnabled()) {
+        for (RuleBundle bundle : bundleSet.getBundles()) {
+            BundleMetadata metadata = bundle.getMetadata();
+            if (!metadata.isEnabled()) {
                 continue;
             }
-            if (rule.getMode() == RuleMode.TEST && !testModeEnabled) {
-                continue;
-            }
+            activeBundles.add(metadata);
 
-            RuleHandler handler = compileSingleRule(rule, parentClassLoader);
-            compiledRules.add(new CompiledRule(rule, handler));
+            for (RuleDefinition rule : bundle.getRules()) {
+                if (!rule.isEnabled()) {
+                    continue;
+                }
+                if (rule.getMode() == RuleMode.TEST && !testModeEnabled) {
+                    continue;
+                }
 
-            TargetMatcherSpec target = rule.getTarget();
-            String method = target.getMethod();
-            for (String className : target.getClasses()) {
-                String key = className + "#" + method;
-                handlersByKey.computeIfAbsent(key, k -> new ArrayList<>()).add(handler);
+                RuleHandler handler = compileSingleRule(rule, parentClassLoader);
+                compiledRules.add(new CompiledRule(metadata, rule, handler));
+
+                TargetMatcherSpec target = rule.getTarget();
+                String method = target.getMethod();
+                for (String className : target.getClasses()) {
+                    String key = className + "#" + method;
+                    handlersByKey.computeIfAbsent(key, k -> new ArrayList<>()).add(handler);
+                }
             }
         }
 
         RuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiledRules, handlersByKey);
-        return new CompiledRuleSet(compiledRules, registry);
+        return new CompiledRuleSet(activeBundles, compiledRules, registry);
     }
 
     private RuleHandler compileSingleRule(RuleDefinition rule, ClassLoader parentClassLoader) {
@@ -96,6 +123,6 @@ public final class RuleSetCompiler {
             return JexlRuleHandler.compile(rule, jexlEngine);
         }
         throw new RuleCompilationException(
-                "Unsupported handler source type '" + type + "' for rule '" + rule.getId() + "'");
+                "Unsupported handler source type '" + type + "' for rule '" + rule.getQualifiedId() + "'");
     }
 }

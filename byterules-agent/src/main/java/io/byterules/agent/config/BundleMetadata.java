@@ -1,0 +1,164 @@
+package io.byterules.agent.config;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+public final class BundleMetadata {
+
+    private final String id;
+    private final String name;
+    private final String version;
+    private final String description;
+    private final String category;
+    private final List<String> tags;
+    private final String author;
+    private final String date;
+    private final String license;
+    private final String url;
+    private final String repository;
+    private final String icon;
+    private final Path iconPath;
+    private final boolean enabled;
+    private final RuleMode defaultMode;
+    private final RuleAction defaultAction;
+
+    public BundleMetadata(
+            String id,
+            String name,
+            String version,
+            String description,
+            String category,
+            List<String> tags,
+            String author,
+            String date,
+            String license,
+            String url,
+            String repository,
+            String icon,
+            Path iconPath,
+            boolean enabled,
+            RuleMode defaultMode,
+            RuleAction defaultAction) {
+        if (id == null || id.trim().isEmpty()) {
+            throw new IllegalArgumentException("Bundle id must not be blank");
+        }
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Bundle name must not be blank");
+        }
+        if (version == null || version.trim().isEmpty()) {
+            throw new IllegalArgumentException("Bundle version must not be blank");
+        }
+        this.id = id.trim();
+        this.name = name.trim();
+        this.version = version.trim();
+        this.description = normalizeNullable(description);
+        this.category = normalizeNullable(category);
+        if (tags == null || tags.isEmpty()) {
+            this.tags = Collections.emptyList();
+        } else {
+            List<String> copy = new ArrayList<>();
+            for (String tag : tags) {
+                if (tag != null && !tag.trim().isEmpty()) {
+                    copy.add(tag.trim());
+                }
+            }
+            this.tags = Collections.unmodifiableList(copy);
+        }
+        this.author = normalizeNullable(author);
+        this.date = normalizeNullable(date);
+        this.license = normalizeNullable(license);
+        this.url = normalizeNullable(url);
+        this.repository = normalizeNullable(repository);
+        this.icon = normalizeNullable(icon);
+        this.iconPath = iconPath;
+        this.enabled = enabled;
+        this.defaultMode = Objects.requireNonNull(defaultMode, "defaultMode must not be null");
+        this.defaultAction = defaultAction;
+    }
+
+    private static String normalizeNullable(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        return value.trim();
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getVersion() {
+        return version;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+
+    public List<String> getTags() {
+        return tags;
+    }
+
+    public String getAuthor() {
+        return author;
+    }
+
+    public String getDate() {
+        return date;
+    }
+
+    public String getLicense() {
+        return license;
+    }
+
+    public String getUrl() {
+        return url;
+    }
+
+    public String getRepository() {
+        return repository;
+    }
+
+    public String getIcon() {
+        return icon;
+    }
+
+    public Path getIconPath() {
+        return iconPath;
+    }
+
+    public Optional<Path> findIconPath() {
+        return Optional.ofNullable(iconPath);
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public RuleMode getDefaultMode() {
+        return defaultMode;
+    }
+
+    public RuleAction getDefaultAction() {
+        return defaultAction;
+    }
+
+    public RuleAction getEffectiveDefaultAction() {
+        if (defaultAction != null) {
+            return defaultAction;
+        }
+        return RuleAction.AUDIT;
+    }
+}

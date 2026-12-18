@@ -50,7 +50,7 @@ public final class JexlRuleHandler implements RuleHandler {
                 return new JexlRuleHandler(rule, engine.getArithmetic(), expr, null);
             } catch (JexlException e) {
                 throw new RuleCompilationException(
-                        "Failed to compile JEXL expression for rule '" + rule.getId() + "': " + e.getMessage(),
+                        "Failed to compile JEXL expression for rule '" + rule.getQualifiedId() + "': " + e.getMessage(),
                         e);
             }
         }
@@ -58,12 +58,12 @@ public final class JexlRuleHandler implements RuleHandler {
             Path scriptPath = source.getResolvedPath();
             if (scriptPath == null) {
                 throw new RuleCompilationException(
-                        "Rule '" + rule.getId() + "' has no resolved path for script: " + source.getRawValue());
+                        "Rule '" + rule.getQualifiedId() + "' has no resolved path for script: " + source.getRawValue());
             }
             Path normalized = scriptPath.toAbsolutePath().normalize();
             String scriptText = RuleFiles.readUtf8File(
                     normalized,
-                    "JEXL script file for rule '" + rule.getId() + "'",
+                    "JEXL script file for rule '" + rule.getQualifiedId() + "'",
                     RuleCompilationException::new);
             try {
                 JexlScript compiledScript = engine.createScript(scriptText);
@@ -71,12 +71,12 @@ public final class JexlRuleHandler implements RuleHandler {
             } catch (JexlException e) {
                 throw new RuleCompilationException(
                         "Failed to compile JEXL script '" + normalized + "' for rule '"
-                                + rule.getId() + "': " + e.getMessage(),
+                                + rule.getQualifiedId() + "': " + e.getMessage(),
                         e);
             }
         }
         throw new RuleCompilationException(
-                "Rule '" + rule.getId() + "' is not a JEXL handler: " + source.getType());
+                "Rule '" + rule.getQualifiedId() + "' is not a JEXL handler: " + source.getType());
     }
 
     @Override
@@ -111,7 +111,7 @@ public final class JexlRuleHandler implements RuleHandler {
         }
 
         String message = rule.getEffectiveMessage();
-        if (action == RuleAction.LOG) {
+        if (action == RuleAction.AUDIT) {
             ctx.audit(message);
         } else if (action == RuleAction.BLOCK) {
             ctx.audit(message);

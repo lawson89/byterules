@@ -68,8 +68,8 @@ public final class ByteRulesAgent {
             registerShutdownHookIfNeeded();
             LOGGER.log(
                     Level.INFO,
-                    "ByteRules agent initialized via {0} with rules {1}",
-                    new Object[]{mode, config.getRulesFile()});
+                    "ByteRules agent initialized via {0} with bundles {1}",
+                    new Object[]{mode, config.getBundlePaths()});
         }
     }
 

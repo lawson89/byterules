@@ -27,18 +27,18 @@ public final class JavaFileRuleCompiler {
         HandlerSource source = rule.getHandlerSource();
         if (source.getType() != HandlerSourceType.JAVA_FILE) {
             throw new RuleCompilationException(
-                    "Rule '" + rule.getId() + "' is not a JAVA_FILE handler: " + source.getType());
+                    "Rule '" + rule.getQualifiedId() + "' is not a JAVA_FILE handler: " + source.getType());
         }
         Path javaFile = source.getResolvedPath();
         if (javaFile == null) {
             throw new RuleCompilationException(
-                    "Rule '" + rule.getId() + "' has no resolved path for handler: " + source.getRawValue());
+                    "Rule '" + rule.getQualifiedId() + "' has no resolved path for handler: " + source.getRawValue());
         }
         try {
             return compileFile(javaFile, rule.getWhen(), parentClassLoader);
         } catch (RuleCompilationException e) {
             throw new RuleCompilationException(
-                    "Failed to compile handler for rule '" + rule.getId() + "': " + e.getMessage(),
+                    "Failed to compile handler for rule '" + rule.getQualifiedId() + "': " + e.getMessage(),
                     e);
         }
     }

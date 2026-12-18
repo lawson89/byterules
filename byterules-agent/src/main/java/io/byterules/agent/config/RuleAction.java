@@ -1,7 +1,7 @@
 package io.byterules.agent.config;
 
 public enum RuleAction {
-    LOG,
+    AUDIT,
     BLOCK,
     INJECT
 }

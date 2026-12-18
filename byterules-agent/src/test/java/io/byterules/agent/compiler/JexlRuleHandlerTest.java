@@ -45,14 +45,15 @@ class JexlRuleHandlerTest {
 
         List<String> audits = new ArrayList<>();
 
-        // LOG action
+        // AUDIT action
         RuleDefinition logRule = new RuleDefinition(
+                "test-bundle",
                 "log-high",
                 true,
                 target,
                 RuleWhen.ENTRY,
                 RuleMode.SECURITY,
-                RuleAction.LOG,
+                RuleAction.AUDIT,
                 "High payment detected",
                 HandlerSource.jexlExpr("args[0] != null && args[0] > 100 && user == 'alice'"));
         JexlRuleHandler logHandler = JexlRuleHandler.compile(logRule, engine);
@@ -72,6 +73,7 @@ class JexlRuleHandlerTest {
         // BLOCK action
         audits.clear();
         RuleDefinition blockRule = new RuleDefinition(
+                "test-bundle",
                 "block-high",
                 true,
                 target,
@@ -91,6 +93,7 @@ class JexlRuleHandlerTest {
         // INJECT action on EXIT
         audits.clear();
         RuleDefinition injectRule = new RuleDefinition(
+                "test-bundle",
                 "inject-return",
                 true,
                 target,
@@ -121,12 +124,13 @@ class JexlRuleHandlerTest {
         TargetMatcherSpec target = new TargetMatcherSpec(
                 Collections.singletonList("com.example.Calc"), null, null, null, "sum");
         RuleDefinition rule = new RuleDefinition(
+                "test-bundle",
                 "script-rule",
                 true,
                 target,
                 RuleWhen.ENTRY,
                 RuleMode.SECURITY,
-                RuleAction.LOG,
+                RuleAction.AUDIT,
                 "Sum exceeded 100",
                 HandlerSource.jexlScript("check.jexl", scriptFile));
 
@@ -154,6 +158,7 @@ class JexlRuleHandlerTest {
         TargetMatcherSpec target = new TargetMatcherSpec(
                 Collections.singletonList("com.example.Sec"), null, null, null, "test");
         RuleDefinition captureRule = new RuleDefinition(
+                "test-bundle",
                 "sec-capture",
                 true,
                 target,
@@ -185,12 +190,13 @@ class JexlRuleHandlerTest {
         String[] falsyExprs = { "null", "false", "0", "0.0", "''" };
         for (int i = 0; i < falsyExprs.length; i++) {
             RuleDefinition rule = new RuleDefinition(
+                    "test-bundle",
                     "falsy-" + i,
                     true,
                     target,
                     RuleWhen.ENTRY,
                     RuleMode.SECURITY,
-                    RuleAction.LOG,
+                    RuleAction.AUDIT,
                     "should-not-fire",
                     HandlerSource.jexlExpr(falsyExprs[i]));
             JexlRuleHandler.compile(rule, engine)
@@ -201,12 +207,13 @@ class JexlRuleHandlerTest {
         String[] truthyExprs = { "true", "42", "'ok'" };
         for (int i = 0; i < truthyExprs.length; i++) {
             RuleDefinition rule = new RuleDefinition(
+                    "test-bundle",
                     "truthy-" + i,
                     true,
                     target,
                     RuleWhen.ENTRY,
                     RuleMode.SECURITY,
-                    RuleAction.LOG,
+                    RuleAction.AUDIT,
                     "fired-" + i,
                     HandlerSource.jexlExpr(truthyExprs[i]));
             JexlRuleHandler.compile(rule, engine)
@@ -221,23 +228,25 @@ class JexlRuleHandlerTest {
                 Collections.singletonList("com.example.App"), null, null, null, "run");
 
         RuleDefinition badExpr = new RuleDefinition(
+                "test-bundle",
                 "bad-expr",
                 true,
                 target,
                 RuleWhen.ENTRY,
                 RuleMode.SECURITY,
-                RuleAction.LOG,
+                RuleAction.AUDIT,
                 null,
                 HandlerSource.jexlExpr("args[0] ==="));
         assertThrows(RuleCompilationException.class, () -> JexlRuleHandler.compile(badExpr, engine));
 
         RuleDefinition missingScript = new RuleDefinition(
+                "test-bundle",
                 "missing-script",
                 true,
                 target,
                 RuleWhen.ENTRY,
                 RuleMode.SECURITY,
-                RuleAction.LOG,
+                RuleAction.AUDIT,
                 null,
                 HandlerSource.jexlScript("missing.jexl", tempDir.resolve("missing.jexl")));
         assertThrows(RuleCompilationException.class, () -> JexlRuleHandler.compile(missingScript, engine));

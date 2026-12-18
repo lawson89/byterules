@@ -7,6 +7,7 @@ import io.byterules.agent.watch.DebouncedWatchService;
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -29,12 +30,12 @@ final class ByteRulesRuntime {
     }
 
     static ByteRulesRuntime start(Instrumentation inst, AgentConfig config) {
-        DynamicRuleManager manager = new DynamicRuleManager(inst, config.getRulesFile());
+        DynamicRuleManager manager = new DynamicRuleManager(inst, config.getBundlePaths());
         ReloadResult initial = manager.reload();
         if (!initial.isSuccess()) {
             throw new IllegalStateException(
-                    "ByteRules failed initial rule load from "
-                            + config.getRulesFile()
+                    "ByteRules failed initial bundle load from "
+                            + config.getBundlePaths()
                             + ": "
                             + initial.getErrorMessage());
         }
@@ -44,21 +45,21 @@ final class ByteRulesRuntime {
                 config.isWatchEnabled(),
                 config.getDebounceMillis());
         if (config.isWatchEnabled()) {
-            runtime.watchService = runtime.startWatcher(config.getRulesFile(), config.getDebounceMillis());
+            runtime.watchService = runtime.startWatcher(config.getBundlePaths(), config.getDebounceMillis());
         }
         return runtime;
     }
 
     synchronized void reconfigureOrReload(AgentConfig config) {
-        Path currentRules = ruleManager.getRulesFile();
-        Path requestedRules = config.getRulesFile();
-        boolean rulesChanged = !currentRules.equals(requestedRules);
+        List<Path> currentBundles = ruleManager.getBundlePaths();
+        List<Path> requestedBundles = config.getBundlePaths();
+        boolean bundlesChanged = !currentBundles.equals(requestedBundles);
         boolean watchChanged = (this.watchEnabled != config.isWatchEnabled())
                 || (this.debounceMillis != config.getDebounceMillis());
 
         ReloadResult result;
-        if (rulesChanged) {
-            result = ruleManager.updateRulesFile(requestedRules);
+        if (bundlesChanged) {
+            result = ruleManager.updateBundlePaths(requestedBundles);
         } else {
             result = ruleManager.reload();
         }
@@ -66,7 +67,7 @@ final class ByteRulesRuntime {
             LOGGER.log(Level.SEVERE, "ByteRules re-attach reload failed: {0}", result.getErrorMessage());
         }
 
-        if (rulesChanged || watchChanged) {
+        if (bundlesChanged || watchChanged) {
             if (watchService != null) {
                 watchService.stop();
                 watchService = null;
@@ -74,7 +75,7 @@ final class ByteRulesRuntime {
             this.watchEnabled = config.isWatchEnabled();
             this.debounceMillis = config.getDebounceMillis();
             if (config.isWatchEnabled()) {
-                watchService = startWatcher(requestedRules, config.getDebounceMillis());
+                watchService = startWatcher(requestedBundles, config.getDebounceMillis());
             }
         } else if (watchService != null) {
             watchService.updateWatchedDirectories(ruleManager.getWatchedDirectories());
@@ -89,13 +90,13 @@ final class ByteRulesRuntime {
         ruleManager.shutdown();
     }
 
-    private DebouncedWatchService startWatcher(Path rulesFile, long debounceMillis) {
-        DebouncedWatchService watcher = new DebouncedWatchService(rulesFile, debounceMillis, this::onWatchReload);
+    private DebouncedWatchService startWatcher(List<Path> bundlePaths, long debounceMillis) {
+        DebouncedWatchService watcher = new DebouncedWatchService(bundlePaths, debounceMillis, this::onWatchReload);
         try {
             watcher.start(ruleManager.getWatchedDirectories());
             return watcher;
         } catch (IOException ex) {
-            LOGGER.log(Level.WARNING, "Failed to start DebouncedWatchService for " + rulesFile, ex);
+            LOGGER.log(Level.WARNING, "Failed to start DebouncedWatchService for " + bundlePaths, ex);
             return null;
         }
     }

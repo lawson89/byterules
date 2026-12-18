@@ -27,9 +27,15 @@ class RuleSetCompilerTest {
     }
 
     @Test
-    void compilesMixedJaninoAndJexlRulesAndIntegratesWithRuleDispatcher(@TempDir Path tempDir) throws Throwable {
-        Path handlersDir = tempDir.resolve("handlers");
+    void compilesMixedJaninoAndJexlRulesAcrossBundlesAndIntegratesWithRuleDispatcher(@TempDir Path tempDir)
+            throws Throwable {
+        Path bundlesRoot = tempDir.resolve("bundles");
+        Path activeBundle = bundlesRoot.resolve("core-bundle");
+        Path disabledBundle = bundlesRoot.resolve("disabled-bundle");
+        Path handlersDir = activeBundle.resolve("handlers");
         Files.createDirectories(handlersDir);
+        Files.createDirectories(disabledBundle);
+
         String javaHandler = String.join("\n",
                 "import io.byterules.bootstrap.InvocationContext;",
                 "import io.byterules.bootstrap.RuleHandler;",
@@ -41,7 +47,12 @@ class RuleSetCompilerTest {
         );
         Files.write(handlersDir.resolve("SocketGuard.java"), javaHandler.getBytes(StandardCharsets.UTF_8));
 
-        String toml = String.join("\n",
+        String activeToml = String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.test'",
+                "name = 'Test Bundle'",
+                "version = '1.0.0'",
+                "",
                 "[[rules]]",
                 "id = 'socket-guard'",
                 "classes = ['java.net.Socket']",
@@ -64,15 +75,34 @@ class RuleSetCompilerTest {
                 "message = 'Blocked in test mode'",
                 "expr = 'true'"
         );
+        Files.write(activeBundle.resolve("bundle.toml"), activeToml.getBytes(StandardCharsets.UTF_8));
 
-        Path rulesFile = tempDir.resolve("rules.toml");
-        Files.write(rulesFile, toml.getBytes(StandardCharsets.UTF_8));
+        String disabledToml = String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.disabled'",
+                "name = 'Disabled Bundle'",
+                "version = '1.0.0'",
+                "enabled = false",
+                "",
+                "[[rules]]",
+                "id = 'should-not-compile'",
+                "classes = ['com.example.Never']",
+                "method = 'nope'",
+                "handler = 'handlers/Missing.java'"
+        );
+        Files.write(disabledBundle.resolve("bundle.toml"), disabledToml.getBytes(StandardCharsets.UTF_8));
 
-        CompiledRuleSet prodSet = compiler.compile(rulesFile, null, false);
+        CompiledRuleSet prodSet = compiler.compile(bundlesRoot, null, false);
+        assertEquals(1, prodSet.getBundleCount());
+        assertEquals("io.byterules.test", prodSet.getBundles().get(0).getId());
         assertEquals(1, prodSet.size());
-        assertTrue(prodSet.findById("socket-guard").isPresent());
-        assertFalse(prodSet.findById("disabled-rule").isPresent());
-        assertFalse(prodSet.findById("test-only-rule").isPresent());
+        assertTrue(prodSet.findById("io.byterules.test:socket-guard").isPresent());
+        assertEquals(
+                "io.byterules.test",
+                prodSet.findById("io.byterules.test:socket-guard").get().getBundleMetadata().getId());
+        assertFalse(prodSet.findById("io.byterules.test:disabled-rule").isPresent());
+        assertFalse(prodSet.findById("io.byterules.test:test-only-rule").isPresent());
+        assertFalse(prodSet.findById("io.byterules.disabled:should-not-compile").isPresent());
 
         List<String> audits = new ArrayList<>();
         RuleDispatcher.setAuditSink(audits::add);
@@ -82,9 +112,9 @@ class RuleSetCompilerTest {
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("] 10.0.0.1"));
 
-        CompiledRuleSet testSet = compiler.compile(rulesFile, null, true);
+        CompiledRuleSet testSet = compiler.compile(bundlesRoot, null, true);
         assertEquals(2, testSet.size());
-        assertTrue(testSet.findById("test-only-rule").isPresent());
+        assertTrue(testSet.findById("io.byterules.test:test-only-rule").isPresent());
 
         RuleDispatcher.setRegistry(testSet.getRegistry());
         assertThrows(
@@ -95,6 +125,11 @@ class RuleSetCompilerTest {
     @Test
     void failsAtomicallyIfAnyActiveRuleFailsToCompile(@TempDir Path tempDir) throws Exception {
         String toml = String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.broken'",
+                "name = 'Broken'",
+                "version = '1.0.0'",
+                "",
                 "[[rules]]",
                 "id = 'valid-rule'",
                 "classes = ['com.example.A']",
@@ -108,12 +143,12 @@ class RuleSetCompilerTest {
                 "handler = 'missing/Broken.java'"
         );
 
-        Path rulesFile = tempDir.resolve("rules.toml");
-        Files.write(rulesFile, toml.getBytes(StandardCharsets.UTF_8));
+        Path manifest = tempDir.resolve("bundle.toml");
+        Files.write(manifest, toml.getBytes(StandardCharsets.UTF_8));
 
         RuleCompilationException ex = assertThrows(
                 RuleCompilationException.class,
-                () -> compiler.compile(rulesFile, null, false));
-        assertTrue(ex.getMessage().contains("broken-rule"));
+                () -> compiler.compile(tempDir, null, false));
+        assertTrue(ex.getMessage().contains("io.byterules.broken:broken-rule"));
     }
 }

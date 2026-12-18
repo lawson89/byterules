@@ -4,10 +4,10 @@ import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.MatchingRuleRegistry;
 import io.byterules.agent.compiler.RuleSetCompiler;
+import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.TargetMatcherSpec;
-import io.byterules.agent.config.TomlRuleLoader;
 import io.byterules.agent.watch.DebouncedWatchService;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.RuleRegistry;
@@ -51,7 +51,7 @@ public final class DynamicRuleManager {
 
     private final Instrumentation instrumentation;
     private final RuleSetCompiler compiler;
-    private volatile Path rulesFile;
+    private volatile List<Path> bundlePaths;
     private final boolean testModeEnabled;
     private final ClassLoader handlerParentClassLoader;
     private final Object lifecycleLock = new Object();
@@ -61,32 +61,38 @@ public final class DynamicRuleManager {
     private Set<TargetMatcherSpec> activeTargetSpecs = Collections.emptySet();
     private final AtomicLong retransformationCount = new AtomicLong(0L);
 
-    public DynamicRuleManager(Instrumentation instrumentation, Path rulesFile) {
+    public DynamicRuleManager(Instrumentation instrumentation, Path bundlePath) {
+        this(
+                instrumentation,
+                Collections.singletonList(Objects.requireNonNull(bundlePath, "bundlePath must not be null")));
+    }
+
+    public DynamicRuleManager(Instrumentation instrumentation, List<Path> bundlePaths) {
         this(
                 instrumentation,
                 new RuleSetCompiler(),
-                rulesFile,
-                TomlRuleLoader.isTestModeEnabled(),
+                bundlePaths,
+                BundleLoader.isTestModeEnabled(),
                 DynamicRuleManager.class.getClassLoader());
     }
 
     public DynamicRuleManager(
             Instrumentation instrumentation,
-            Path rulesFile,
+            List<Path> bundlePaths,
             boolean testModeEnabled,
             ClassLoader handlerParentClassLoader) {
-        this(instrumentation, new RuleSetCompiler(), rulesFile, testModeEnabled, handlerParentClassLoader);
+        this(instrumentation, new RuleSetCompiler(), bundlePaths, testModeEnabled, handlerParentClassLoader);
     }
 
     public DynamicRuleManager(
             Instrumentation instrumentation,
             RuleSetCompiler compiler,
-            Path rulesFile,
+            List<Path> bundlePaths,
             boolean testModeEnabled,
             ClassLoader handlerParentClassLoader) {
         this.instrumentation = Objects.requireNonNull(instrumentation, "instrumentation must not be null");
         this.compiler = Objects.requireNonNull(compiler, "compiler must not be null");
-        this.rulesFile = Objects.requireNonNull(rulesFile, "rulesFile must not be null").toAbsolutePath().normalize();
+        this.bundlePaths = normalizeBundlePaths(bundlePaths);
         this.testModeEnabled = testModeEnabled;
         if (handlerParentClassLoader != null) {
             this.handlerParentClassLoader = handlerParentClassLoader;
@@ -95,22 +101,36 @@ public final class DynamicRuleManager {
         }
     }
 
+    private static List<Path> normalizeBundlePaths(List<Path> paths) {
+        if (paths == null || paths.isEmpty()) {
+            throw new IllegalArgumentException("bundlePaths must not be null or empty");
+        }
+        List<Path> normalized = new ArrayList<>(paths.size());
+        for (Path path : paths) {
+            Objects.requireNonNull(path, "bundlePath element must not be null");
+            normalized.add(path.toAbsolutePath().normalize());
+        }
+        return Collections.unmodifiableList(normalized);
+    }
+
     public ReloadResult reload() {
         synchronized (lifecycleLock) {
-            Path currentRulesFile = this.rulesFile;
+            List<Path> currentBundlePaths = this.bundlePaths;
             CompiledRuleSet newRuleSet;
             try {
-                newRuleSet = compiler.compile(currentRulesFile, handlerParentClassLoader, testModeEnabled);
+                newRuleSet = compiler.compile(currentBundlePaths, handlerParentClassLoader, testModeEnabled);
             } catch (Exception ex) {
                 LOGGER.log(
                         Level.SEVERE,
-                        "Failed to compile rules from " + currentRulesFile + "; keeping previous rule set active",
+                        "Failed to compile rules from " + currentBundlePaths + "; keeping previous rule set active",
                         ex);
-                int currentSize = 0;
+                int currentBundleCount = 0;
+                int currentRuleCount = 0;
                 if (activeRuleSet != null) {
-                    currentSize = activeRuleSet.size();
+                    currentBundleCount = activeRuleSet.getBundleCount();
+                    currentRuleCount = activeRuleSet.size();
                 }
-                return ReloadResult.failure(currentSize, ex.getMessage());
+                return ReloadResult.failure(currentBundleCount, currentRuleCount, ex.getMessage());
             }
 
             Set<TargetMatcherSpec> newTargetSpecs = extractTargetSpecs(newRuleSet);
@@ -121,9 +141,13 @@ public final class DynamicRuleManager {
                 this.activeRuleSet = newRuleSet;
                 LOGGER.log(
                         Level.INFO,
-                        "Reloaded {0} rules (logic-only update, 0 class retransformations)",
-                        newRuleSet.size());
-                return ReloadResult.success(newRuleSet.size(), false, Collections.emptyList());
+                        "Reloaded {0} rules across {1} bundles (logic-only update, 0 class retransformations)",
+                        new Object[]{newRuleSet.size(), newRuleSet.getBundleCount()});
+                return ReloadResult.success(
+                        newRuleSet.getBundleCount(),
+                        newRuleSet.size(),
+                        false,
+                        Collections.emptyList());
             }
 
             Set<TargetMatcherSpec> oldTargetSpecs = this.activeTargetSpecs;
@@ -146,24 +170,28 @@ public final class DynamicRuleManager {
 
             LOGGER.log(
                     Level.INFO,
-                    "Reloaded {0} rules with target delta; retransformed {1} loaded classes",
-                    new Object[]{newRuleSet.size(), retransformedNames.size()});
+                    "Reloaded {0} rules across {1} bundles with target delta; retransformed {2} loaded classes",
+                    new Object[]{newRuleSet.size(), newRuleSet.getBundleCount(), retransformedNames.size()});
 
-            return ReloadResult.success(newRuleSet.size(), true, retransformedNames);
+            return ReloadResult.success(
+                    newRuleSet.getBundleCount(),
+                    newRuleSet.size(),
+                    true,
+                    retransformedNames);
         }
     }
 
-    public ReloadResult updateRulesFile(Path newRulesFile) {
-        Objects.requireNonNull(newRulesFile, "newRulesFile must not be null");
+    public ReloadResult updateBundlePaths(List<Path> newBundlePaths) {
+        List<Path> normalized = normalizeBundlePaths(newBundlePaths);
         synchronized (lifecycleLock) {
-            this.rulesFile = newRulesFile.toAbsolutePath().normalize();
+            this.bundlePaths = normalized;
             return reload();
         }
     }
 
     public Set<Path> getWatchedDirectories() {
         synchronized (lifecycleLock) {
-            Set<Path> dirs = new LinkedHashSet<>(DebouncedWatchService.defaultWatchedDirectories(rulesFile));
+            Set<Path> dirs = new LinkedHashSet<>(DebouncedWatchService.defaultWatchedDirectories(bundlePaths));
             if (activeRuleSet != null) {
                 for (CompiledRule rule : activeRuleSet.getCompiledRules()) {
                     HandlerSource source = rule.getDefinition().getHandlerSource();
@@ -197,8 +225,8 @@ public final class DynamicRuleManager {
         }
     }
 
-    public Path getRulesFile() {
-        return rulesFile;
+    public List<Path> getBundlePaths() {
+        return bundlePaths;
     }
 
     public CompiledRuleSet getActiveRuleSet() {
