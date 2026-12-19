@@ -250,7 +250,7 @@ public final class HtmlRenderer {
                 + "    <div class='btn-row'>\n"
                 + "      <button type='submit' class='btn btn-primary'>Run Query</button>\n"
                 + "      <button type='button' class='btn btn-secondary' hx-post='/api/sql' hx-vals='{\"username\":\"alice\"}' hx-target='#sql-result' hx-swap='innerHTML'>Safe: alice</button>\n"
-                + "      <button type='button' class='btn btn-danger-outline' hx-post='/api/sql' hx-vals='{\"username\":\"\u0027 OR 1=1 --\"}' hx-target='#sql-result' hx-swap='innerHTML'>Attack: &apos; OR 1=1 --</button>\n"
+                + "      <button type='button' class='btn btn-danger-outline' hx-post='/api/sql' hx-vals='{\"username\":\"&#39; OR 1=1 --\"}' hx-target='#sql-result' hx-swap='innerHTML'>Attack: &apos; OR 1=1 --</button>\n"
                 + "    </div>\n"
                 + "  </form>\n"
                 + "  <div id='sql-result' class='result-slot'></div>\n"

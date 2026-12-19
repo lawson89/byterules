@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DemoServerAndServicesTest {
@@ -76,6 +77,8 @@ class DemoServerAndServicesTest {
             assertEquals(200, dashboard.status);
             assertTrue(dashboard.body.contains("ByteRules Interactive Demo"));
             assertTrue(dashboard.body.contains("/static/demo.css"));
+            assertTrue(dashboard.body.contains("hx-vals='{\"username\":\"&#39; OR 1=1 --\"}'"));
+            assertFalse(dashboard.body.contains("hx-vals='{\"username\":\"' "));
 
             HttpResponse htmx = get(baseUrl + "/static/htmx.min.js");
             assertEquals(200, htmx.status);

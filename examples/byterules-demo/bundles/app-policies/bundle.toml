@@ -25,7 +25,7 @@ expr = "ctx.argDouble(0, 0.0) > 1000 && ruleContext.get('role') != 'ADMIN'"
 
 [[rules]]
 id = "redact-pii-on-exit"
-class_regex = 'io\\.byterules\\.demo\\.service\\..*Service'
+class_regex = 'io\.byterules\.demo\.service\..*Service'
 method = "getCustomerProfile"
 when = "EXIT"
 action = "INJECT"

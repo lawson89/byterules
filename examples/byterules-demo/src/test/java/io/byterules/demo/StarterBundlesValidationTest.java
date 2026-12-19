@@ -9,6 +9,8 @@ import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.RuleDispatcher;
+import io.byterules.bootstrap.RuleHandler;
+import io.byterules.demo.service.CustomerService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -157,16 +159,24 @@ class StarterBundlesValidationTest {
         // 5. redact-pii-on-exit
         CompiledRule redactRule = ruleSet.findById("io.byterules.demo.app-policies:redact-pii-on-exit").orElse(null);
         assertNotNull(redactRule);
+        assertTrue(redactRule.getDefinition().getTarget().matchesClassName(CustomerService.class.getName()));
+        assertFalse(redactRule.getDefinition().getTarget().matchesClassName("ioXbyterulesXdemoXserviceXCustomerService"));
+        assertFalse(redactRule.getDefinition().getTarget().matchesClassName("io.byterules.other.CustomerService"));
         Map<String, String> profile = new LinkedHashMap<>();
         profile.put("id", "cust-1001");
         profile.put("ssn", "123-45-6789");
         InvocationContext exitCtx = new InvocationContext(
                 "io.byterules.demo.service.CustomerService.getCustomerProfile(String)",
-                new Object(),
+                new CustomerService(),
                 new Object[]{"cust-1001"},
                 profile,
                 null);
-        redactRule.getHandler().onExit(exitCtx);
+        List<RuleHandler> resolvedHandlers = ruleSet.getRegistry().resolveHandlers(
+                "io.byterules.demo.service.CustomerService#getCustomerProfile(java.lang.String)",
+                exitCtx);
+        assertEquals(1, resolvedHandlers.size());
+        assertEquals("io.byterules.demo.app-policies:redact-pii-on-exit", resolvedHandlers.get(0).metadata().getQualifiedId());
+        resolvedHandlers.get(0).onExit(exitCtx);
         assertTrue(exitCtx.isReturnValueOverridden());
         @SuppressWarnings("unchecked")
         Map<String, String> redacted = (Map<String, String>) exitCtx.returnValue();
