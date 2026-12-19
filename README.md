@@ -109,6 +109,9 @@ byterules/
 │       │   └── TargetKey.java / TargetKeyOffsetMapping.java
 │       ├── watch/
 │       │   └── DebouncedWatchService.java# Recursive WatchService for bundle.toml, handlers/, scripts/
+│       ├── cli/
+│       │   ├── ByteRulesCli.java         # Standalone java -jar entrypoint with bootstrap JAR isolation
+│       │   └── BundleValidator.java      # Offline bundle.toml & rule compilation validator
 │       └── jmx/
 │           ├── ByteRulesAgentMXBean.java # JMX management interface (io.byterules:type=Agent)
 │           └── ByteRulesJmxRegistrar.java# Registers/unregisters the MXBean
@@ -316,6 +319,7 @@ For complex logic, collection manipulation, or full Java library access, extend 
 - **Java 8 Compatibility:** Handlers are compiled in-memory at load time by Janino—write standard Java 8 syntax (avoid Java 10+ `var`, switch expressions, or records inside handler files).
 - **Multi-File Bundle Compilation:** All `.java` files within a bundle (e.g., `handlers/` and sibling helper classes) are compiled together into a single disposable `ClassLoader` per bundle reload, so handlers can import and share bundle-local helper classes while remaining hot-reload GC-able.
 - **`AbstractRuleHandler` Helpers:** Extend `AbstractRuleHandler` for concise `argOrNull(ctx, i)`, `argString(ctx, i)`, `argAs(ctx, i, type)`, `argLong(ctx, i, def)`, `argDouble(ctx, i, def)`, `returnValueAs(ctx, type)`, `enforce(ctx, msg)`, and `audit(ctx, msg)` helpers. No constructor is required—`RuleDispatcher` automatically binds `RuleMetadata` onto `ctx.rule()`.
+- **Explicit Casts on Generic Helpers (Janino):** Janino does not infer generic return types from method parameters—always add an explicit cast when calling `returnValueAs` or `argAs`, such as `(Map<?, ?>) returnValueAs(ctx, Map.class)` or `(MyType) argAs(ctx, 0, MyType.class)`.
 - **Action-Aware Enforcement:** Prefer `enforce(ctx, "custom message")` / `ctx.enforce(...)` over throwing exceptions directly. `ctx.enforce(...)` automatically emits an `AuditEvent` and throws `RuleBlockedException` when `action = "BLOCK"`, or logs an audit event without blocking when `action = "AUDIT"` or `"INJECT"`.
 
 ### Java Examples
@@ -496,6 +500,20 @@ Use [`schemas/bundle.schema.json`](schemas/bundle.schema.json) for autocomplete 
   ```
   Or configure `evenBetterToml.schema.associations` in `.vscode/settings.json`.
 - **IntelliJ IDEA (TOML / Even Better TOML):** Map `bundle.toml` to `schemas/bundle.schema.json` under **Settings -> Languages & Frameworks -> Schemas and DTDs -> JSON Schema Mappings** (JSON Schema Draft-07).
+
+### Validating Bundles in CI
+
+Run the shaded agent JAR in offline validation mode to verify `bundle.toml` manifests and compile all Java (Janino) and JEXL rules without attaching to a target JVM:
+
+```bash
+# Validate all bundles in a directory (production rules)
+java -jar byterules-agent-0.1.0.jar --validate ./bundles
+
+# Also compile mode = "TEST" rules
+java -jar byterules-agent-0.1.0.jar --validate --test-mode ./bundles
+```
+
+Exit codes: `0` on success, `1` on configuration or compilation errors (or if zero bundles are found), and `2` on invalid CLI arguments.
 
 ## Community & Documentation
 

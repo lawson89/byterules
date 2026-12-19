@@ -17,10 +17,12 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.Collections;
 import java.util.jar.JarEntry;
 import io.byterules.agent.TestResources;
 import io.byterules.testtargets.ShadedAgentProbeMain;
 import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -51,6 +53,35 @@ class ShadedAgentJavaAgentIT {
                 "Expected PROBE_TEST_MODE_OK in output:\n" + testModeResult.output);
     }
 
+    @Test
+    void validatesBundlesViaStandaloneJarCli() throws Exception {
+        Path shadedJar = resolveShadedAgentJar();
+        Path probeBundleDir = createProbeBundle(tempDir.resolve("cli-probe-bundle"));
+
+        ProcessResult helpResult = runCliJvm(shadedJar, "--help");
+        assertEquals(0, helpResult.exitCode, "CLI --help failed:\n" + helpResult.output);
+        assertTrue(helpResult.output.contains("Usage:"), helpResult.output);
+
+        ProcessResult standardResult = runCliJvm(shadedJar, "--validate", probeBundleDir.toString());
+        assertEquals(0, standardResult.exitCode, "CLI --validate failed:\n" + standardResult.output);
+        assertTrue(standardResult.output.contains("4 compiled rule(s)"), standardResult.output);
+
+        ProcessResult testModeResult = runCliJvm(shadedJar, "--validate", "--test-mode", probeBundleDir.toString());
+        assertEquals(0, testModeResult.exitCode, "CLI --validate --test-mode failed:\n" + testModeResult.output);
+        assertTrue(testModeResult.output.contains("5 compiled rule(s)"), testModeResult.output);
+
+        Path brokenBundleDir = TestResources.copyFiles(
+                "fixtures/compiler/ruleset/broken",
+                tempDir.resolve("cli-broken-bundle"),
+                "bundle.toml");
+        ProcessResult brokenResult = runCliJvm(shadedJar, "--validate", brokenBundleDir.toString());
+        assertEquals(1, brokenResult.exitCode, "Expected exit code 1 for broken bundle:\n" + brokenResult.output);
+        assertTrue(brokenResult.output.contains("Validation failed:"), brokenResult.output);
+
+        ProcessResult usageErrorResult = runCliJvm(shadedJar, "--validate");
+        assertEquals(2, usageErrorResult.exitCode, "Expected exit code 2 for missing path:\n" + usageErrorResult.output);
+    }
+
     private static void verifyShadedJarStructure(Path shadedJar) throws IOException {
         boolean hasBootstrapJar = false;
         boolean hasShadedEntries = false;
@@ -58,7 +89,12 @@ class ShadedAgentJavaAgentIT {
         boolean hasUnshadedTomlj = false;
         boolean hasRootBootstrapClass = false;
 
+        String mainClass = null;
         try (JarFile jarFile = new JarFile(shadedJar.toFile())) {
+            Manifest manifest = jarFile.getManifest();
+            if (manifest != null) {
+                mainClass = manifest.getMainAttributes().getValue("Main-Class");
+            }
             Enumeration<JarEntry> entries = jarFile.entries();
             while (entries.hasMoreElements()) {
                 String name = entries.nextElement().getName();
@@ -85,6 +121,7 @@ class ShadedAgentJavaAgentIT {
         assertFalse(hasUnshadedByteBuddy, "Found unshaded net/bytebuddy/ entries in " + shadedJar);
         assertFalse(hasUnshadedTomlj, "Found unshaded org/tomlj/ entries in " + shadedJar);
         assertFalse(hasRootBootstrapClass, "Found unshaded io/byterules/bootstrap/RuleDispatcher.class at JAR root");
+        assertEquals("io.byterules.agent.cli.ByteRulesCli", mainClass, "Unexpected Main-Class in " + shadedJar);
     }
 
     private static Path createProbeBundle(Path bundleDir) throws IOException {
@@ -113,7 +150,20 @@ class ShadedAgentJavaAgentIT {
         command.add(testClassesDir.toAbsolutePath().toString());
         command.add(ShadedAgentProbeMain.class.getName());
         command.add(mode);
+        return executeJvm(command);
+    }
 
+    private static ProcessResult runCliJvm(Path shadedJar, String... cliArgs)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>();
+        command.add(resolveJavaExecutable().toString());
+        command.add("-jar");
+        command.add(shadedJar.toAbsolutePath().toString());
+        Collections.addAll(command, cliArgs);
+        return executeJvm(command);
+    }
+
+    private static ProcessResult executeJvm(List<String> command) throws IOException, InterruptedException {
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.redirectErrorStream(true);
         Process process = builder.start();

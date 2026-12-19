@@ -162,6 +162,7 @@
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer" />
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <manifestEntries>
+                                        <Main-Class>io.byterules.agent.cli.ByteRulesCli</Main-Class>
                                         <Premain-Class>io.byterules.agent.ByteRulesAgent</Premain-Class>
                                         <Agent-Class>io.byterules.agent.ByteRulesAgent</Agent-Class>
                                         <Can-Retransform-Classes>true</Can-Retransform-Classes>
