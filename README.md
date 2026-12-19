@@ -32,6 +32,21 @@ java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=example
 
 See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for full walkthroughs (unprotected baseline, protected mode, and `TEST`-mode chaos injection).
 
+## Why ByteRules?
+
+- **vs. JBoss Byteman:** Byteman uses a custom rule language (`RULE`/`HELPER`) aimed primarily at fault injection and test tracing. ByteRules pairs declarative `bundle.toml` manifests with standard Java (`.java` compiled via Janino) and sandboxed JEXL 3, plus built-in security/PII/network helpers and `SECURITY`/`TEST` mode gating.
+- **vs. BTrace:** BTrace is an attach-only diagnostic tracer that prohibits throwing exceptions or mutating return values. ByteRules supports full `AUDIT`, `BLOCK` (`RuleBlockedException`), and `INJECT` (return-value override) enforcement, as well as startup `-javaagent` and hot-reloadable bundles.
+- **vs. OpenTelemetry:** OpenTelemetry focuses on distributed telemetry (traces, metrics, logs) rather than inline policy enforcement. ByteRules sits at the method boundary to block unsafe calls, redact PII in-flight, or inject chaos without application code changes.
+- **vs. Commercial RASP:** Commercial RASP agents are typically closed-source, vendor-locked black boxes. ByteRules is Apache-2.0 licensed, self-contained, and lets you author, inspect, and hot-reload your own rule bundles in plain TOML, Java, and JEXL.
+
+## Performance & Runtime Overhead
+
+- **Zero instrumentation on non-matched classes:** `ByteBuddyInstrumentationEngine` only transforms types matching active `classes`, `supertype`, or `class_regex` specs; unmatched JDK and application classes incur zero bytecode overhead.
+- **Phase-aware minimal Byte Buddy advice:** Entry-only rules attach entry-only advice (`MethodEntryAdvice`), and exit-only rules attach exit-only advice—avoiding unnecessary `@Advice.Enter`/`@Advice.Exit` boxing or return-value capture when not needed.
+- **`ClassValue`-cached target resolution:** `MatchingRuleRegistry` caches resolved handler lists per target `Class<?>` using `java.lang.ClassValue` (GC-safe across classloader unloads) instead of scanning rules on every invocation.
+- **Allocation-free JEXL & bounded helper caches:** `InvocationJexlContext` exposes `self`, `args`, `ret`, `thrown`, `user`, `rule`, and helper bindings directly without per-call `HashMap` allocation; `TextHelpers` uses a bounded regex `Pattern` cache, and `NetHelpers` performs IPv4/IPv6 CIDR checks without DNS lookups.
+- **Delta class retransformation on hot reload:** Reloading a bundle swaps the active `RuleRegistry` atomically and only retransforms classes whose target matchers or phases actually changed.
+
 ## Architecture & Project Structure
 
 ByteRules is organized as a two-module Maven build targeting Java 8 (`--release 8`), plus an opt-in demo module and a JSON Schema for editor support:
@@ -40,6 +55,7 @@ ByteRules is organized as a two-module Maven build targeting Java 8 (`--release 
 byterules/
 ├── byterules-bootstrap/                  # Injected onto the Bootstrap ClassLoader
 │   └── src/main/java/io/byterules/bootstrap/
+│       ├── AbstractRuleHandler.java      # Convenience base class with null-safe arg & enforce/audit helpers
 │       ├── AgentStatus.java              # Immutable snapshot of active bundles, rules, & reload state
 │       ├── AuditEvent.java               # Structured audit event (timestamp, rule, action, user, signature)
 │       ├── AuditSink.java                # Functional sink receiving formatted or structured audit events
@@ -51,7 +67,14 @@ byterules/
 │       ├── RuleDispatcher.java           # Central Byte Buddy advice target & failure-isolation boundary
 │       ├── RuleHandler.java              # Handler SPI (metadata(), onEnter(), onExit())
 │       ├── RuleMetadata.java             # Immutable rule identity, action, and effective message
-│       └── RuleRegistry.java             # Hot-swappable handler lookup contract
+│       ├── RuleRegistry.java             # Hot-swappable handler lookup contract
+│       └── helpers/                      # Shared zero-dependency helpers (Java & JEXL)
+│           ├── HttpHelpers.java          # Duck-typed HTTP method, URI, header, query, & client IP access
+│           ├── JdbcHelpers.java          # SQL extraction, write/injection detection, & schema/catalog
+│           ├── NetHelpers.java           # Host/port/scheme extraction, loopback/private CIDR, & IMDS checks
+│           ├── PiiHelpers.java           # Email, SSN, credit card masking & map key redaction
+│           ├── ProcessHelpers.java       # ProcessBuilder/Runtime command extraction & shell detection
+│           └── TextHelpers.java          # Null-safe blank, case-insensitive match, & cached regex helpers
 ├── byterules-agent/                      # Shaded -javaagent / AgentMain implementation
 │   └── src/main/java/io/byterules/agent/
 │       ├── AgentConfig.java              # Parses agent args & -Dbyterules.* system properties
@@ -71,7 +94,7 @@ byterules/
 │       │   ├── CompiledRule.java         # BundleMetadata + RuleDefinition + compiled RuleHandler
 │       │   ├── CompiledRuleSet.java      # Atomic compiled bundle set & MatchingRuleRegistry
 │       │   ├── InvocationJexlContext.java# Allocation-free JexlContext backed by InvocationContext
-│       │   ├── JavaFileRuleCompiler.java # Compiles .java handlers in-memory with Janino
+│       │   ├── JavaFileRuleCompiler.java # Multi-file bundle .java compilation in-memory with Janino
 │       │   ├── JexlEngineFactory.java    # Restricted JEXL 3 engine (io.byterules.bootstrap.*)
 │       │   ├── JexlRuleHandler.java      # Evaluates JEXL expressions/scripts & enforces actions
 │       │   ├── MatchingRuleRegistry.java # ClassValue-cached runtime matcher for target classes & params
@@ -293,7 +316,7 @@ For complex logic, collection manipulation, or full Java library access, extend 
 
 ### Java Examples
 
-#### 1. `ENTRY` Security Guard Using `ctx.enforce(...)`
+#### 1. `ENTRY` Security Guard Using `AbstractRuleHandler` & `ProcessHelpers`
 
 In `bundle.toml`:
 
@@ -311,47 +334,37 @@ handler = "handlers/BlockShellExecHandler.java"
 In `handlers/BlockShellExecHandler.java`:
 
 ```java
+import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleHandler;
+import io.byterules.bootstrap.RuleMetadata;
+import io.byterules.bootstrap.helpers.ProcessHelpers;
 
-import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
-public final class BlockShellExecHandler implements RuleHandler {
+public final class BlockShellExecHandler extends AbstractRuleHandler {
 
-    private static final Set<String> BLOCKED_SHELLS = new HashSet<String>(
-            Arrays.asList("sh", "bash", "zsh", "dash", "cmd", "powershell", "pwsh"));
+    public BlockShellExecHandler() {
+    }
+
+    public BlockShellExecHandler(RuleMetadata metadata) {
+        super(metadata);
+    }
 
     @Override
     public void onEnter(InvocationContext ctx) {
-        if (!(ctx.self() instanceof ProcessBuilder)) {
+        List<String> command = ProcessHelpers.command(ctx.self(), ctx.args());
+        if (command.isEmpty()) {
             return;
         }
-        List<String> command = ((ProcessBuilder) ctx.self()).command();
-        if (command == null || command.isEmpty() || command.get(0) == null) {
-            return;
-        }
-        String raw = command.get(0).trim();
-        int slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
-        String baseName = raw;
-        if (slash >= 0 && slash + 1 < raw.length()) {
-            baseName = raw.substring(slash + 1);
-        }
-        String lower = baseName.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".exe")) {
-            lower = lower.substring(0, lower.length() - 4);
-        }
-        if (BLOCKED_SHELLS.contains(lower)) {
-            ctx.enforce("Blocked shell execution '" + raw + "' by user '" + ctx.currentUser() + "'");
+        Object rawExecutable = command.get(0);
+        if (ProcessHelpers.isShell(rawExecutable)) {
+            block(ctx, "Blocked shell execution '" + rawExecutable + "' by user '" + ctx.currentUser() + "'");
         }
     }
 }
 ```
 
-#### 2. `EXIT` PII Return-Value Redaction (`INJECT`)
+#### 2. `EXIT` PII Return-Value Redaction (`INJECT`) Using `PiiHelpers`
 
 In `bundle.toml`:
 
@@ -368,13 +381,22 @@ handler = "handlers/RedactPiiHandler.java"
 In `handlers/RedactPiiHandler.java`:
 
 ```java
+import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleHandler;
+import io.byterules.bootstrap.RuleMetadata;
+import io.byterules.bootstrap.helpers.PiiHelpers;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-public final class RedactPiiHandler implements RuleHandler {
+public final class RedactPiiHandler extends AbstractRuleHandler {
+
+    public RedactPiiHandler() {
+    }
+
+    public RedactPiiHandler(RuleMetadata metadata) {
+        super(metadata);
+    }
 
     @Override
     @SuppressWarnings("unchecked")
@@ -384,22 +406,16 @@ public final class RedactPiiHandler implements RuleHandler {
             return;
         }
         Map<Object, Object> redacted = new LinkedHashMap<Object, Object>((Map<Object, Object>) returnValue);
-        Object rawSsn = redacted.get("ssn");
-        if (rawSsn != null) {
-            String ssnStr = rawSsn.toString();
-            String masked = "***-**-****";
-            if (ssnStr.length() >= 4) {
-                masked = "***-**-" + ssnStr.substring(ssnStr.length() - 4);
-            }
-            redacted.put("ssn", masked);
+        if (redacted.containsKey("ssn")) {
+            redacted.put("ssn", PiiHelpers.maskSsn(redacted.get("ssn")));
         }
-        ctx.audit("Redacted customer SSN for user '" + ctx.currentUser() + "'");
+        audit(ctx, "[INJECT] Redacted customer SSN for user '" + ctx.currentUser() + "'");
         ctx.setReturnValue(redacted);
     }
 }
 ```
 
-#### 3. Constructor (`<init>`) & `RuleMetadata` Injection Handler
+#### 3. Constructor (`<init>`) & Null-Safe Argument Accessors
 
 In `bundle.toml`:
 
@@ -419,28 +435,20 @@ handler = "handlers/SocketAuditHandler.java"
 In `handlers/SocketAuditHandler.java`:
 
 ```java
+import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleHandler;
 import io.byterules.bootstrap.RuleMetadata;
 
-public final class SocketAuditHandler implements RuleHandler {
-
-    private final RuleMetadata metadata;
+public final class SocketAuditHandler extends AbstractRuleHandler {
 
     public SocketAuditHandler(RuleMetadata metadata) {
-        this.metadata = metadata;
-    }
-
-    @Override
-    public RuleMetadata metadata() {
-        return metadata;
+        super(metadata);
     }
 
     @Override
     public void onEnter(InvocationContext ctx) {
-        Object[] args = ctx.args();
-        if (args != null && args.length >= 2) {
-            ctx.enforce("Socket connect to " + args[0] + ":" + args[1]);
+        if (ctx.hasArgs(2)) {
+            ctx.enforce("Socket connect to " + argString(ctx, 0) + ":" + argLong(ctx, 1, -1));
         }
     }
 }
