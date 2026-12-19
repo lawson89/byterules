@@ -32,12 +32,6 @@ java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=example
 
 See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for full walkthroughs (unprotected baseline, protected mode, and `TEST`-mode chaos injection).
 
-## Why ByteRules?
-
-- **vs. JBoss Byteman:** Byteman uses a custom rule language (`RULE`/`HELPER`) aimed primarily at fault injection and test tracing. ByteRules pairs declarative `bundle.toml` manifests with standard Java (`.java` compiled via Janino) and sandboxed JEXL 3, plus built-in security/PII/network helpers and `SECURITY`/`TEST` mode gating.
-- **vs. BTrace:** BTrace is an attach-only diagnostic tracer that prohibits throwing exceptions or mutating return values. ByteRules supports full `AUDIT`, `BLOCK` (`RuleBlockedException`), and `INJECT` (return-value override) enforcement, as well as startup `-javaagent` and hot-reloadable bundles.
-- **vs. OpenTelemetry:** OpenTelemetry focuses on distributed telemetry (traces, metrics, logs) rather than inline policy enforcement. ByteRules sits at the method boundary to block unsafe calls, redact PII in-flight, or inject chaos without application code changes.
-- **vs. Commercial RASP:** Commercial RASP agents are typically closed-source, vendor-locked black boxes. ByteRules is Apache-2.0 licensed, self-contained, and lets you author, inspect, and hot-reload your own rule bundles in plain TOML, Java, and JEXL.
 
 ## Performance & Runtime Overhead
 
