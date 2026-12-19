@@ -63,6 +63,10 @@ public final class ShadedAgentProbeMain {
         if (!(ruleCountAttr instanceof Integer) || ((Integer) ruleCountAttr).intValue() != 4) {
             throw new AssertionError("Expected JMX ActiveRuleCount=4, got: " + ruleCountAttr);
         }
+        int jmxOpCount = mbeanServer.getMBeanInfo(objectName).getOperations().length;
+        if (jmxOpCount != 0) {
+            throw new AssertionError("Expected read-only JMX MBean with 0 operations, got: " + jmxOpCount);
+        }
 
         boolean shellBlocked = false;
         try {

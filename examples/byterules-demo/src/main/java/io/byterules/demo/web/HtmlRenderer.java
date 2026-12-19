@@ -93,8 +93,6 @@ public final class HtmlRenderer {
         sb.append("    <div class='header-actions'>\n");
         sb.append("      <button type='button' class='btn btn-secondary' ")
                 .append("hx-get='/partials/status' hx-target='#status-panel' hx-swap='outerHTML'>Refresh</button>\n");
-        sb.append("      <button type='button' class='btn btn-primary' ")
-                .append("hx-post='/api/agent/reload' hx-target='#status-panel' hx-swap='outerHTML'>Reload Now (JMX)</button>\n");
         sb.append("    </div>\n");
         sb.append("  </div>\n");
 

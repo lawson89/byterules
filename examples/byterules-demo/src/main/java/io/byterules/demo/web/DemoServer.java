@@ -9,7 +9,6 @@ import io.byterules.bootstrap.helpers.HttpHelpers;
 import io.byterules.demo.audit.AuditLogBuffer;
 import io.byterules.demo.bundle.BundleDescriptor;
 import io.byterules.demo.bundle.BundleManager;
-import io.byterules.demo.jmx.JmxReloadClient;
 import io.byterules.demo.service.CommandService;
 import io.byterules.demo.service.CustomerService;
 import io.byterules.demo.service.JndiLookupService;
@@ -42,7 +41,6 @@ public final class DemoServer implements AutoCloseable {
     private final ExecutorService executor;
     private final BundleManager bundleManager;
     private final AuditLogBuffer auditBuffer;
-    private final JmxReloadClient jmxReloadClient;
     private final CommandService commandService;
     private final SqlQueryService sqlQueryService;
     private final JndiLookupService jndiLookupService;
@@ -58,7 +56,6 @@ public final class DemoServer implements AutoCloseable {
             AuditLogBuffer auditBuffer) throws IOException {
         this.bundleManager = Objects.requireNonNull(bundleManager, "bundleManager must not be null");
         this.auditBuffer = Objects.requireNonNull(auditBuffer, "auditBuffer must not be null");
-        this.jmxReloadClient = new JmxReloadClient();
         this.commandService = new CommandService();
         this.sqlQueryService = new SqlQueryService();
         this.jndiLookupService = new JndiLookupService();
@@ -104,7 +101,6 @@ public final class DemoServer implements AutoCloseable {
         server.createContext("/partials/audit", exchange -> handleGet(exchange, this::handleAuditPartial));
 
         server.createContext("/api/bundles/toggle", exchange -> handlePost(exchange, this::handleBundleToggle));
-        server.createContext("/api/agent/reload", exchange -> handlePost(exchange, this::handleAgentReload));
         server.createContext("/api/audit/clear", exchange -> handlePost(exchange, this::handleAuditClear));
         server.createContext("/api/command", exchange -> handlePost(exchange, this::handleCommand));
         server.createContext("/api/sql", exchange -> handlePost(exchange, this::handleSql));
@@ -180,16 +176,6 @@ public final class DemoServer implements AutoCloseable {
                 isTestModeEnabled(),
                 bundleManager.listBundles(),
                 feedback);
-        sendText(exchange, 200, "text/html; charset=utf-8", html);
-    }
-
-    private void handleAgentReload(HttpExchange exchange, Map<String, String> params) throws IOException {
-        JmxReloadClient.ReloadTriggerResult result = jmxReloadClient.triggerReload();
-        String html = renderer.renderStatusPanel(
-                ByteRulesStatus.current(),
-                isTestModeEnabled(),
-                bundleManager.listBundles(),
-                result.getMessage());
         sendText(exchange, 200, "text/html; charset=utf-8", html);
     }
 

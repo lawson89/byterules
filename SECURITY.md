@@ -34,3 +34,10 @@ ByteRules is designed with defense-in-depth for rule evaluation and bundle loadi
 5. **Bootstrap & Shaded Dependency Isolation**
    - `byterules-bootstrap` is injected onto the Bootstrap ClassLoader so instrumented JDK and application classes can dispatch cleanly without leaking agent internals.
    - Third-party agent dependencies (Byte Buddy, Janino, JEXL 3, TomlJ, ANTLR) are relocated under `io.byterules.shaded.*`.
+6. **Read-Only JMX Observability (`jmx=true|false`)**
+   - The `io.byterules:type=Agent` MXBean is strictly read-only (status and metrics attributes only; no `reload()` or rule-mutation operations are exposed).
+   - Operators who do not want any JMX MBean registered in production can disable registration completely via `jmx=false`.
+7. **Reload Policy & Production Hardening (`reload=watch|manual|none`)**
+   - `reload=watch` (default) enables `DebouncedWatchService` and dynamic `agentmain` reconfiguration for local development or ConfigMap-driven hot-reload.
+   - `reload=manual` disables file watching and restricts `agentmain` re-attach strictly to reloading the originally configured bundle paths, refusing attempts to swap paths, enable watching, or alter JMX settings.
+   - `reload=none` disables file watching and rejects all `agentmain` reload/reconfiguration calls after initial startup. For maximum production immutability, combine `reload=none` (and optionally `jmx=false`) with read-only bundle volume mounts and the JVM flag `-XX:+DisableAttachMechanism`.

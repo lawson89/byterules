@@ -19,15 +19,18 @@ final class ByteRulesRuntime {
 
     private final DynamicRuleManager ruleManager;
     private DebouncedWatchService watchService;
-    private boolean watchEnabled;
+    private ReloadPolicy reloadPolicy;
+    private boolean jmxEnabled;
     private long debounceMillis;
 
     private ByteRulesRuntime(
             DynamicRuleManager ruleManager,
-            boolean watchEnabled,
+            ReloadPolicy reloadPolicy,
+            boolean jmxEnabled,
             long debounceMillis) {
         this.ruleManager = ruleManager;
-        this.watchEnabled = watchEnabled;
+        this.reloadPolicy = reloadPolicy;
+        this.jmxEnabled = jmxEnabled;
         this.debounceMillis = debounceMillis;
     }
 
@@ -44,21 +47,69 @@ final class ByteRulesRuntime {
 
         ByteRulesRuntime runtime = new ByteRulesRuntime(
                 manager,
-                config.isWatchEnabled(),
+                config.getReloadPolicy(),
+                config.isJmxEnabled(),
                 config.getDebounceMillis());
-        if (config.isWatchEnabled()) {
+        if (config.getReloadPolicy() == ReloadPolicy.WATCH) {
             runtime.watchService = runtime.startWatcher(config.getBundlePaths(), config.getDebounceMillis());
         }
-        ByteRulesJmxRegistrar.register(runtime::reloadAndRefreshWatcher);
+        if (config.isJmxEnabled()) {
+            ByteRulesJmxRegistrar.register();
+        }
         System.setProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY, "true");
         return runtime;
     }
 
+    synchronized ReloadPolicy getReloadPolicy() {
+        return reloadPolicy;
+    }
+
+    synchronized boolean isWatchActive() {
+        return watchService != null && watchService.isRunning();
+    }
+
+    synchronized void reloadExistingBundles() {
+        ReloadResult result = ruleManager.reload();
+        if (!result.isSuccess()) {
+            LOGGER.log(Level.SEVERE, "ByteRules manual reload failed: {0}", result.getErrorMessage());
+        }
+    }
+
     synchronized void reconfigureOrReload(AgentConfig config) {
+        if (this.reloadPolicy == ReloadPolicy.NONE) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "ByteRules reload/reconfiguration rejected: reload policy is NONE");
+            return;
+        }
+
         List<Path> currentBundles = ruleManager.getBundlePaths();
         List<Path> requestedBundles = config.getBundlePaths();
         boolean bundlesChanged = !currentBundles.equals(requestedBundles);
-        boolean watchChanged = (this.watchEnabled != config.isWatchEnabled())
+
+        if (this.reloadPolicy == ReloadPolicy.MANUAL) {
+            boolean policyChangeAttempted = config.isReloadPolicyExplicit()
+                    && config.getReloadPolicy() != ReloadPolicy.MANUAL;
+            boolean jmxChangeAttempted = config.isJmxExplicit()
+                    && config.isJmxEnabled() != this.jmxEnabled;
+            if (bundlesChanged || policyChangeAttempted || jmxChangeAttempted) {
+                LOGGER.log(
+                        Level.WARNING,
+                        "ByteRules reconfiguration rejected under reload=MANUAL "
+                                + "(bundlesChanged={0}, policyChangeAttempted={1}, jmxChangeAttempted={2})",
+                        new Object[]{bundlesChanged, policyChangeAttempted, jmxChangeAttempted});
+                return;
+            }
+            reloadExistingBundles();
+            return;
+        }
+
+        ReloadPolicy nextPolicy = this.reloadPolicy;
+        if (config.isReloadPolicyExplicit()) {
+            nextPolicy = config.getReloadPolicy();
+        }
+        boolean nextWatchEnabled = (nextPolicy == ReloadPolicy.WATCH);
+        boolean watchChanged = (this.reloadPolicy != nextPolicy)
                 || (this.debounceMillis != config.getDebounceMillis());
 
         ReloadResult result;
@@ -71,18 +122,27 @@ final class ByteRulesRuntime {
             LOGGER.log(Level.SEVERE, "ByteRules re-attach reload failed: {0}", result.getErrorMessage());
         }
 
+        this.reloadPolicy = nextPolicy;
         if (bundlesChanged || watchChanged) {
             if (watchService != null) {
                 watchService.stop();
                 watchService = null;
             }
-            this.watchEnabled = config.isWatchEnabled();
             this.debounceMillis = config.getDebounceMillis();
-            if (config.isWatchEnabled()) {
+            if (nextWatchEnabled) {
                 watchService = startWatcher(requestedBundles, config.getDebounceMillis());
             }
         } else if (watchService != null) {
             watchService.updateWatchedDirectories(ruleManager.getWatchedDirectories());
+        }
+
+        if (config.isJmxExplicit() && config.isJmxEnabled() != this.jmxEnabled) {
+            this.jmxEnabled = config.isJmxEnabled();
+            if (this.jmxEnabled) {
+                ByteRulesJmxRegistrar.register();
+            } else {
+                ByteRulesJmxRegistrar.unregister();
+            }
         }
     }
 
@@ -91,7 +151,9 @@ final class ByteRulesRuntime {
             watchService.stop();
             watchService = null;
         }
-        ByteRulesJmxRegistrar.unregister();
+        if (this.jmxEnabled) {
+            ByteRulesJmxRegistrar.unregister();
+        }
         ruleManager.shutdown();
         System.clearProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY);
     }
@@ -111,7 +173,7 @@ final class ByteRulesRuntime {
         reloadAndRefreshWatcher();
     }
 
-    private ReloadResult reloadAndRefreshWatcher() {
+    private void reloadAndRefreshWatcher() {
         ReloadResult result = ruleManager.reload();
         if (result.isSuccess()) {
             synchronized (this) {
@@ -120,6 +182,5 @@ final class ByteRulesRuntime {
                 }
             }
         }
-        return result;
     }
 }

@@ -1,9 +1,6 @@
 package io.byterules.agent.jmx;
 
-import io.byterules.agent.runtime.ReloadResult;
-
 import java.util.Objects;
-import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -17,16 +14,15 @@ public final class ByteRulesJmxRegistrar {
     private ByteRulesJmxRegistrar() {
     }
 
-    public static void register(Supplier<ReloadResult> reloadAction) {
-        register(OBJECT_NAME, reloadAction);
+    public static void register() {
+        register(OBJECT_NAME);
     }
 
-    static void register(String objectName, Supplier<ReloadResult> reloadAction) {
+    static void register(String objectName) {
         Objects.requireNonNull(objectName, "objectName must not be null");
-        Objects.requireNonNull(reloadAction, "reloadAction must not be null");
         synchronized (JMX_LOCK) {
             try {
-                JmxRegistrationDelegate.register(objectName, reloadAction);
+                JmxRegistrationDelegate.register(objectName);
             } catch (Throwable t) {
                 LOGGER.log(
                         Level.WARNING,

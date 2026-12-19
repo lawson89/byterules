@@ -23,6 +23,4 @@ public interface ByteRulesAgentMXBean {
     String getLastReloadError();
 
     List<BundleStatus> getBundles();
-
-    String reload();
 }

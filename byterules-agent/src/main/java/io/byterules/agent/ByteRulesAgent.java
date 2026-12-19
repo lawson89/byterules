@@ -1,5 +1,7 @@
 package io.byterules.agent;
 
+import io.byterules.bootstrap.ByteRulesStatus;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.instrument.Instrumentation;
@@ -8,8 +10,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
-import io.byterules.bootstrap.ByteRulesStatus;
-
 import java.util.logging.Logger;
 
 public final class ByteRulesAgent {
@@ -41,6 +41,12 @@ public final class ByteRulesAgent {
         }
     }
 
+    static boolean isWatchActive() {
+        synchronized (INIT_LOCK) {
+            return activeRuntime != null && activeRuntime.isWatchActive();
+        }
+    }
+
     public static void shutdown() {
         synchronized (INIT_LOCK) {
             if (activeRuntime != null) {
@@ -54,11 +60,26 @@ public final class ByteRulesAgent {
         if (inst == null) {
             throw new IllegalArgumentException("Instrumentation must not be null");
         }
-        AgentConfig config = AgentConfig.parse(agentArgs);
-        ensureBootstrapJarInjected(inst);
 
         synchronized (INIT_LOCK) {
             if (activeRuntime != null) {
+                if (activeRuntime.getReloadPolicy() == ReloadPolicy.NONE) {
+                    LOGGER.log(
+                            Level.WARNING,
+                            "ByteRules agent reload/reconfiguration via {0} rejected: reload policy is NONE",
+                            mode);
+                    return;
+                }
+                if ((agentArgs == null || agentArgs.trim().isEmpty())
+                        && activeRuntime.getReloadPolicy() == ReloadPolicy.MANUAL) {
+                    LOGGER.log(
+                            Level.INFO,
+                            "ByteRules agent already initialized ({0}); reloading existing bundles under reload=MANUAL",
+                            mode);
+                    activeRuntime.reloadExistingBundles();
+                    return;
+                }
+                AgentConfig config = AgentConfig.parse(agentArgs);
                 LOGGER.log(
                         Level.INFO,
                         "ByteRules agent already initialized ({0}); reloading/reconfiguring rules",
@@ -67,13 +88,15 @@ public final class ByteRulesAgent {
                 return;
             }
 
+            AgentConfig config = AgentConfig.parse(agentArgs);
+            ensureBootstrapJarInjected(inst);
             ByteRulesRuntime runtime = ByteRulesRuntime.start(inst, config);
             activeRuntime = runtime;
             registerShutdownHookIfNeeded();
             LOGGER.log(
                     Level.INFO,
-                    "ByteRules agent initialized via {0} with bundles {1}",
-                    new Object[]{mode, config.getBundlePaths()});
+                    "ByteRules agent initialized via {0} with bundles {1} (reload={2}, jmx={3})",
+                    new Object[]{mode, config.getBundlePaths(), config.getReloadPolicy(), config.isJmxEnabled()});
         }
     }
 

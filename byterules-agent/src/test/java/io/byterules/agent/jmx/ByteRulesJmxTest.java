@@ -1,6 +1,5 @@
 package io.byterules.agent.jmx;
 
-import io.byterules.agent.runtime.ReloadResult;
 import io.byterules.bootstrap.AgentStatus;
 import io.byterules.bootstrap.BundleStatus;
 import io.byterules.bootstrap.ByteRulesStatus;
@@ -10,16 +9,17 @@ import org.junit.jupiter.api.Test;
 import javax.management.JMX;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
+import javax.management.ReflectionException;
 import javax.management.openmbean.CompositeData;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ByteRulesJmxTest {
@@ -31,7 +31,7 @@ class ByteRulesJmxTest {
     }
 
     @Test
-    void registersMxBeanExposesCompositeDataAndSupportsReloadAndReregistration() throws Exception {
+    void registersReadOnlyMxBeanExposesCompositeDataAndSupportsReregistration() throws Exception {
         BundleStatus bundle = new BundleStatus(
                 "io.byterules.sec",
                 "Security Core",
@@ -51,36 +51,14 @@ class ByteRulesJmxTest {
                 true,
                 null));
 
-        AtomicInteger reloadCalls = new AtomicInteger(0);
-        ByteRulesJmxRegistrar.register(() -> {
-            int call = reloadCalls.incrementAndGet();
-            if (call == 1) {
-                BundleStatus updatedBundle = new BundleStatus(
-                        "io.byterules.sec",
-                        "Security Core",
-                        "1.1.0",
-                        "Core security policies",
-                        "security",
-                        Arrays.asList("auth", "runtime"),
-                        true,
-                        4);
-                ByteRulesStatus.update(new AgentStatus(
-                        true,
-                        Collections.singletonList(updatedBundle),
-                        1,
-                        4,
-                        3L,
-                        2000L,
-                        true,
-                        null));
-                return ReloadResult.success(1, 4, true, Collections.singletonList("com.example.Target"));
-            }
-            return ReloadResult.failure(1, 4, "syntax error in bundle");
-        });
+        ByteRulesJmxRegistrar.register();
 
         MBeanServer server = ManagementFactory.getPlatformMBeanServer();
         ObjectName objectName = new ObjectName(ByteRulesJmxRegistrar.OBJECT_NAME);
         assertTrue(server.isRegistered(objectName));
+
+        assertEquals(0, server.getMBeanInfo(objectName).getOperations().length);
+        assertThrows(ReflectionException.class, () -> server.invoke(objectName, "reload", null, null));
 
         assertEquals(Boolean.TRUE, server.getAttribute(objectName, "Active"));
         assertEquals(1, server.getAttribute(objectName, "ActiveBundleCount"));
@@ -107,20 +85,12 @@ class ByteRulesJmxTest {
         assertEquals(1, proxy.getBundles().size());
         assertEquals("io.byterules.sec", proxy.getBundles().get(0).getId());
 
-        Object reloadSummary = server.invoke(objectName, "reload", null, null);
-        assertTrue(reloadSummary.toString().contains("Reloaded 4 rules across 1 bundles"));
-        assertEquals(4, server.getAttribute(objectName, "ActiveRuleCount"));
-        assertEquals("1.1.0", proxy.getBundles().get(0).getVersion());
-
-        Object failureSummary = server.invoke(objectName, "reload", null, null);
-        assertTrue(failureSummary.toString().contains("Reload failed: syntax error in bundle"));
-
         // Re-registration over an existing ObjectName succeeds cleanly
-        ByteRulesJmxRegistrar.register(() -> ReloadResult.success(0, 0, false, Collections.emptyList()));
+        ByteRulesJmxRegistrar.register();
         assertTrue(server.isRegistered(objectName));
 
         // Defensive handling of invalid ObjectName must not throw
-        ByteRulesJmxRegistrar.register("invalid-object-name", () -> null);
+        ByteRulesJmxRegistrar.register("invalid-object-name");
         ByteRulesJmxRegistrar.unregister("invalid-object-name");
 
         ByteRulesJmxRegistrar.unregister();
