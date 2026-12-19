@@ -2,7 +2,9 @@ package io.byterules.agent.config;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -12,7 +14,7 @@ public final class TargetMatcherSpec {
     private final String supertype;
     private final String classRegex;
     private final Pattern classRegexPattern;
-    private final String method;
+    private final List<String> methods;
     private final List<String> params;
 
     public TargetMatcherSpec(
@@ -21,7 +23,7 @@ public final class TargetMatcherSpec {
             String classRegex,
             Pattern classRegexPattern,
             String method) {
-        this(classes, supertype, classRegex, classRegexPattern, method, null);
+        this(classes, supertype, classRegex, classRegexPattern, Collections.singletonList(method), null);
     }
 
     public TargetMatcherSpec(
@@ -31,6 +33,16 @@ public final class TargetMatcherSpec {
             Pattern classRegexPattern,
             String method,
             List<String> params) {
+        this(classes, supertype, classRegex, classRegexPattern, Collections.singletonList(method), params);
+    }
+
+    public TargetMatcherSpec(
+            List<String> classes,
+            String supertype,
+            String classRegex,
+            Pattern classRegexPattern,
+            List<String> methods,
+            List<String> params) {
         if (classes == null) {
             this.classes = Collections.emptyList();
         } else {
@@ -39,10 +51,7 @@ public final class TargetMatcherSpec {
         this.supertype = RuleFiles.normalizeNullable(supertype);
         this.classRegex = RuleFiles.normalizeNullable(classRegex);
         this.classRegexPattern = classRegexPattern;
-        if (method == null || method.trim().isEmpty()) {
-            throw new IllegalArgumentException("TargetMatcherSpec method must not be blank");
-        }
-        this.method = method.trim();
+        this.methods = normalizeMethods(methods);
         if (params == null) {
             this.params = null;
         } else {
@@ -52,6 +61,20 @@ public final class TargetMatcherSpec {
             throw new IllegalArgumentException(
                     "TargetMatcherSpec requires at least one of classes, supertype, or class_regex");
         }
+    }
+
+    private static List<String> normalizeMethods(List<String> rawMethods) {
+        if (rawMethods == null || rawMethods.isEmpty()) {
+            throw new IllegalArgumentException("TargetMatcherSpec requires at least one non-blank method");
+        }
+        Set<String> deduped = new LinkedHashSet<>();
+        for (String raw : rawMethods) {
+            if (raw == null || raw.trim().isEmpty()) {
+                throw new IllegalArgumentException("TargetMatcherSpec method must not be blank");
+            }
+            deduped.add(raw.trim());
+        }
+        return Collections.unmodifiableList(new ArrayList<>(deduped));
     }
 
     public List<String> getClasses() {
@@ -71,7 +94,15 @@ public final class TargetMatcherSpec {
     }
 
     public String getMethod() {
-        return method;
+        return methods.get(0);
+    }
+
+    public List<String> getMethods() {
+        return methods;
+    }
+
+    public boolean matchesMethod(String methodName) {
+        return methodName != null && methods.contains(methodName);
     }
 
     public List<String> getParams() {
@@ -95,7 +126,20 @@ public final class TargetMatcherSpec {
     }
 
     public boolean isConstructor() {
-        return "<init>".equals(method);
+        return methods.size() == 1 && "<init>".equals(methods.get(0));
+    }
+
+    public boolean hasConstructor() {
+        return methods.contains("<init>");
+    }
+
+    public boolean hasNonConstructorMethod() {
+        for (String candidate : methods) {
+            if (!"<init>".equals(candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean matchesParameters(List<String> actualParamTypes) {
@@ -142,12 +186,12 @@ public final class TargetMatcherSpec {
         return Objects.equals(classes, that.classes)
                 && Objects.equals(supertype, that.supertype)
                 && Objects.equals(classRegex, that.classRegex)
-                && Objects.equals(method, that.method)
+                && Objects.equals(methods, that.methods)
                 && Objects.equals(params, that.params);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(classes, supertype, classRegex, method, params);
+        return Objects.hash(classes, supertype, classRegex, methods, params);
     }
 }

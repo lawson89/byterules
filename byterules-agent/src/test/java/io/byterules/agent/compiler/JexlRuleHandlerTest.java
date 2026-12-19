@@ -8,6 +8,7 @@ import io.byterules.agent.config.RuleMode;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.bootstrap.RuleContext;
+import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleBlockedException;
 import org.apache.commons.jexl3.JexlEngine;
@@ -60,11 +61,11 @@ class JexlRuleHandlerTest {
 
         try (RuleContext rc = RuleContext.open().withUser("alice")) {
             InvocationContext lowCtx = new InvocationContext("Pay#pay", null, new Object[]{50}, null, null, audits::add);
-            logHandler.onEnter(lowCtx);
+            RuleDispatcher.invokeEnter(logHandler, lowCtx);
             assertTrue(audits.isEmpty());
 
             InvocationContext highCtx = new InvocationContext("Pay#pay", null, new Object[]{250}, null, null, audits::add);
-            logHandler.onEnter(highCtx);
+            RuleDispatcher.invokeEnter(logHandler, highCtx);
             assertEquals(1, audits.size());
             assertTrue(audits.get(0).contains("[user=alice]"));
             assertTrue(audits.get(0).endsWith("High payment detected"));
@@ -85,7 +86,9 @@ class JexlRuleHandlerTest {
         JexlRuleHandler blockHandler = JexlRuleHandler.compile(blockRule, engine);
 
         InvocationContext blockCtx = new InvocationContext("Pay#pay", null, new Object[]{1000}, null, null, audits::add);
-        RuleBlockedException secEx = assertThrows(RuleBlockedException.class, () -> blockHandler.onEnter(blockCtx));
+        RuleBlockedException secEx = assertThrows(
+                RuleBlockedException.class,
+                () -> RuleDispatcher.invokeEnter(blockHandler, blockCtx));
         assertEquals("Blocked payment", secEx.getMessage());
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("Blocked payment"));
@@ -105,9 +108,9 @@ class JexlRuleHandlerTest {
         JexlRuleHandler injectHandler = JexlRuleHandler.compile(injectRule, engine);
 
         InvocationContext exitCtx = new InvocationContext("Pay#pay", null, new Object[0], "secret", null, audits::add);
-        injectHandler.onEnter(exitCtx);
+        RuleDispatcher.invokeEnter(injectHandler, exitCtx);
         assertEquals("secret", exitCtx.returnValue());
-        injectHandler.onExit(exitCtx);
+        RuleDispatcher.invokeExit(injectHandler, exitCtx);
         assertEquals("REDACTED", exitCtx.returnValue());
     }
 
@@ -133,7 +136,7 @@ class JexlRuleHandlerTest {
         JexlRuleHandler handler = JexlRuleHandler.compile(rule, engine);
         List<String> audits = new ArrayList<>();
         InvocationContext ctx = new InvocationContext("Calc#sum", null, new Object[]{60, 50}, null, null, audits::add);
-        handler.onEnter(ctx);
+        RuleDispatcher.invokeEnter(handler, ctx);
 
         assertEquals(110, ctx.ruleContext().get("lastTotal", Integer.class));
         assertEquals(110, ctx.ruleContext().get("viaCtx", Integer.class));
@@ -195,8 +198,9 @@ class JexlRuleHandlerTest {
                     RuleAction.AUDIT,
                     "should-not-fire",
                     HandlerSource.jexlExpr(falsyExprs[i]));
-            JexlRuleHandler.compile(rule, engine)
-                    .onEnter(new InvocationContext("Truth#check", null, new Object[0], null, null, audits::add));
+            RuleDispatcher.invokeEnter(
+                    JexlRuleHandler.compile(rule, engine),
+                    new InvocationContext("Truth#check", null, new Object[0], null, null, audits::add));
         }
         assertEquals(Collections.emptyList(), audits);
 
@@ -212,8 +216,9 @@ class JexlRuleHandlerTest {
                     RuleAction.AUDIT,
                     "fired-" + i,
                     HandlerSource.jexlExpr(truthyExprs[i]));
-            JexlRuleHandler.compile(rule, engine)
-                    .onEnter(new InvocationContext("Truth#check", null, new Object[0], null, null, audits::add));
+            RuleDispatcher.invokeEnter(
+                    JexlRuleHandler.compile(rule, engine),
+                    new InvocationContext("Truth#check", null, new Object[0], null, null, audits::add));
         }
         assertEquals(truthyExprs.length, audits.size());
         assertTrue(audits.get(0).endsWith("fired-0"));
@@ -242,10 +247,13 @@ class JexlRuleHandlerTest {
         JexlRuleHandler auditHandler = JexlRuleHandler.compile(auditRule, engine);
 
         List<String> audits = new ArrayList<>();
-        auditHandler.onEnter(new InvocationContext("Sql#query", null, new Object[] { "normal" }, null, null, audits::add));
+        RuleDispatcher.invokeEnter(
+                auditHandler,
+                new InvocationContext("Sql#query", null, new Object[] { "normal" }, null, null, audits::add));
         assertTrue(audits.isEmpty());
 
-        auditHandler.onEnter(
+        RuleDispatcher.invokeEnter(
+                auditHandler,
                 new InvocationContext("Sql#query", null, new Object[] { "union select" }, null, null, audits::add));
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("Suspicious: union select"));
@@ -265,7 +273,8 @@ class JexlRuleHandlerTest {
         audits.clear();
         SecurityException thrown = assertThrows(
                 SecurityException.class,
-                () -> blockHandler.onEnter(
+                () -> RuleDispatcher.invokeEnter(
+                        blockHandler,
                         new InvocationContext("Sql#query", null, new Object[] { "bad" }, null, null, audits::add)));
         assertEquals("Blocked input: bad", thrown.getMessage());
         assertEquals(1, audits.size());
@@ -284,7 +293,8 @@ class JexlRuleHandlerTest {
         JexlRuleHandler blankBlockHandler = JexlRuleHandler.compile(blankBlockRule, engine);
 
         audits.clear();
-        blankBlockHandler.onEnter(
+        RuleDispatcher.invokeEnter(
+                blankBlockHandler,
                 new InvocationContext("Sql#query", null, new Object[] { "ok" }, null, null, audits::add));
         assertTrue(audits.isEmpty());
     }
@@ -344,17 +354,85 @@ class JexlRuleHandlerTest {
         JexlRuleHandler handler = JexlRuleHandler.compile(helperRule, engine);
 
         // Null and empty args must not throw
-        handler.onEnter(new InvocationContext("Gateway#call", null, null, null, null, audits::add));
+        RuleDispatcher.invokeEnter(
+                handler,
+                new InvocationContext("Gateway#call", null, null, null, null, audits::add));
         assertTrue(audits.isEmpty());
 
-        handler.onEnter(new InvocationContext(
-                "Gateway#call",
-                null,
-                new Object[]{"LDAP://evil", "SELECT * FROM u WHERE 1=1 OR 1=1", "/bin/bash", "http://169.254.169.254/latest"},
-                null,
-                null,
-                audits::add));
+        RuleDispatcher.invokeEnter(
+                handler,
+                new InvocationContext(
+                        "Gateway#call",
+                        null,
+                        new Object[]{"LDAP://evil", "SELECT * FROM u WHERE 1=1 OR 1=1", "/bin/bash", "http://169.254.169.254/latest"},
+                        null,
+                        null,
+                        audits::add));
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("Helper matched"));
+    }
+
+    @Test
+    void exposesGlobalContextAndAutoReturnsOnExitInject(@TempDir Path tempDir) throws Throwable {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.App"), null, null, null, "op");
+
+        // 1. globalContext access
+        Path globalScript = tempDir.resolve("global.jexl");
+        java.nio.file.Files.write(globalScript,
+                "globalContext.put('flag', 'enabled'); return 'ignored-on-entry';".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        RuleDefinition globalRule = new RuleDefinition(
+                "test-bundle", "global-access", true, target,
+                RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.INJECT, null,
+                HandlerSource.jexlScript("global.jexl", globalScript));
+        JexlRuleHandler globalHandler = JexlRuleHandler.compile(globalRule, engine);
+        InvocationContext entryCtx = new InvocationContext("App#op", null, new Object[0], "orig", null, null);
+        RuleDispatcher.invokeEnter(globalHandler, entryCtx);
+        assertEquals("enabled", RuleContext.global().get("flag"));
+        assertEquals("orig", entryCtx.returnValue());
+
+        // 2. EXIT + INJECT non-null auto-return
+        RuleDefinition autoReturnRule = new RuleDefinition(
+                "test-bundle", "auto-ret", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, null,
+                HandlerSource.jexlExpr("returnValue + ':masked'"));
+        JexlRuleHandler autoReturnHandler = JexlRuleHandler.compile(autoReturnRule, engine);
+        InvocationContext exitCtx = new InvocationContext("App#op", null, new Object[0], "raw", null, null);
+        RuleDispatcher.invokeExit(autoReturnHandler, exitCtx);
+        assertEquals("raw:masked", exitCtx.returnValue());
+        assertTrue(exitCtx.isReturnValueOverridden());
+
+        // 3. EXIT + INJECT returning null preserves existing returnValue
+        RuleDefinition nullReturnRule = new RuleDefinition(
+                "test-bundle", "null-ret", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, null,
+                HandlerSource.jexlExpr("null"));
+        JexlRuleHandler nullReturnHandler = JexlRuleHandler.compile(nullReturnRule, engine);
+        InvocationContext preserveCtx = new InvocationContext("App#op", null, new Object[0], "keep", null, null);
+        RuleDispatcher.invokeExit(nullReturnHandler, preserveCtx);
+        assertEquals("keep", preserveCtx.returnValue());
+
+        // 4. Explicit ctx.setReturnValue(null) is preserved even if script returns non-null
+        Path explicitNullScript = tempDir.resolve("explicit-null.jexl");
+        java.nio.file.Files.write(explicitNullScript,
+                "ctx.setReturnValue(null); return 'fallback';".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        RuleDefinition explicitNullRule = new RuleDefinition(
+                "test-bundle", "explicit-null", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, null,
+                HandlerSource.jexlScript("explicit-null.jexl", explicitNullScript));
+        JexlRuleHandler explicitNullHandler = JexlRuleHandler.compile(explicitNullRule, engine);
+        InvocationContext explicitCtx = new InvocationContext("App#op", null, new Object[0], "orig", null, null);
+        RuleDispatcher.invokeExit(explicitNullHandler, explicitCtx);
+        assertNull(explicitCtx.returnValue());
+        assertTrue(explicitCtx.isReturnValueOverridden());
+
+        // 5. Chained EXIT INJECT handlers compose
+        RuleDefinition secondChainedRule = new RuleDefinition(
+                "test-bundle", "chained-ret", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, null,
+                HandlerSource.jexlExpr("returnValue + ':v2'"));
+        JexlRuleHandler secondChainedHandler = JexlRuleHandler.compile(secondChainedRule, engine);
+        RuleDispatcher.invokeExit(secondChainedHandler, exitCtx);
+        assertEquals("raw:masked:v2", exitCtx.returnValue());
     }
 }

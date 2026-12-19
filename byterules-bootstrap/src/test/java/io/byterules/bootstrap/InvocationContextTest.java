@@ -201,13 +201,36 @@ class InvocationContextTest {
             public void onEnter(InvocationContext c) {
                 audit(c, "seen:" + argStringLower(c, 0) + ":" + argLong(c, 1, 0L) + ":" + argDouble(c, 3, 0.0));
                 if (argAs(c, 1, Integer.class) != null && argDouble(c, 3, 0.0) > 10.0) {
-                    block(c, "blocked:" + argOrNull(c, 0));
+                    enforce(c, "blocked:" + argOrNull(c, 0));
                 }
             }
         };
         assertSame(meta, handler.metadata());
         InvocationContext blockCtx = new InvocationContext(
-                "sig", null, new Object[]{"User", 5, null, "15.5"}, null, null, audits::add);
+                "sig", null, new Object[]{"User", 5, null, "15.5"}, "retVal", null, audits::add);
+        assertEquals("retVal", blockCtx.returnValueAs(String.class));
+        assertNull(blockCtx.returnValueAs(Integer.class));
+        assertNull(blockCtx.returnValueAs(null));
+        assertEquals(0, blockCtx.returnValueOverrideCount());
+        blockCtx.setReturnValue("updated");
+        assertEquals(1, blockCtx.returnValueOverrideCount());
+        assertTrue(blockCtx.isReturnValueOverridden());
+
+        AbstractRuleHandler exitHelperHandler = new AbstractRuleHandler() {
+            @Override
+            public void onExit(InvocationContext c) {
+                String val = returnValueAs(c, String.class);
+                if (val != null) {
+                    enforce(c);
+                }
+            }
+        };
+        blockCtx.setCurrentRule(new RuleMetadata("b", "r2", "AUDIT", "audit-default"));
+        exitHelperHandler.onExit(blockCtx);
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("audit-default"));
+
+        audits.clear();
         blockCtx.setCurrentRule(meta);
         RuleBlockedException ex = assertThrows(RuleBlockedException.class, () -> handler.onEnter(blockCtx));
         assertEquals("blocked:User", ex.getMessage());

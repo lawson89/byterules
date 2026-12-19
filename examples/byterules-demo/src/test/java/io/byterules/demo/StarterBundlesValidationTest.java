@@ -86,14 +86,14 @@ class StarterBundlesValidationTest {
                 "java.lang.ProcessBuilder.start()",
                 blockedPb,
                 new Object[0]);
-        assertThrows(SecurityException.class, () -> shellRule.getHandler().onEnter(blockedShellCtx));
+        assertThrows(SecurityException.class, () -> RuleDispatcher.invokeEnter(shellRule.getHandler(), blockedShellCtx));
 
         ProcessBuilder allowedPb = new ProcessBuilder("echo", "hello");
         InvocationContext allowedShellCtx = new InvocationContext(
                 "java.lang.ProcessBuilder.start()",
                 allowedPb,
                 new Object[0]);
-        shellRule.getHandler().onEnter(allowedShellCtx);
+        RuleDispatcher.invokeEnter(shellRule.getHandler(), allowedShellCtx);
 
         // 2. block-remote-jndi
         CompiledRule jndiRule = ruleSet.findById("io.byterules.demo.jvm-security:block-remote-jndi").orElse(null);
@@ -102,13 +102,13 @@ class StarterBundlesValidationTest {
                 "javax.naming.Context.lookup(String)",
                 new Object(),
                 new Object[]{"ldap://evil.example/a"});
-        assertThrows(SecurityException.class, () -> jndiRule.getHandler().onEnter(blockedJndiCtx));
+        assertThrows(SecurityException.class, () -> RuleDispatcher.invokeEnter(jndiRule.getHandler(), blockedJndiCtx));
 
         InvocationContext allowedJndiCtx = new InvocationContext(
                 "javax.naming.Context.lookup(String)",
                 new Object(),
                 new Object[]{"java:comp/env/demo"});
-        jndiRule.getHandler().onEnter(allowedJndiCtx);
+        RuleDispatcher.invokeEnter(jndiRule.getHandler(), allowedJndiCtx);
 
         // 3. audit-suspicious-sql
         audits.clear();
@@ -119,17 +119,21 @@ class StarterBundlesValidationTest {
                     "java.sql.Statement.executeQuery(String)",
                     new Object(),
                     new Object[]{"SELECT * FROM CUSTOMERS WHERE username = 'alice'"});
-            sqlRule.getHandler().onEnter(safeSqlCtx);
+            RuleDispatcher.invokeEnter(sqlRule.getHandler(), safeSqlCtx);
             assertTrue(audits.isEmpty());
 
             InvocationContext sqliCtx = new InvocationContext(
                     "java.sql.Statement.executeQuery(String)",
                     new Object(),
                     new Object[]{"SELECT * FROM CUSTOMERS WHERE username = '' OR 1=1 --'"});
-            sqlRule.getHandler().onEnter(sqliCtx);
+            RuleDispatcher.invokeEnter(sqlRule.getHandler(), sqliCtx);
             assertEquals(1, audits.size());
             assertTrue(audits.get(0).contains("alice"));
             assertTrue(audits.get(0).contains("OR 1=1"));
+
+            assertTrue(sqlRule.getDefinition().getTarget().matchesMethod("execute"));
+            assertTrue(sqlRule.getDefinition().getTarget().matchesMethod("executeQuery"));
+            assertTrue(sqlRule.getDefinition().getTarget().matchesMethod("executeUpdate"));
         }
 
         // 4. block-unapproved-transfer
@@ -140,20 +144,20 @@ class StarterBundlesValidationTest {
                     "io.byterules.demo.service.PaymentService.transfer(double,String)",
                     new Object(),
                     new Object[]{2500.0, "acme-corp"});
-            assertThrows(SecurityException.class, () -> transferRule.getHandler().onEnter(highUserCtx));
+            assertThrows(SecurityException.class, () -> RuleDispatcher.invokeEnter(transferRule.getHandler(), highUserCtx));
 
             InvocationContext lowUserCtx = new InvocationContext(
                     "io.byterules.demo.service.PaymentService.transfer(double,String)",
                     new Object(),
                     new Object[]{500.0, "acme-corp"});
-            transferRule.getHandler().onEnter(lowUserCtx);
+            RuleDispatcher.invokeEnter(transferRule.getHandler(), lowUserCtx);
         }
         try (RuleContext rc = RuleContext.open().withUser("bob").with("role", "ADMIN")) {
             InvocationContext highAdminCtx = new InvocationContext(
                     "io.byterules.demo.service.PaymentService.transfer(double,String)",
                     new Object(),
                     new Object[]{2500.0, "acme-corp"});
-            transferRule.getHandler().onEnter(highAdminCtx);
+            RuleDispatcher.invokeEnter(transferRule.getHandler(), highAdminCtx);
         }
 
         // 5. redact-pii-on-exit
@@ -176,7 +180,7 @@ class StarterBundlesValidationTest {
                 exitCtx);
         assertEquals(1, resolvedHandlers.size());
         assertEquals("io.byterules.demo.app-policies:redact-pii-on-exit", resolvedHandlers.get(0).metadata().getQualifiedId());
-        resolvedHandlers.get(0).onExit(exitCtx);
+        RuleDispatcher.invokeExit(resolvedHandlers.get(0), exitCtx);
         assertTrue(exitCtx.isReturnValueOverridden());
         @SuppressWarnings("unchecked")
         Map<String, String> redacted = (Map<String, String>) exitCtx.returnValue();
@@ -189,7 +193,7 @@ class StarterBundlesValidationTest {
                 "io.byterules.demo.service.PaymentService.checkGatewayHealth()",
                 new Object(),
                 new Object[0]);
-        assertThrows(IllegalStateException.class, () -> chaosRule.getHandler().onEnter(chaosCtx));
+        assertThrows(IllegalStateException.class, () -> RuleDispatcher.invokeEnter(chaosRule.getHandler(), chaosCtx));
     }
 
     private static Path resolveBundlesDir() {

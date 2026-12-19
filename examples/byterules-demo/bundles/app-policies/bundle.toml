@@ -16,7 +16,7 @@ default_action = "BLOCK"
 
 [[rules]]
 id = "block-unapproved-transfer"
-classes = ["io.byterules.demo.service.PaymentService"]
+class = "io.byterules.demo.service.PaymentService"
 method = "transfer"
 when = "ENTRY"
 action = "BLOCK"

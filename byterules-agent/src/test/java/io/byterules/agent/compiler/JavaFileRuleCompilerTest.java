@@ -151,7 +151,9 @@ class JavaFileRuleCompilerTest {
                 "default msg", HandlerSource.javaFile("MetaAwareGuard.java", javaFile));
         RuleHandler auditHandler = compiler.compile(auditRule, null);
         List<String> audits = new ArrayList<>();
-        auditHandler.onEnter(new InvocationContext("App#run", null, new Object[0], null, null, audits::add));
+        RuleDispatcher.invokeEnter(
+                auditHandler,
+                new InvocationContext("App#run", null, new Object[0], null, null, audits::add));
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).contains("[AUDIT]"));
         assertTrue(audits.get(0).contains("[rule=sec:guard]"));
@@ -163,7 +165,9 @@ class JavaFileRuleCompilerTest {
         RuleHandler blockHandler = compiler.compile(blockRule, null);
         audits.clear();
         RuleBlockedException ex = assertThrows(RuleBlockedException.class, () ->
-                blockHandler.onEnter(new InvocationContext("App#run", null, new Object[0], null, null, audits::add)));
+                RuleDispatcher.invokeEnter(
+                        blockHandler,
+                        new InvocationContext("App#run", null, new Object[0], null, null, audits::add)));
         assertEquals("enforced:sec:guard", ex.getMessage());
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).contains("[BLOCK]"));
@@ -205,7 +209,7 @@ class JavaFileRuleCompilerTest {
                 "public class SecondHandler extends AbstractRuleHandler {",
                 "    public SecondHandler(RuleMetadata metadata) { super(metadata); }",
                 "    @Override public void onEnter(InvocationContext ctx) {",
-                "        block(ctx, BundleHelper.tag(\"blocked\"));",
+                "        enforce(ctx, BundleHelper.tag(\"blocked\"));",
                 "    }",
                 "}").getBytes(StandardCharsets.UTF_8));
         TargetMatcherSpec target = new TargetMatcherSpec(
@@ -224,12 +228,16 @@ class JavaFileRuleCompilerTest {
         assertTrue(p1.getDelegate().getClass().getClassLoader() == p2.getDelegate().getClass().getClassLoader());
 
         List<String> audits = new ArrayList<>();
-        p1.onEnter(new InvocationContext("App#run", null, new Object[]{"ok"}, null, null, audits::add));
+        RuleDispatcher.invokeEnter(
+                p1,
+                new InvocationContext("App#run", null, new Object[]{"ok"}, null, null, audits::add));
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("tagged:ok"));
 
         RuleBlockedException blocked = assertThrows(RuleBlockedException.class, () ->
-                p2.onEnter(new InvocationContext("App#run", null, new Object[0], null, null, audits::add)));
+                RuleDispatcher.invokeEnter(
+                        p2,
+                        new InvocationContext("App#run", null, new Object[0], null, null, audits::add)));
         assertEquals("tagged:blocked", blocked.getMessage());
 
         // Reloading produces a fresh disposable ClassLoader

@@ -25,6 +25,7 @@ public final class BundleMetadata {
     private final boolean enabled;
     private final RuleMode defaultMode;
     private final RuleAction defaultAction;
+    private final List<String> jexlAllow;
 
     public BundleMetadata(
             String id,
@@ -43,6 +44,44 @@ public final class BundleMetadata {
             boolean enabled,
             RuleMode defaultMode,
             RuleAction defaultAction) {
+        this(
+                id,
+                name,
+                version,
+                description,
+                category,
+                tags,
+                author,
+                date,
+                license,
+                url,
+                repository,
+                icon,
+                iconPath,
+                enabled,
+                defaultMode,
+                defaultAction,
+                Collections.emptyList());
+    }
+
+    public BundleMetadata(
+            String id,
+            String name,
+            String version,
+            String description,
+            String category,
+            List<String> tags,
+            String author,
+            String date,
+            String license,
+            String url,
+            String repository,
+            String icon,
+            Path iconPath,
+            boolean enabled,
+            RuleMode defaultMode,
+            RuleAction defaultAction,
+            List<String> jexlAllow) {
         if (id == null || id.trim().isEmpty()) {
             throw new IllegalArgumentException("Bundle id must not be blank");
         }
@@ -78,6 +117,17 @@ public final class BundleMetadata {
         this.enabled = enabled;
         this.defaultMode = Objects.requireNonNull(defaultMode, "defaultMode must not be null");
         this.defaultAction = defaultAction;
+        if (jexlAllow == null || jexlAllow.isEmpty()) {
+            this.jexlAllow = Collections.emptyList();
+        } else {
+            List<String> copy = new ArrayList<>();
+            for (String entry : jexlAllow) {
+                if (entry != null && !entry.trim().isEmpty()) {
+                    copy.add(entry.trim());
+                }
+            }
+            this.jexlAllow = Collections.unmodifiableList(copy);
+        }
     }
 
     public String getId() {
@@ -153,5 +203,9 @@ public final class BundleMetadata {
             return defaultAction;
         }
         return RuleAction.AUDIT;
+    }
+
+    public List<String> getJexlAllow() {
+        return jexlAllow;
     }
 }

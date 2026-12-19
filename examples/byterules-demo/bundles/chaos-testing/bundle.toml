@@ -16,7 +16,7 @@ default_action = "INJECT"
 
 [[rules]]
 id = "inject-service-timeout"
-classes = ["io.byterules.demo.service.PaymentService"]
+class = "io.byterules.demo.service.PaymentService"
 method = "checkGatewayHealth"
 when = "ENTRY"
 mode = "TEST"

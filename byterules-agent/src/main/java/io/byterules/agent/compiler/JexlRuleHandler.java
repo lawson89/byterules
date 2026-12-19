@@ -89,45 +89,38 @@ public final class JexlRuleHandler implements RuleHandler {
     @Override
     public void onEnter(InvocationContext ctx) throws Throwable {
         if (rule.getWhen().isEntry()) {
-            evaluateAndEnforce(ctx);
+            evaluateAndEnforce(ctx, false);
         }
     }
 
     @Override
     public void onExit(InvocationContext ctx) throws Throwable {
         if (rule.getWhen().isExit()) {
-            evaluateAndEnforce(ctx);
+            evaluateAndEnforce(ctx, true);
         }
     }
 
-    private void evaluateAndEnforce(InvocationContext ctx) {
-        boolean restoreRule = ctx.rule() != ruleMetadata;
-        RuleMetadata previousRule = null;
-        if (restoreRule) {
-            previousRule = ctx.setCurrentRule(ruleMetadata);
+    private void evaluateAndEnforce(InvocationContext ctx, boolean exitPhase) {
+        int overridesBefore = ctx.returnValueOverrideCount();
+        JexlContext jexlContext = new InvocationJexlContext(ctx);
+        final Object result;
+        if (expression != null) {
+            result = expression.evaluate(jexlContext);
+        } else {
+            result = script.execute(jexlContext);
         }
-        try {
-            JexlContext jexlContext = new InvocationJexlContext(ctx);
-            final Object result;
-            if (expression != null) {
-                result = expression.evaluate(jexlContext);
-            } else {
-                result = script.execute(jexlContext);
-            }
 
-            if (rule.getAction() == RuleAction.INJECT) {
-                return;
+        if (rule.getAction() == RuleAction.INJECT) {
+            if (exitPhase && ctx.returnValueOverrideCount() == overridesBefore && result != null) {
+                ctx.setReturnValue(result);
             }
-            String message = resolveViolationMessage(result);
-            if (message == null) {
-                return;
-            }
-            ctx.enforce(message);
-        } finally {
-            if (restoreRule) {
-                ctx.setCurrentRule(previousRule);
-            }
+            return;
         }
+        String message = resolveViolationMessage(result);
+        if (message == null) {
+            return;
+        }
+        ctx.enforce(message);
     }
 
     private String resolveViolationMessage(Object result) {

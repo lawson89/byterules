@@ -1,6 +1,7 @@
 package io.byterules.agent.compiler;
 
 import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.helpers.HttpHelpers;
 import io.byterules.bootstrap.helpers.JdbcHelpers;
 import io.byterules.bootstrap.helpers.NetHelpers;
@@ -61,6 +62,8 @@ public final class InvocationJexlContext implements JexlContext {
                 return ctx.currentUser();
             case "ruleContext":
                 return ctx.ruleContext();
+            case "globalContext":
+                return RuleContext.global();
             case "rule":
                 return ctx.rule();
             case "text":
@@ -110,6 +113,7 @@ public final class InvocationJexlContext implements JexlContext {
             case "thrown":
             case "user":
             case "ruleContext":
+            case "globalContext":
             case "rule":
             case "text":
             case "sql":

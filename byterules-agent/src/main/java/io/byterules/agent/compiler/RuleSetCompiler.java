@@ -108,6 +108,7 @@ public final class RuleSetCompiler {
                         bundle.getBaseDirectory(), javaRules, parentClassLoader);
             }
 
+            JexlEngine bundleJexlEngine = null;
             for (RuleDefinition rule : activeRules) {
                 RuleHandler handler;
                 if (rule.getHandlerSource().getType() == HandlerSourceType.JAVA_FILE) {
@@ -117,7 +118,22 @@ public final class RuleSetCompiler {
                                 "Missing compiled Java handler for rule '" + rule.getQualifiedId() + "'");
                     }
                 } else {
-                    handler = compileJexlRule(rule);
+                    if (bundleJexlEngine == null) {
+                        List<String> jexlAllow = metadata.getJexlAllow();
+                        if (jexlAllow.isEmpty()) {
+                            bundleJexlEngine = this.jexlEngine;
+                        } else {
+                            try {
+                                bundleJexlEngine = JexlEngineFactory.createEngine(jexlAllow);
+                            } catch (RuntimeException e) {
+                                throw new RuleCompilationException(
+                                        "Failed to configure JEXL permissions for bundle '" + metadata.getId()
+                                                + "': " + e.getMessage(),
+                                        e);
+                            }
+                        }
+                    }
+                    handler = compileJexlRule(rule, bundleJexlEngine);
                 }
                 compiledRules.add(new CompiledRule(metadata, rule, handler));
             }
@@ -127,10 +143,10 @@ public final class RuleSetCompiler {
         return new CompiledRuleSet(activeBundles, compiledRules, registry);
     }
 
-    private RuleHandler compileJexlRule(RuleDefinition rule) {
+    private RuleHandler compileJexlRule(RuleDefinition rule, JexlEngine engine) {
         HandlerSourceType type = rule.getHandlerSource().getType();
         if (type == HandlerSourceType.JEXL_EXPR || type == HandlerSourceType.JEXL_SCRIPT) {
-            return JexlRuleHandler.compile(rule, jexlEngine);
+            return JexlRuleHandler.compile(rule, engine);
         }
         throw new RuleCompilationException(
                 "Unsupported handler source type '" + type + "' for rule '" + rule.getQualifiedId() + "'");

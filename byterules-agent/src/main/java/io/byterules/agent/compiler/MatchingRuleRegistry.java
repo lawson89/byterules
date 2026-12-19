@@ -67,10 +67,11 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             if (target.hasParams()) {
                 params = true;
             }
-            String method = target.getMethod();
-            for (String className : target.getClasses()) {
-                String key = className + "#" + method;
-                mutableDirect.computeIfAbsent(key, k -> new ArrayList<>()).add(rule.getHandler());
+            for (String method : target.getMethods()) {
+                for (String className : target.getClasses()) {
+                    String key = className + "#" + method;
+                    mutableDirect.computeIfAbsent(key, k -> new ArrayList<>()).add(rule.getHandler());
+                }
             }
         }
 
@@ -170,7 +171,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         Set<RuleHandler> matched = new LinkedHashSet<>();
         for (CompiledRule rule : rules) {
             TargetMatcherSpec target = rule.getDefinition().getTarget();
-            if (!target.getMethod().equals(methodName)) {
+            if (!target.matchesMethod(methodName)) {
                 continue;
             }
             if (paramTypes != null) {

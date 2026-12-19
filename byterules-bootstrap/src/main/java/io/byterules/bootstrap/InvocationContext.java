@@ -22,7 +22,7 @@ public final class InvocationContext {
     private final Object self;
     private final Object[] args;
     private Object returnValue;
-    private boolean returnValueOverridden;
+    private int returnValueOverrideCount;
     private final Throwable thrown;
     private final AuditSink auditSink;
     private RuleMetadata currentRule;
@@ -66,7 +66,7 @@ public final class InvocationContext {
             this.args = args;
         }
         this.returnValue = returnValue;
-        this.returnValueOverridden = false;
+        this.returnValueOverrideCount = 0;
         this.thrown = thrown;
         if (auditSink == null) {
             this.auditSink = RuleDispatcher.getAuditSink();
@@ -209,13 +209,24 @@ public final class InvocationContext {
         return returnValue;
     }
 
+    public <T> T returnValueAs(Class<T> type) {
+        if (type == null || !type.isInstance(returnValue)) {
+            return null;
+        }
+        return type.cast(returnValue);
+    }
+
     public void setReturnValue(Object returnValue) {
         this.returnValue = returnValue;
-        this.returnValueOverridden = true;
+        this.returnValueOverrideCount++;
     }
 
     public boolean isReturnValueOverridden() {
-        return returnValueOverridden;
+        return returnValueOverrideCount > 0;
+    }
+
+    public int returnValueOverrideCount() {
+        return returnValueOverrideCount;
     }
 
     public Throwable thrown() {

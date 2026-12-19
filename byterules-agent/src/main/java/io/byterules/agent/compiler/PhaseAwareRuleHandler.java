@@ -37,39 +37,15 @@ public final class PhaseAwareRuleHandler implements RuleHandler {
 
     @Override
     public void onEnter(InvocationContext ctx) throws Throwable {
-        if (!when.isEntry()) {
-            return;
-        }
-        boolean restoreRule = metadata != null && ctx.rule() == null;
-        RuleMetadata previousRule = null;
-        if (restoreRule) {
-            previousRule = ctx.setCurrentRule(metadata);
-        }
-        try {
+        if (when.isEntry()) {
             delegate.onEnter(ctx);
-        } finally {
-            if (restoreRule) {
-                ctx.setCurrentRule(previousRule);
-            }
         }
     }
 
     @Override
     public void onExit(InvocationContext ctx) throws Throwable {
-        if (!when.isExit()) {
-            return;
-        }
-        boolean restoreRule = metadata != null && ctx.rule() == null;
-        RuleMetadata previousRule = null;
-        if (restoreRule) {
-            previousRule = ctx.setCurrentRule(metadata);
-        }
-        try {
+        if (when.isExit()) {
             delegate.onExit(ctx);
-        } finally {
-            if (restoreRule) {
-                ctx.setCurrentRule(previousRule);
-            }
         }
     }
 }

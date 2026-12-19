@@ -327,7 +327,27 @@ class BundleLoaderTest {
                 Arguments.of("params contains blank element", String.join("\n",
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
                         "[[rules]]", "id = 'blank-param'", "classes = ['A']", "method = 'm'", "params = ['java.lang.String', '  ']", "expr = 'true'"
-                ), "Element params[1] must be a non-blank string")
+                ), "Element params[1] must be a non-blank string"),
+                Arguments.of("mutually exclusive class and classes", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'both-cls'", "class = 'A'", "classes = ['A']", "method = 'm'", "expr = 'true'"
+                ), "mutually exclusive"),
+                Arguments.of("mutually exclusive method and methods", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'both-m'", "class = 'A'", "method = 'm'", "methods = ['m']", "expr = 'true'"
+                ), "mutually exclusive"),
+                Arguments.of("empty methods array", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'empty-methods'", "class = 'A'", "methods = []", "expr = 'true'"
+                ), "non-empty array"),
+                Arguments.of("missing method and methods", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'no-m'", "class = 'A'", "expr = 'true'"
+                ), "Missing 'method' or 'methods'"),
+                Arguments.of("wildcard jexl_allow", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "jexl_allow = ['*']"
+                ), "Wildcard '*' is not allowed")
         );
     }
 
@@ -367,5 +387,34 @@ class BundleLoaderTest {
         assertTrue(ctor.isConstructor());
         assertTrue(ctor.matchesParameters(java.util.Arrays.asList("java.lang.String", "int")));
         assertFalse(ctor.matchesParameters(java.util.Arrays.asList("int", "int")));
+    }
+
+    @Test
+    void parsesClassShorthandMethodsArrayAndJexlAllow(@TempDir Path tempDir) {
+        String toml = String.join("\n",
+                "[bundle]",
+                "id = 'ergonomics-bundle'",
+                "name = 'Ergonomics'",
+                "version = '1.0.0'",
+                "jexl_allow = ['com.example.domain.*', 'com.example.dto.*']",
+                "",
+                "[[rules]]",
+                "id = 'multi-method-rule'",
+                "class = 'com.example.SqlSvc'",
+                "methods = ['execute', 'executeQuery', 'executeUpdate']",
+                "expr = 'true'"
+        );
+
+        RuleBundle bundle = loader.parseBundle(toml, tempDir, false);
+        assertEquals(
+                Arrays.asList("com.example.domain.*", "com.example.dto.*"),
+                bundle.getMetadata().getJexlAllow());
+
+        TargetMatcherSpec target = bundle.getRules().get(0).getTarget();
+        assertEquals(Collections.singletonList("com.example.SqlSvc"), target.getClasses());
+        assertEquals(Arrays.asList("execute", "executeQuery", "executeUpdate"), target.getMethods());
+        assertEquals("execute", target.getMethod());
+        assertTrue(target.matchesMethod("executeQuery"));
+        assertFalse(target.matchesMethod("other"));
     }
 }

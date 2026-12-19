@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -329,5 +330,37 @@ class RuleDispatcherTest {
                 "op", Collections.singletonList(errorAuditHandler))));
         assertThrows(AssertionError.class, () ->
                 RuleDispatcher.onEnter("op", String.class, "op()", null, new Object[0]));
+    }
+
+    @Test
+    void invokeEnterAndExitBindAndRestoreCurrentRuleEvenOnException() throws Throwable {
+        RuleMetadata outer = new RuleMetadata("b", "outer", RuleMetadata.ACTION_AUDIT, "outer");
+        RuleMetadata inner = new RuleMetadata("b", "inner", RuleMetadata.ACTION_BLOCK, "inner");
+        InvocationContext ctx = new InvocationContext("sig", null, new Object[0]);
+        ctx.setCurrentRule(outer);
+
+        RuleHandler okHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return inner;
+            }
+
+            @Override
+            public void onEnter(InvocationContext c) {
+                assertSame(inner, c.rule());
+            }
+
+            @Override
+            public void onExit(InvocationContext c) {
+                assertSame(inner, c.rule());
+                throw new IllegalStateException("boom");
+            }
+        };
+
+        RuleDispatcher.invokeEnter(okHandler, ctx);
+        assertSame(outer, ctx.rule());
+
+        assertThrows(IllegalStateException.class, () -> RuleDispatcher.invokeExit(okHandler, ctx));
+        assertSame(outer, ctx.rule());
     }
 }

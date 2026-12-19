@@ -72,6 +72,30 @@ public final class RuleDispatcher {
         return dispatch(targetKey, targetClass, signature, self, args, returnValue, thrown, true);
     }
 
+    public static void invokeEnter(RuleHandler handler, InvocationContext ctx) throws Throwable {
+        invokeWithRule(handler, ctx, false);
+    }
+
+    public static void invokeExit(RuleHandler handler, InvocationContext ctx) throws Throwable {
+        invokeWithRule(handler, ctx, true);
+    }
+
+    private static void invokeWithRule(RuleHandler handler, InvocationContext ctx, boolean exit) throws Throwable {
+        if (handler == null || ctx == null) {
+            return;
+        }
+        RuleMetadata previousRule = ctx.setCurrentRule(handler.metadata());
+        try {
+            if (exit) {
+                handler.onExit(ctx);
+            } else {
+                handler.onEnter(ctx);
+            }
+        } finally {
+            ctx.setCurrentRule(previousRule);
+        }
+    }
+
     private static Object dispatch(
             String targetKey,
             Class<?> targetClass,
@@ -100,13 +124,8 @@ public final class RuleDispatcher {
                         continue;
                     }
                     RuleMetadata meta = handler.metadata();
-                    RuleMetadata previousRule = ctx.setCurrentRule(meta);
                     try {
-                        if (exit) {
-                            handler.onExit(ctx);
-                        } else {
-                            handler.onEnter(ctx);
-                        }
+                        invokeWithRule(handler, ctx, exit);
                     } catch (Throwable t) {
                         if (t instanceof Error) {
                             throw t;
@@ -129,8 +148,6 @@ public final class RuleDispatcher {
                             continue;
                         }
                         throw t;
-                    } finally {
-                        ctx.setCurrentRule(previousRule);
                     }
                 }
             }

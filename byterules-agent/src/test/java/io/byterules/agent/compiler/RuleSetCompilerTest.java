@@ -137,4 +137,68 @@ class RuleSetCompilerTest {
         assertTrue(audits.get(0).endsWith("jexl"));
         assertTrue(audits.get(1).endsWith("fmt:val"));
     }
+
+    public static final class SampleDto {
+        private final String email;
+
+        public SampleDto(String email) {
+            this.email = email;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+    }
+
+    @Test
+    void jexlAllowPermitsDtoAccessPerBundleWithoutLeakingToSiblings(@TempDir Path tempDir) throws Throwable {
+        Path allowedBundle = tempDir.resolve("allowed-bundle");
+        Path restrictedBundle = tempDir.resolve("restricted-bundle");
+        java.nio.file.Files.createDirectories(allowedBundle);
+        java.nio.file.Files.createDirectories(restrictedBundle);
+
+        java.nio.file.Files.write(allowedBundle.resolve("bundle.toml"), String.join("\n",
+                "[bundle]",
+                "id = 'allow.bundle'",
+                "name = 'Allowed Bundle'",
+                "version = '1.0.0'",
+                "jexl_allow = ['io.byterules.agent.compiler.*']",
+                "",
+                "[[rules]]",
+                "id = 'inspect-dto'",
+                "class = 'com.example.DtoSvc'",
+                "method = 'process'",
+                "action = 'AUDIT'",
+                "expr = \"arg0.getEmail() == 'vip@acme.test' ? 'vip-email' : ''\"").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        java.nio.file.Files.write(restrictedBundle.resolve("bundle.toml"), String.join("\n",
+                "[bundle]",
+                "id = 'restricted.bundle'",
+                "name = 'Restricted Bundle'",
+                "version = '1.0.0'",
+                "",
+                "[[rules]]",
+                "id = 'blocked-dto'",
+                "class = 'com.example.DtoSvc'",
+                "method = 'other'",
+                "action = 'AUDIT'",
+                "expr = \"arg0.getEmail() == 'vip@acme.test'\"").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        CompiledRuleSet ruleSet = compiler.compile(
+                java.util.Arrays.asList(allowedBundle, restrictedBundle), null, false);
+
+        List<String> audits = new ArrayList<>();
+        RuleDispatcher.setAuditSink(audits::add);
+        RuleDispatcher.setRegistry(ruleSet.getRegistry());
+
+        RuleDispatcher.onEnter("com.example.DtoSvc#process", null, "process(SampleDto)", null,
+                new Object[]{new SampleDto("vip@acme.test")});
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("vip-email"));
+
+        audits.clear();
+        RuleDispatcher.onEnter("com.example.DtoSvc#other", null, "other(SampleDto)", null,
+                new Object[]{new SampleDto("vip@acme.test")});
+        assertTrue(audits.isEmpty(), "Restricted bundle must not be able to invoke SampleDto.getEmail()");
+    }
 }

@@ -325,4 +325,39 @@ class DynamicRuleManagerTest {
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("EXIT"));
     }
+
+    @Test
+    void instrumentsClassShorthandAndMultiMethodArray(@TempDir Path tempDir) throws Exception {
+        TestTargets.OverloadAndPhaseTarget target = new TestTargets.OverloadAndPhaseTarget("multi");
+        Path bundleDir = tempDir.resolve("multi-method-bundle");
+        Files.createDirectories(bundleDir);
+        Path manifest = bundleDir.resolve("bundle.toml");
+        Files.write(manifest, String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.multimethod'",
+                "name = 'Multi Method Test'",
+                "version = '1.0.0'",
+                "",
+                "[[rules]]",
+                "id = 'audit-both-methods'",
+                "class = '" + TestTargets.OverloadAndPhaseTarget.class.getName() + "'",
+                "methods = ['process', 'getLabel']",
+                "when = 'ENTRY'",
+                "action = 'AUDIT'",
+                "message = 'multi-hit'",
+                "expr = 'true'").getBytes(StandardCharsets.UTF_8));
+
+        List<String> audits = new ArrayList<>();
+        RuleDispatcher.setAuditSink(audits::add);
+
+        this.manager = new DynamicRuleManager(instrumentation, bundleDir);
+        ReloadResult r1 = manager.reload();
+        assertTrue(r1.isSuccess(), () -> "Reload failed: " + r1.getErrorMessage());
+
+        assertEquals("one:x", target.process("x"));
+        assertEquals("multi", target.getLabel());
+        assertEquals(2, audits.size());
+        assertTrue(audits.get(0).endsWith("multi-hit"));
+        assertTrue(audits.get(1).endsWith("multi-hit"));
+    }
 }

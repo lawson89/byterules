@@ -16,7 +16,7 @@ default_action = "BLOCK"
 
 [[rules]]
 id = "block-shell-exec"
-classes = ["java.lang.ProcessBuilder"]
+class = "java.lang.ProcessBuilder"
 method = "start"
 when = "ENTRY"
 action = "BLOCK"
@@ -35,7 +35,7 @@ expr = "text.startsWithAnyIgnoreCase(arg0, 'ldap://', 'ldaps://', 'rmi://')"
 [[rules]]
 id = "audit-suspicious-sql"
 supertype = "java.sql.Statement"
-method = "executeQuery"
+methods = ["execute", "executeQuery", "executeUpdate"]
 when = "ENTRY"
 action = "AUDIT"
 message = "Suspicious SQL query detected"

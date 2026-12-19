@@ -54,7 +54,8 @@ public final class BundleLoader {
                     "icon",
                     "enabled",
                     "default_mode",
-                    "default_action"
+                    "default_action",
+                    "jexl_allow"
             ))
     );
 
@@ -62,10 +63,12 @@ public final class BundleLoader {
             new HashSet<>(Arrays.asList(
                     "id",
                     "enabled",
+                    "class",
                     "classes",
                     "supertype",
                     "class_regex",
                     "method",
+                    "methods",
                     "params",
                     "when",
                     "mode",
@@ -308,6 +311,14 @@ public final class BundleLoader {
             if (table.contains("default_action")) {
                 defaultAction = parseEnum(table, "default_action", RuleAction.class, null, label);
             }
+            List<String> jexlAllow = parseStringArray(table, "jexl_allow", label);
+            for (String allow : jexlAllow) {
+                if ("*".equals(allow)) {
+                    throw new RuleConfigException(
+                            "Wildcard '*' is not allowed in 'jexl_allow' in " + label
+                                    + "; specify package patterns like 'com.example.domain.*'");
+                }
+            }
 
             return new BundleMetadata(
                     id,
@@ -325,7 +336,8 @@ public final class BundleLoader {
                     iconPath,
                     enabled,
                     defaultMode,
-                    defaultAction);
+                    defaultAction,
+                    jexlAllow);
         } catch (TomlInvalidTypeException e) {
             throw new RuleConfigException("Invalid type in " + label + ": " + e.getMessage(), e);
         }
@@ -410,8 +422,16 @@ public final class BundleLoader {
     }
 
     private TargetMatcherSpec parseTargetMatcher(TomlTable table, String ruleLabel) {
+        boolean hasClass = table.contains("class");
+        boolean hasClasses = table.contains("classes");
+        if (hasClass && hasClasses) {
+            throw new RuleConfigException(
+                    "Keys 'class' and 'classes' are mutually exclusive in " + ruleLabel);
+        }
         List<String> classes = new ArrayList<>();
-        if (table.contains("classes")) {
+        if (hasClass) {
+            classes.add(requireNonBlankString(table, "class", ruleLabel));
+        } else if (hasClasses) {
             TomlArray arr = table.getArray("classes");
             if (arr == null || arr.isEmpty()) {
                 throw new RuleConfigException(
@@ -448,10 +468,30 @@ public final class BundleLoader {
         if (classes.isEmpty() && supertype == null && classRegexPattern == null) {
             throw new RuleConfigException(
                     "Missing target matcher in " + ruleLabel
-                            + ". Specify at least one of 'classes', 'supertype', or 'class_regex'.");
+                            + ". Specify at least one of 'class', 'classes', 'supertype', or 'class_regex'.");
         }
 
-        String method = requireNonBlankString(table, "method", ruleLabel);
+        boolean hasMethod = table.contains("method");
+        boolean hasMethods = table.contains("methods");
+        if (hasMethod && hasMethods) {
+            throw new RuleConfigException(
+                    "Keys 'method' and 'methods' are mutually exclusive in " + ruleLabel);
+        }
+        if (!hasMethod && !hasMethods) {
+            throw new RuleConfigException(
+                    "Missing 'method' or 'methods' in " + ruleLabel);
+        }
+        List<String> methods;
+        if (hasMethod) {
+            methods = Collections.singletonList(requireNonBlankString(table, "method", ruleLabel));
+        } else {
+            methods = parseStringArray(table, "methods", ruleLabel);
+            if (methods.isEmpty()) {
+                throw new RuleConfigException(
+                        "Key 'methods' must be a non-empty array of strings in " + ruleLabel);
+            }
+        }
+
         List<String> params = null;
         if (table.contains("params")) {
             Object rawParams = table.get("params");
@@ -470,7 +510,7 @@ public final class BundleLoader {
                 params.add(((String) elem).trim());
             }
         }
-        return new TargetMatcherSpec(classes, supertype, classRegex, classRegexPattern, method, params);
+        return new TargetMatcherSpec(classes, supertype, classRegex, classRegexPattern, methods, params);
     }
 
     private HandlerSource parseHandlerSource(TomlTable table, String ruleLabel, Path baseDirectory) {

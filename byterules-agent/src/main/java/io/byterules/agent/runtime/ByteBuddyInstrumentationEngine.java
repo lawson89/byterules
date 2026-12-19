@@ -191,19 +191,22 @@ final class ByteBuddyInstrumentationEngine {
                     boolean hasBothCtor = false;
                     for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : matchingEntries) {
                         RuleWhen w = entry.getValue();
-                        boolean ctor = entry.getKey().isConstructor();
+                        boolean hasCtor = entry.getKey().hasConstructor();
+                        boolean hasMethod = entry.getKey().hasNonConstructorMethod();
                         if (w == RuleWhen.ENTRY) {
                             hasEntryOnly = true;
                         } else if (w == RuleWhen.EXIT) {
-                            if (ctor) {
+                            if (hasCtor) {
                                 hasExitOnlyCtor = true;
-                            } else {
+                            }
+                            if (hasMethod) {
                                 hasExitOnlyMethod = true;
                             }
                         } else if (w == RuleWhen.BOTH) {
-                            if (ctor) {
+                            if (hasCtor) {
                                 hasBothCtor = true;
-                            } else {
+                            }
+                            if (hasMethod) {
                                 hasBothMethod = true;
                             }
                         }
@@ -330,7 +333,7 @@ final class ByteBuddyInstrumentationEngine {
         RuleWhen combined = null;
         for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : matchingEntries) {
             TargetMatcherSpec spec = entry.getKey();
-            if (!spec.getMethod().equals(internalName)) {
+            if (!spec.matchesMethod(internalName)) {
                 continue;
             }
             if (spec.hasParams()) {
@@ -390,7 +393,9 @@ final class ByteBuddyInstrumentationEngine {
         } catch (LinkageError ignored) {
             for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : entries) {
                 TargetMatcherSpec spec = entry.getKey();
-                matched.add(spec.getMethod() + ":" + entry.getValue().name());
+                for (String methodName : spec.getMethods()) {
+                    matched.add(methodName + ":" + entry.getValue().name());
+                }
             }
         }
         return matched;
@@ -414,7 +419,7 @@ final class ByteBuddyInstrumentationEngine {
         RuleWhen combined = null;
         for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : entries) {
             TargetMatcherSpec spec = entry.getKey();
-            if (!spec.getMethod().equals(methodName)) {
+            if (!spec.matchesMethod(methodName)) {
                 continue;
             }
             if (spec.hasParams() && !spec.matchesParameters(paramTypes)) {

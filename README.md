@@ -153,10 +153,11 @@ icon = "icon.svg"
 enabled = true
 default_mode = "SECURITY"
 default_action = "AUDIT"
+jexl_allow = ["com.example.domain.*"]
 
 [[rules]]
 id = "block-high-value-transfer"
-classes = ["com.example.PaymentService"]
+class = "com.example.PaymentService"
 method = "transfer"
 params = ["double", "java.lang.String"]
 when = "ENTRY"
@@ -170,11 +171,13 @@ expr = "args[0] != null && args[0] > 500"
 Each `[[rules]]` entry specifies what to instrument and when:
 
 - **Class Targeting** (at least one required):
-  - `classes = ["com.example.Foo", ...]` — Exact fully-qualified class names.
+  - `class = "com.example.Foo"` — Single exact fully-qualified class name (mutually exclusive with `classes`).
+  - `classes = ["com.example.Foo", ...]` — Exact fully-qualified class names (mutually exclusive with `class`).
   - `supertype = "javax.naming.Context"` — Matches any class or interface assignable to the given supertype.
   - `class_regex = 'com\.example\.service\..*Service'` — Matches class names against a Java regular expression.
-- **Method & Constructor Targeting**:
+- **Method & Constructor Targeting** (specify either `method` or `methods`):
   - `method = "transfer"` — Exact method name, or `"<init>"` to instrument constructors.
+  - `methods = ["execute", "executeQuery", "executeUpdate"]` — Non-empty list of method names (and/or `"<init>"`) sharing the same rule handler.
   - `params = [...]` *(optional)* — Exact parameter type list for overload disambiguation (e.g., `[]` for a no-arg method, `["java.lang.String", "*"]` where `"*"` acts as a single-parameter wildcard). Omit `params` to match all overloads.
 - **Hook Phases (`when`):** `ENTRY` (before method/constructor body), `EXIT` (after method/constructor returns or throws), or `BOTH`. Byte Buddy installs only the minimal advice needed for the matched phase(s).
 - **Handler Source** (exactly one required per rule):
@@ -193,7 +196,7 @@ Each `[[rules]]` entry specifies what to instrument and when:
 
 ## Writing JEXL Rules
 
-JEXL rules run inside a **sandboxed** Apache Commons JEXL 3 engine (`JexlEngineFactory`) configured with `JexlPermissions.RESTRICTED` plus `io.byterules.bootstrap.*` and `io.byterules.bootstrap.helpers.*`. Expressions and scripts execute against an allocation-free `InvocationJexlContext` exposing the following variables:
+JEXL rules run inside a **sandboxed** Apache Commons JEXL 3 engine (`JexlEngineFactory`) configured with `JexlPermissions.RESTRICTED` plus `io.byterules.bootstrap.*` and `io.byterules.bootstrap.helpers.*`. To allow JEXL rules to call methods on application DTOs, configure `jexl_allow = ["com.example.domain.*"]` in `[bundle]` (scoped strictly to that bundle; bare `"*"` is rejected). Expressions and scripts execute against an allocation-free `InvocationJexlContext` exposing the following variables:
 
 | Variable | Type | Description |
 | :--- | :--- | :--- |
@@ -207,6 +210,7 @@ JEXL rules run inside a **sandboxed** Apache Commons JEXL 3 engine (`JexlEngineF
 | `thrown` | `Throwable` | Exception thrown by the target method on `EXIT`, or `null` |
 | `user` | `String` | Current principal from `RuleContext.current().getUser()`, or `"anonymous"` |
 | `ruleContext` | `RuleContext` | Active request-scoped `RuleContext` (`ruleContext.get('role')`) |
+| `globalContext` | `RuleContext.GlobalContext` | JVM-wide `RuleContext.global()` (`globalContext.get('flag')`) |
 | `rule` | `RuleMetadata` | Active rule's metadata (`rule.qualifiedId`, `rule.bundleId`, `rule.ruleId`, `rule.action`) |
 
 ### Built-In Shared Helpers (JEXL & Java)
@@ -228,7 +232,7 @@ The zero-dependency `io.byterules.bootstrap.helpers` package is exposed both as 
   - Returning a non-blank `String` triggers the rule using that string as the dynamic audit / `RuleBlockedException` message.
   - Returning any other truthy value (`true`, non-zero number, non-empty collection) triggers the rule using the rule's configured `message`.
   - Returning `null`, `false`, or a blank `String` takes no action.
-- **`INJECT`:** Return value is ignored; mutate the outcome explicitly via `ctx.setReturnValue(...)` (on `EXIT`) or `ctx.audit(...)`.
+- **`INJECT`:** On `EXIT`, returning a non-`null` value automatically overrides the target method's return value (unless the script explicitly called `ctx.setReturnValue(...)`). On `ENTRY` (or when returning `null`), the return value is ignored unless `ctx.setReturnValue(...)` is called explicitly.
 
 ### JEXL Examples
 
@@ -237,7 +241,7 @@ The zero-dependency `io.byterules.bootstrap.helpers` package is exposed both as 
 ```toml
 [[rules]]
 id = "block-unprivileged-high-transfer"
-classes = ["com.example.PaymentService"]
+class = "com.example.PaymentService"
 method = "transfer"
 params = ["double", "java.lang.String"]
 when = "ENTRY"
@@ -267,7 +271,7 @@ In `bundle.toml`:
 [[rules]]
 id = "audit-suspicious-sql"
 supertype = "java.sql.Statement"
-method = "executeQuery"
+methods = ["execute", "executeQuery", "executeUpdate"]
 when = "ENTRY"
 action = "AUDIT"
 message = "Suspicious SQL query detected"
@@ -289,7 +293,7 @@ In `bundle.toml`:
 ```toml
 [[rules]]
 id = "force-maintenance-flag"
-classes = ["com.example.FeatureFlags"]
+class = "com.example.FeatureFlags"
 method = "isCheckoutEnabled"
 params = []
 when = "EXIT"
@@ -311,8 +315,8 @@ For complex logic, collection manipulation, or full Java library access, extend 
 
 - **Java 8 Compatibility:** Handlers are compiled in-memory at load time by Janino—write standard Java 8 syntax (avoid Java 10+ `var`, switch expressions, or records inside handler files).
 - **Multi-File Bundle Compilation:** All `.java` files within a bundle (e.g., `handlers/` and sibling helper classes) are compiled together into a single disposable `ClassLoader` per bundle reload, so handlers can import and share bundle-local helper classes while remaining hot-reload GC-able.
-- **`AbstractRuleHandler` & Constructors:** Extend `AbstractRuleHandler` for concise `argOrNull(ctx, i)`, `argString(ctx, i)`, `argLong(ctx, i, def)`, `argDouble(ctx, i, def)`, `block(ctx, msg)`, and `audit(ctx, msg)` helpers, and provide either a no-arg or `public MyHandler(RuleMetadata metadata)` constructor.
-- **Action-Aware Enforcement:** Prefer `block(ctx, "custom message")` / `ctx.enforce(...)` over throwing exceptions directly. `ctx.enforce(...)` automatically emits an `AuditEvent` and throws `RuleBlockedException` when `action = "BLOCK"`, or logs an audit event without blocking when `action = "AUDIT"` or `"INJECT"`.
+- **`AbstractRuleHandler` Helpers:** Extend `AbstractRuleHandler` for concise `argOrNull(ctx, i)`, `argString(ctx, i)`, `argAs(ctx, i, type)`, `argLong(ctx, i, def)`, `argDouble(ctx, i, def)`, `returnValueAs(ctx, type)`, `enforce(ctx, msg)`, and `audit(ctx, msg)` helpers. No constructor is required—`RuleDispatcher` automatically binds `RuleMetadata` onto `ctx.rule()`.
+- **Action-Aware Enforcement:** Prefer `enforce(ctx, "custom message")` / `ctx.enforce(...)` over throwing exceptions directly. `ctx.enforce(...)` automatically emits an `AuditEvent` and throws `RuleBlockedException` when `action = "BLOCK"`, or logs an audit event without blocking when `action = "AUDIT"` or `"INJECT"`.
 
 ### Java Examples
 
@@ -323,7 +327,7 @@ In `bundle.toml`:
 ```toml
 [[rules]]
 id = "block-shell-exec"
-classes = ["java.lang.ProcessBuilder"]
+class = "java.lang.ProcessBuilder"
 method = "start"
 when = "ENTRY"
 action = "BLOCK"
@@ -336,19 +340,11 @@ In `handlers/BlockShellExecHandler.java`:
 ```java
 import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleMetadata;
 import io.byterules.bootstrap.helpers.ProcessHelpers;
 
 import java.util.List;
 
 public final class BlockShellExecHandler extends AbstractRuleHandler {
-
-    public BlockShellExecHandler() {
-    }
-
-    public BlockShellExecHandler(RuleMetadata metadata) {
-        super(metadata);
-    }
 
     @Override
     public void onEnter(InvocationContext ctx) {
@@ -358,7 +354,7 @@ public final class BlockShellExecHandler extends AbstractRuleHandler {
         }
         Object rawExecutable = command.get(0);
         if (ProcessHelpers.isShell(rawExecutable)) {
-            block(ctx, "Blocked shell execution '" + rawExecutable + "' by user '" + ctx.currentUser() + "'");
+            enforce(ctx, "Blocked shell execution '" + rawExecutable + "' by user '" + ctx.currentUser() + "'");
         }
     }
 }
@@ -371,7 +367,7 @@ In `bundle.toml`:
 ```toml
 [[rules]]
 id = "redact-customer-ssn"
-classes = ["com.example.CustomerService"]
+class = "com.example.CustomerService"
 method = "getCustomerProfile"
 when = "EXIT"
 action = "INJECT"
@@ -383,7 +379,6 @@ In `handlers/RedactPiiHandler.java`:
 ```java
 import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleMetadata;
 import io.byterules.bootstrap.helpers.PiiHelpers;
 
 import java.util.LinkedHashMap;
@@ -391,21 +386,13 @@ import java.util.Map;
 
 public final class RedactPiiHandler extends AbstractRuleHandler {
 
-    public RedactPiiHandler() {
-    }
-
-    public RedactPiiHandler(RuleMetadata metadata) {
-        super(metadata);
-    }
-
     @Override
-    @SuppressWarnings("unchecked")
     public void onExit(InvocationContext ctx) {
-        Object returnValue = ctx.returnValue();
-        if (!(returnValue instanceof Map)) {
+        Map<?, ?> profile = (Map<?, ?>) returnValueAs(ctx, Map.class);
+        if (profile == null) {
             return;
         }
-        Map<Object, Object> redacted = new LinkedHashMap<Object, Object>((Map<Object, Object>) returnValue);
+        Map<Object, Object> redacted = new LinkedHashMap<Object, Object>(profile);
         if (redacted.containsKey("ssn")) {
             redacted.put("ssn", PiiHelpers.maskSsn(redacted.get("ssn")));
         }
@@ -422,7 +409,7 @@ In `bundle.toml`:
 ```toml
 [[rules]]
 id = "audit-socket-construction"
-classes = ["java.net.Socket"]
+class = "java.net.Socket"
 method = "<init>"
 params = ["java.lang.String", "int"]
 when = "ENTRY"
@@ -437,18 +424,13 @@ In `handlers/SocketAuditHandler.java`:
 ```java
 import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleMetadata;
 
 public final class SocketAuditHandler extends AbstractRuleHandler {
-
-    public SocketAuditHandler(RuleMetadata metadata) {
-        super(metadata);
-    }
 
     @Override
     public void onEnter(InvocationContext ctx) {
         if (ctx.hasArgs(2)) {
-            ctx.enforce("Socket connect to " + argString(ctx, 0) + ":" + argLong(ctx, 1, -1));
+            enforce(ctx, "Socket connect to " + argString(ctx, 0) + ":" + argLong(ctx, 1, -1));
         }
     }
 }

@@ -63,7 +63,20 @@ public abstract class AbstractRuleHandler implements RuleHandler {
         return ctx.argDouble(index, defaultValue);
     }
 
-    protected void block(InvocationContext ctx, String message) {
+    protected <T> T returnValueAs(InvocationContext ctx, Class<T> type) {
+        if (ctx == null) {
+            return null;
+        }
+        return ctx.returnValueAs(type);
+    }
+
+    protected void enforce(InvocationContext ctx) {
+        if (ctx != null) {
+            ctx.enforce();
+        }
+    }
+
+    protected void enforce(InvocationContext ctx, String message) {
         if (ctx != null) {
             ctx.enforce(message);
         }

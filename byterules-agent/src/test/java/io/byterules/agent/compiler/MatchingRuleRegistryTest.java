@@ -5,6 +5,7 @@ import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.BundleSet;
 import io.byterules.agent.config.RuleBundle;
 import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.RuleHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -75,7 +76,7 @@ class MatchingRuleRegistryTest {
 
         for (RuleHandler handler : resolved) {
             try {
-                handler.onEnter(ctx);
+                RuleDispatcher.invokeEnter(handler, ctx);
             } catch (Throwable t) {
                 throw new AssertionError(t);
             }
@@ -162,5 +163,39 @@ class MatchingRuleRegistryTest {
                 new InvocationContext("sig", clsWithSupertype, null, new Object[0], null, null, null)).size());
         assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()",
                 new InvocationContext("sig", clsWithoutSupertype, null, new Object[0], null, null, null)).size());
+    }
+
+    @Test
+    void resolvesMultiMethodTargetsViaDirectAndDynamicPaths() {
+        TargetMatcherSpec directMulti = new TargetMatcherSpec(
+                Collections.singletonList(BaseService.class.getName()),
+                null, null, null, Arrays.asList("execute", "query", "update"), null);
+        TargetMatcherSpec supertypeMulti = new TargetMatcherSpec(
+                Collections.emptyList(),
+                ServiceContract.class.getName(),
+                null, null, Arrays.asList("execute", "update"), null);
+
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "b", "B", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT);
+        RuleHandler hDirect = new RuleHandler() {};
+        RuleHandler hSuper = new RuleHandler() {};
+
+        MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(Arrays.asList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "b", "r1", true, directMulti, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), hDirect),
+                new CompiledRule(meta, new RuleDefinition(
+                        "b", "r2", true, supertypeMulti, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), hSuper)));
+
+        InvocationContext baseCtx = new InvocationContext("sig", new BaseService(), new Object[0]);
+        assertEquals(Arrays.asList(hDirect, hSuper),
+                registry.resolveHandlers(BaseService.class.getName() + "#execute", baseCtx));
+        assertEquals(Collections.singletonList(hDirect),
+                registry.resolveHandlers(BaseService.class.getName() + "#query", baseCtx));
+        assertEquals(Arrays.asList(hDirect, hSuper),
+                registry.resolveHandlers(BaseService.class.getName() + "#update", baseCtx));
+        assertTrue(registry.resolveHandlers(BaseService.class.getName() + "#other", baseCtx).isEmpty());
     }
 }
