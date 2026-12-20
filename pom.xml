@@ -131,5 +131,11 @@
                 <module>examples/byterules-demo</module>
             </modules>
         </profile>
+        <profile>
+            <id>studio</id>
+            <modules>
+                <module>byterules-studio</module>
+            </modules>
+        </profile>
     </profiles>
 </project>

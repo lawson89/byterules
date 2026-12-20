@@ -110,13 +110,26 @@ byterules/
 │       └── jmx/
 │           ├── ByteRulesAgentMXBean.java # Read-only JMX observability interface (io.byterules:type=Agent)
 │           └── ByteRulesJmxRegistrar.java# Registers/unregisters the read-only MXBean
+├── byterules-studio/                     # Opt-in (-Pstudio) Swing + FlatLaf desktop companion
 ├── examples/byterules-demo/              # Opt-in (-Pdemo) vulnerable web app & starter bundles
 └── schemas/bundle.schema.json            # JSON Schema (Draft-07) for bundle.toml IDE autocomplete
 ```
 
 - **`byterules-bootstrap`**: Zero-dependency runtime SPI automatically appended to the Bootstrap ClassLoader so instrumented JDK and application classes can invoke `RuleDispatcher`, `RuleContext`, and `ByteRulesStatus` without classloader leaks.
 - **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) with phase-aware instrumentation (attaching entry-only, exit-only, or entry+exit Byte Buddy advice per matched method), `ClassValue`-cached target resolution in `MatchingRuleRegistry`, and atomic `RuleSetCompiler` swaps.
+- **`byterules-studio`**: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion for exploring/validating bundles and viewing live loopback UDP audit events.
 - **`examples/byterules-demo`**: Interactive demo application with starter `jvm-security`, `app-policies`, and `chaos-testing` bundles.
+
+### ByteRules Studio (Optional Desktop Companion)
+
+Build and launch the standalone desktop companion with:
+
+```bash
+mvn -Pstudio package
+java -jar byterules-studio/target/byterules-studio-0.1.0.jar --bundles examples/byterules-demo/bundles --port 41234
+```
+
+See [byterules-studio/README.md](byterules-studio/README.md) for full details on pairing Studio with `-javaagent:byterules-agent.jar=...auditUdpPort=41234`.
 
 ## Rule Bundles (`bundle.toml`)
 
