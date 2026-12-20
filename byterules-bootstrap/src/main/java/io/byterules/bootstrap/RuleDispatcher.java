@@ -1,7 +1,10 @@
 package io.byterules.bootstrap;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -16,6 +19,41 @@ public final class RuleDispatcher {
     private static final ThreadLocal<Boolean> IN_AGENT = new ThreadLocal<>();
     private static final AtomicReference<RuleRegistry> REGISTRY = new AtomicReference<>(RuleRegistry.empty());
     private static final AtomicReference<AuditSink> AUDIT_SINK = new AtomicReference<>(RuleDispatcher::defaultAudit);
+    private static final CopyOnWriteArrayList<AuditSink> AUDIT_LISTENERS = new CopyOnWriteArrayList<>();
+    private static final AuditSink DISPATCHING_AUDIT_SINK = new AuditSink() {
+        @Override
+        public void audit(String message) {
+            AuditSink primary = AUDIT_SINK.get();
+            if (primary != null) {
+                primary.audit(message);
+            }
+            for (AuditSink listener : AUDIT_LISTENERS) {
+                try {
+                    listener.audit(message);
+                } catch (RuntimeException ignored) {
+                    // Secondary listener failures must not disrupt primary sink or rule enforcement.
+                }
+            }
+        }
+
+        @Override
+        public void audit(AuditEvent event) {
+            if (event == null) {
+                return;
+            }
+            AuditSink primary = AUDIT_SINK.get();
+            if (primary != null) {
+                primary.audit(event);
+            }
+            for (AuditSink listener : AUDIT_LISTENERS) {
+                try {
+                    listener.audit(event);
+                } catch (RuntimeException ignored) {
+                    // Secondary listener failures must not disrupt primary sink or rule enforcement.
+                }
+            }
+        }
+    };
 
     private RuleDispatcher() {
     }
@@ -48,8 +86,52 @@ public final class RuleDispatcher {
         return AUDIT_SINK.get();
     }
 
+    public static void addAuditSink(AuditSink sink) {
+        if (sink != null) {
+            AUDIT_LISTENERS.addIfAbsent(sink);
+        }
+    }
+
+    public static boolean removeAuditSink(AuditSink sink) {
+        if (sink == null) {
+            return false;
+        }
+        return AUDIT_LISTENERS.remove(sink);
+    }
+
+    public static List<AuditSink> getAuditListeners() {
+        return Collections.unmodifiableList(new ArrayList<>(AUDIT_LISTENERS));
+    }
+
+    public static void clearAuditListeners() {
+        AUDIT_LISTENERS.clear();
+    }
+
+    static AuditSink effectiveAuditSink() {
+        if (AUDIT_LISTENERS.isEmpty()) {
+            return AUDIT_SINK.get();
+        }
+        return DISPATCHING_AUDIT_SINK;
+    }
+
     public static boolean isInAgent() {
         return Boolean.TRUE.equals(IN_AGENT.get());
+    }
+
+    public static void runAsAgent(Runnable action) {
+        if (action == null) {
+            return;
+        }
+        if (Boolean.TRUE.equals(IN_AGENT.get())) {
+            action.run();
+            return;
+        }
+        IN_AGENT.set(Boolean.TRUE);
+        try {
+            action.run();
+        } finally {
+            IN_AGENT.remove();
+        }
     }
 
     public static void onEnter(
@@ -114,7 +196,7 @@ public final class RuleDispatcher {
         }
         IN_AGENT.set(Boolean.TRUE);
         try {
-            AuditSink sink = AUDIT_SINK.get();
+            AuditSink sink = effectiveAuditSink();
             InvocationContext ctx = new InvocationContext(
                     signature, targetClass, self, args, returnValue, thrown, sink);
             List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, ctx);

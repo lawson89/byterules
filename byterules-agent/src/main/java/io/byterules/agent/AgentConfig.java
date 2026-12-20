@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 public final class AgentConfig {
 
     public static final String BUNDLES_SYSTEM_PROPERTY = "byterules.bundles";
+    public static final int NO_AUDIT_UDP_PORT = 0;
 
     private final List<Path> bundlePaths;
     private final ReloadPolicy reloadPolicy;
@@ -23,6 +24,10 @@ public final class AgentConfig {
     private final boolean jmxEnabled;
     private final boolean jmxExplicit;
     private final long debounceMillis;
+    private final int auditUdpPort;
+    private final boolean auditUdpPortExplicit;
+    private final String auditAppName;
+    private final boolean auditAppNameExplicit;
 
     private AgentConfig(
             List<Path> bundlePaths,
@@ -30,13 +35,21 @@ public final class AgentConfig {
             boolean reloadPolicyExplicit,
             boolean jmxEnabled,
             boolean jmxExplicit,
-            long debounceMillis) {
+            long debounceMillis,
+            int auditUdpPort,
+            boolean auditUdpPortExplicit,
+            String auditAppName,
+            boolean auditAppNameExplicit) {
         this.bundlePaths = Collections.unmodifiableList(new ArrayList<>(bundlePaths));
         this.reloadPolicy = reloadPolicy;
         this.reloadPolicyExplicit = reloadPolicyExplicit;
         this.jmxEnabled = jmxEnabled;
         this.jmxExplicit = jmxExplicit;
         this.debounceMillis = debounceMillis;
+        this.auditUdpPort = auditUdpPort;
+        this.auditUdpPortExplicit = auditUdpPortExplicit;
+        this.auditAppName = auditAppName;
+        this.auditAppNameExplicit = auditAppNameExplicit;
     }
 
     public static AgentConfig parse(String agentArgs) {
@@ -49,6 +62,10 @@ public final class AgentConfig {
         boolean jmxEnabled = true;
         boolean jmxExplicit = false;
         long debounceMs = DebouncedWatchService.DEFAULT_DEBOUNCE_MS;
+        int auditUdpPort = NO_AUDIT_UDP_PORT;
+        boolean auditUdpPortExplicit = false;
+        String auditAppName = null;
+        boolean auditAppNameExplicit = false;
 
         if (agentArgs != null && !agentArgs.trim().isEmpty()) {
             String trimmed = agentArgs.trim();
@@ -91,6 +108,15 @@ public final class AgentConfig {
                             throw new IllegalArgumentException(
                                     "debounceMs must be positive, got: " + debounceMs);
                         }
+                    } else if ("auditUdpPort".equals(key)) {
+                        auditUdpPort = parseAuditUdpPort(value);
+                        auditUdpPortExplicit = true;
+                    } else if ("auditAppName".equals(key)) {
+                        if (value.isEmpty()) {
+                            throw new IllegalArgumentException("auditAppName must not be blank");
+                        }
+                        auditAppName = value;
+                        auditAppNameExplicit = true;
                     } else {
                         throw new IllegalArgumentException("Unknown agent argument key '" + key + "'");
                     }
@@ -132,7 +158,34 @@ public final class AgentConfig {
                 reloadPolicyExplicit,
                 jmxEnabled,
                 jmxExplicit,
-                debounceMs);
+                debounceMs,
+                auditUdpPort,
+                auditUdpPortExplicit,
+                auditAppName,
+                auditAppNameExplicit);
+    }
+
+    private static int parseAuditUdpPort(String rawValue) {
+        if (rawValue == null || rawValue.trim().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Invalid auditUdpPort value '" + rawValue + "' (expected 1..65535, off, or none)");
+        }
+        String normalized = rawValue.trim().toLowerCase(Locale.ROOT);
+        if ("off".equals(normalized) || "none".equals(normalized)) {
+            return NO_AUDIT_UDP_PORT;
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(rawValue.trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(
+                    "Invalid auditUdpPort value '" + rawValue + "' (expected 1..65535, off, or none)", ex);
+        }
+        if (parsed < 1 || parsed > 65535) {
+            throw new IllegalArgumentException(
+                    "auditUdpPort must be between 1 and 65535, got: " + parsed);
+        }
+        return parsed;
     }
 
     private static boolean parseStrictBoolean(String key, String rawValue) {
@@ -179,11 +232,31 @@ public final class AgentConfig {
         return debounceMillis;
     }
 
+    public boolean isAuditUdpEnabled() {
+        return auditUdpPort > NO_AUDIT_UDP_PORT;
+    }
+
+    public int getAuditUdpPort() {
+        return auditUdpPort;
+    }
+
+    public String getAuditAppName() {
+        return auditAppName;
+    }
+
     boolean isReloadPolicyExplicit() {
         return reloadPolicyExplicit;
     }
 
     boolean isJmxExplicit() {
         return jmxExplicit;
+    }
+
+    boolean isAuditUdpPortExplicit() {
+        return auditUdpPortExplicit;
+    }
+
+    boolean isAuditAppNameExplicit() {
+        return auditAppNameExplicit;
     }
 }

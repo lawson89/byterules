@@ -31,6 +31,7 @@ class RuleDispatcherTest {
     void resetDispatcher() {
         RuleDispatcher.setRegistry(null);
         RuleDispatcher.setAuditSink(null);
+        RuleDispatcher.clearAuditListeners();
         RuleContext.current().clear();
     }
 
@@ -362,5 +363,158 @@ class RuleDispatcherTest {
 
         assertThrows(IllegalStateException.class, () -> RuleDispatcher.invokeExit(okHandler, ctx));
         assertSame(outer, ctx.rule());
+    }
+
+    @Test
+    void compositeAuditSinkForwardsInOrderFiltersNullsAndIsolatesRuntimeExceptions() {
+        List<String> calls = new ArrayList<>();
+        AuditSink first = new AuditSink() {
+            @Override
+            public void audit(String message) {
+                calls.add("first-msg:" + message);
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                calls.add("first-evt:" + event.getMessage());
+            }
+        };
+        AuditSink throwing = new AuditSink() {
+            @Override
+            public void audit(String message) {
+                throw new IllegalStateException("sink boom");
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                throw new IllegalStateException("event boom");
+            }
+        };
+        AuditSink third = new AuditSink() {
+            @Override
+            public void audit(String message) {
+                calls.add("third-msg:" + message);
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                calls.add("third-evt:" + event.getMessage());
+            }
+        };
+
+        CompositeAuditSink composite = new CompositeAuditSink(null, first, throwing, null, third);
+        assertEquals(3, composite.getSinks().size());
+
+        composite.audit("hello");
+        AuditEvent evt = new AuditEvent(
+                java.time.Instant.now(), "b1", "r1", RuleMetadata.ACTION_AUDIT, "sig()", "alice", "evt-msg");
+        composite.audit(evt);
+
+        assertEquals(4, calls.size());
+        assertEquals("first-msg:hello", calls.get(0));
+        assertEquals("third-msg:hello", calls.get(1));
+        assertEquals("first-evt:evt-msg", calls.get(2));
+        assertEquals("third-evt:evt-msg", calls.get(3));
+    }
+
+    @Test
+    void secondaryAuditListenersCoexistWithPrimarySinkAndDoNotBreakBlock() throws Throwable {
+        List<AuditEvent> primaryEvents = new ArrayList<>();
+        List<AuditEvent> secondaryEvents = new ArrayList<>();
+
+        RuleDispatcher.setAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                primaryEvents.add(event);
+            }
+        });
+
+        AuditSink failingSecondary = new AuditSink() {
+            @Override
+            public void audit(String message) {
+                throw new RuntimeException("secondary failure");
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                throw new RuntimeException("secondary event failure");
+            }
+        };
+        AuditSink healthySecondary = new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                secondaryEvents.add(event);
+            }
+        };
+
+        RuleDispatcher.addAuditSink(null);
+        RuleDispatcher.addAuditSink(failingSecondary);
+        RuleDispatcher.addAuditSink(healthySecondary);
+        RuleDispatcher.addAuditSink(healthySecondary);
+        assertEquals(2, RuleDispatcher.getAuditListeners().size());
+
+        RuleHandler blockHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("sec", "block-rule", RuleMetadata.ACTION_BLOCK, "blocked");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                ctx.enforce("blocked by policy");
+            }
+        };
+        RuleDispatcher.setRegistry(mapRegistry(Collections.singletonMap(
+                "op", Collections.singletonList(blockHandler))));
+
+        assertThrows(RuleBlockedException.class, () ->
+                RuleDispatcher.onEnter("op", String.class, "op()", null, new Object[0]));
+
+        assertEquals(1, primaryEvents.size());
+        assertEquals(1, secondaryEvents.size());
+        assertEquals("BLOCK", primaryEvents.get(0).getAction());
+        assertEquals("sec:block-rule", secondaryEvents.get(0).getQualifiedRuleId());
+
+        assertTrue(RuleDispatcher.removeAuditSink(healthySecondary));
+        assertFalse(RuleDispatcher.removeAuditSink(healthySecondary));
+        assertFalse(RuleDispatcher.removeAuditSink(null));
+        assertEquals(1, RuleDispatcher.getAuditListeners().size());
+    }
+
+    @Test
+    void runAsAgentSupportsNestingAndRestoresGuardOnException() {
+        assertFalse(RuleDispatcher.isInAgent());
+        RuleDispatcher.runAsAgent(new Runnable() {
+            @Override
+            public void run() {
+                assertTrue(RuleDispatcher.isInAgent());
+                RuleDispatcher.runAsAgent(new Runnable() {
+                    @Override
+                    public void run() {
+                        assertTrue(RuleDispatcher.isInAgent());
+                    }
+                });
+                assertTrue(RuleDispatcher.isInAgent());
+            }
+        });
+        assertFalse(RuleDispatcher.isInAgent());
+
+        assertThrows(IllegalStateException.class, () ->
+                RuleDispatcher.runAsAgent(new Runnable() {
+                    @Override
+                    public void run() {
+                        assertTrue(RuleDispatcher.isInAgent());
+                        throw new IllegalStateException("inside runAsAgent");
+                    }
+                }));
+        assertFalse(RuleDispatcher.isInAgent());
     }
 }

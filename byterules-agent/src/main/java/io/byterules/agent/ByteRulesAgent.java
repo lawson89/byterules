@@ -93,10 +93,23 @@ public final class ByteRulesAgent {
             ByteRulesRuntime runtime = ByteRulesRuntime.start(inst, config);
             activeRuntime = runtime;
             registerShutdownHookIfNeeded();
-            LOGGER.log(
-                    Level.INFO,
-                    "ByteRules agent initialized via {0} with bundles {1} (reload={2}, jmx={3})",
-                    new Object[]{mode, config.getBundlePaths(), config.getReloadPolicy(), config.isJmxEnabled()});
+            if (config.isAuditUdpEnabled()) {
+                LOGGER.log(
+                        Level.INFO,
+                        "ByteRules agent initialized via {0} with bundles {1} (reload={2}, jmx={3}, auditUdpPort={4})",
+                        new Object[]{
+                                mode,
+                                config.getBundlePaths(),
+                                config.getReloadPolicy(),
+                                config.isJmxEnabled(),
+                                config.getAuditUdpPort()
+                        });
+            } else {
+                LOGGER.log(
+                        Level.INFO,
+                        "ByteRules agent initialized via {0} with bundles {1} (reload={2}, jmx={3})",
+                        new Object[]{mode, config.getBundlePaths(), config.getReloadPolicy(), config.isJmxEnabled()});
+            }
         }
     }
 

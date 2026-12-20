@@ -452,6 +452,8 @@ Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`. Supported a
   - `none`: Disables file watching and rejects all `agentmain` reload or reconfiguration attempts after startup.
 - `jmx=true|false` *(default `true`)*: Controls whether the strictly read-only `io.byterules:type=Agent` MXBean is registered.
 - `debounceMs=<ms>` *(default `150`)*: Positive file-watch debounce interval in milliseconds.
+- `auditUdpPort=<1..65535|off|none>` *(default `off`)*: Opt-in local UDP audit tap port. When set to `1..65535`, the agent streams compact UTF-8 JSON `AuditEvent` envelopes strictly to `127.0.0.1:<port>` on a non-blocking daemon thread alongside `stderr` or any application-configured `AuditSink`.
+- `auditAppName=<name>` *(optional)*: Application label included in UDP JSON audit envelopes (defaults to the main class/command token from `sun.java.command`).
 - `watch=true|false`: Backwards-compatible alias (`watch=true` -> `reload=watch`, `watch=false` -> `reload=manual`; cannot be combined with `reload=`).
 
 **Recommended Deployment Profiles:**
@@ -499,6 +501,8 @@ RuleDispatcher.setAuditSink(new AuditSink() {
     }
 });
 ```
+
+- **Loopback UDP Audit Tap (`auditUdpPort`):** Enable `auditUdpPort=41234` (and optionally `auditAppName=my-service`) to stream structured `AuditEvent` JSON datagrams strictly to `127.0.0.1:41234`. The UDP sink registers via `RuleDispatcher.addAuditSink(...)` (or `CompositeAuditSink` for manual fan-out), so `stderr` and application `RuleDispatcher.setAuditSink(...)` sinks remain active without interference. Each datagram is a single-line UTF-8 JSON object (`schemaVersion: 1`, `pid`, `appName`, `timestamp`, `bundleId`, `ruleId`, `qualifiedRuleId`, `action`, `user`, `signature`, `message`, `truncated`) capped at `8192` bytes for loopback MTU safety.
 
 ### IDE Autocomplete & Validation
 

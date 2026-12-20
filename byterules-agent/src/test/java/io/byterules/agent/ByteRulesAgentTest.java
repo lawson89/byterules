@@ -2,7 +2,10 @@ package io.byterules.agent;
 
 import io.byterules.agent.jmx.ByteRulesAgentMXBean;
 import io.byterules.agent.jmx.ByteRulesJmxRegistrar;
+import io.byterules.bootstrap.AuditEvent;
+import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.ByteRulesStatus;
+import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.testtargets.TestTargets;
 import net.bytebuddy.agent.ByteBuddyAgent;
 import org.junit.jupiter.api.AfterEach;
@@ -15,10 +18,16 @@ import javax.management.ObjectName;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
 import java.lang.management.ManagementFactory;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,6 +40,8 @@ class ByteRulesAgentTest {
     @AfterEach
     void cleanup() {
         ByteRulesAgent.shutdown();
+        RuleDispatcher.setAuditSink(null);
+        RuleDispatcher.clearAuditListeners();
         System.clearProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY);
         System.clearProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY);
     }
@@ -93,6 +104,28 @@ class ByteRulesAgentTest {
                 () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=1"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",debounceMs=0"));
+
+        AgentConfig udpEnabled = AgentConfig.parse(
+                "bundles=" + bundleA + ",auditUdpPort=41234,auditAppName=payments-api");
+        assertTrue(udpEnabled.isAuditUdpEnabled());
+        assertEquals(41234, udpEnabled.getAuditUdpPort());
+        assertEquals("payments-api", udpEnabled.getAuditAppName());
+
+        AgentConfig udpOff = AgentConfig.parse("bundles=" + bundleA + ",auditUdpPort=OFF");
+        assertFalse(udpOff.isAuditUdpEnabled());
+        assertEquals(AgentConfig.NO_AUDIT_UDP_PORT, udpOff.getAuditUdpPort());
+
+        AgentConfig udpNone = AgentConfig.parse("bundles=" + bundleA + ",auditUdpPort=none");
+        assertFalse(udpNone.isAuditUdpEnabled());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",auditUdpPort=0"));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",auditUdpPort=65536"));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",auditUdpPort=abc"));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",auditAppName=   "));
     }
 
     @Test
@@ -231,5 +264,99 @@ class ByteRulesAgentTest {
         assertTrue(ByteRulesAgent.isInitialized());
         assertTrue(ByteRulesStatus.isActive());
         assertEquals("attached-v1", target.value());
+    }
+
+    @Test
+    void auditUdpStreamsAlongsideCustomAuditSinkAndRespectsReloadPolicy(@TempDir Path tempDir) throws Exception {
+        Instrumentation inst = ByteBuddyAgent.install();
+        Path bundleDir = tempDir.resolve("bundle-udp");
+        Files.createDirectories(bundleDir);
+        String nl = System.lineSeparator();
+        String manifest = "[bundle]" + nl
+                + "id = " + '"' + "udp-test" + '"' + nl
+                + "name = " + '"' + "UDP Test" + '"' + nl
+                + "version = " + '"' + "1.0.0" + '"' + nl
+                + nl
+                + "[[rules]]" + nl
+                + "id = " + '"' + "audit-target" + '"' + nl
+                + "when = " + '"' + "EXIT" + '"' + nl
+                + "action = " + '"' + "AUDIT" + '"' + nl
+                + "classes = [" + '"' + "io.byterules.testtargets.TestTargets$AgentAttachTarget" + '"' + "]" + nl
+                + "methods = [" + '"' + "value" + '"' + "]" + nl
+                + "message = " + '"' + "target-audited" + '"' + nl + "expr = " + '"' + "true" + '"' + nl;
+        Files.write(bundleDir.resolve("bundle.toml"), manifest.getBytes(StandardCharsets.UTF_8));
+
+        List<AuditEvent> appSinkEvents = new ArrayList<>();
+        RuleDispatcher.setAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                appSinkEvents.add(event);
+            }
+        });
+
+        InetAddress loopback = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
+        try (DatagramSocket receiverA = new DatagramSocket(0, loopback);
+             DatagramSocket receiverB = new DatagramSocket(0, loopback)) {
+            receiverA.setSoTimeout(3000);
+            receiverB.setSoTimeout(3000);
+
+            ByteRulesAgent.agentmain(
+                    "bundles=" + bundleDir + ",reload=watch,auditUdpPort=" + receiverA.getLocalPort()
+                            + ",auditAppName=agent-test-a",
+                    inst);
+            assertEquals(1, RuleDispatcher.getAuditListeners().size());
+
+            TestTargets.AgentAttachTarget target = new TestTargets.AgentAttachTarget();
+            target.value();
+
+            byte[] bufA = new byte[8192];
+            DatagramPacket pktA = new DatagramPacket(bufA, bufA.length);
+            receiverA.receive(pktA);
+            String jsonA = new String(pktA.getData(), 0, pktA.getLength(), StandardCharsets.UTF_8);
+            assertTrue(jsonA.contains("'appName':'agent-test-a'".replace((char) 39, '"')));
+            assertTrue(jsonA.contains("'message':'target-audited'".replace((char) 39, '"')));
+            assertEquals(1, appSinkEvents.size());
+
+            ByteRulesAgent.agentmain(
+                    "bundles=" + bundleDir + ",reload=watch,auditUdpPort=" + receiverB.getLocalPort()
+                            + ",auditAppName=agent-test-b",
+                    inst);
+            assertEquals(1, RuleDispatcher.getAuditListeners().size());
+            target.value();
+
+            byte[] bufB = new byte[8192];
+            DatagramPacket pktB = new DatagramPacket(bufB, bufB.length);
+            receiverB.receive(pktB);
+            String jsonB = new String(pktB.getData(), 0, pktB.getLength(), StandardCharsets.UTF_8);
+            assertTrue(jsonB.contains("'appName':'agent-test-b'".replace((char) 39, '"')));
+
+            ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,auditUdpPort=off", inst);
+            assertEquals(0, RuleDispatcher.getAuditListeners().size());
+
+            ByteRulesAgent.shutdown();
+            assertEquals(0, RuleDispatcher.getAuditListeners().size());
+
+            ByteRulesAgent.agentmain(
+                    "bundles=" + bundleDir + ",reload=manual,auditUdpPort=" + receiverA.getLocalPort()
+                            + ",auditAppName=manual-app",
+                    inst);
+            ByteRulesAgent.agentmain(
+                    "bundles=" + bundleDir + ",reload=manual,auditUdpPort=" + receiverB.getLocalPort(),
+                    inst);
+            ByteRulesAgent.agentmain(
+                    "bundles=" + bundleDir + ",reload=manual,auditAppName=other-app",
+                    inst);
+            target.value();
+
+            byte[] bufManual = new byte[8192];
+            DatagramPacket pktManual = new DatagramPacket(bufManual, bufManual.length);
+            receiverA.receive(pktManual);
+            String jsonManual = new String(pktManual.getData(), 0, pktManual.getLength(), StandardCharsets.UTF_8);
+            assertTrue(jsonManual.contains("'appName':'manual-app'".replace((char) 39, '"')));
+        }
     }
 }

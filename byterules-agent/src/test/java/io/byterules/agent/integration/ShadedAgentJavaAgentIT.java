@@ -8,6 +8,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -40,13 +43,26 @@ class ShadedAgentJavaAgentIT {
 
         Path bundleDir = createProbeBundle(tempDir.resolve("probe-bundle"));
 
-        ProcessResult standardResult = runProbeJvm(shadedJar, testClassesDir, bundleDir, false, "standard");
-        assertEquals(0, standardResult.exitCode,
-                "Standard probe JVM failed. Output:\n" + standardResult.output);
-        assertTrue(standardResult.output.contains("PROBE_STANDARD_OK"),
-                "Expected PROBE_STANDARD_OK in output:\n" + standardResult.output);
+        try (DatagramSocket udpReceiver = new DatagramSocket(0, InetAddress.getByAddress(new byte[]{127, 0, 0, 1}))) {
+            udpReceiver.setSoTimeout(3000);
+            ProcessResult standardResult = runProbeJvm(
+                    shadedJar, testClassesDir, bundleDir, false, "standard", udpReceiver.getLocalPort());
+            assertEquals(0, standardResult.exitCode,
+                    "Standard probe JVM failed. Output:\n" + standardResult.output);
+            assertTrue(standardResult.output.contains("PROBE_STANDARD_OK"),
+                    "Expected PROBE_STANDARD_OK in output:\n" + standardResult.output);
 
-        ProcessResult testModeResult = runProbeJvm(shadedJar, testClassesDir, bundleDir, true, "test-mode");
+            byte[] buf = new byte[8192];
+            DatagramPacket packet = new DatagramPacket(buf, buf.length);
+            udpReceiver.receive(packet);
+            String udpJson = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8);
+            assertTrue(udpJson.contains("'schemaVersion':1".replace((char) 39, '"')),
+                    "Expected schemaVersion=1 in UDP packet: " + udpJson);
+            assertTrue(udpJson.contains("'appName':'shaded-probe'".replace((char) 39, '"')),
+                    "Expected appName in UDP packet: " + udpJson);
+        }
+
+        ProcessResult testModeResult = runProbeJvm(shadedJar, testClassesDir, bundleDir, true, "test-mode", 0);
         assertEquals(0, testModeResult.exitCode,
                 "Test-mode probe JVM failed. Output:\n" + testModeResult.output);
         assertTrue(testModeResult.output.contains("PROBE_TEST_MODE_OK"),
@@ -139,13 +155,18 @@ class ShadedAgentJavaAgentIT {
             Path testClassesDir,
             Path bundleDir,
             boolean testModeEnabled,
-            String mode) throws IOException, InterruptedException {
+            String mode,
+            int auditUdpPort) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         command.add(resolveJavaExecutable().toString());
         if (testModeEnabled) {
             command.add("-Dbyterules.test.enabled=true");
         }
-        command.add("-javaagent:" + shadedJar.toAbsolutePath() + "=bundles=" + bundleDir.toAbsolutePath() + ",watch=false");
+        String agentArgs = "bundles=" + bundleDir.toAbsolutePath() + ",watch=false";
+        if (auditUdpPort > 0) {
+            agentArgs = agentArgs + ",auditUdpPort=" + auditUdpPort + ",auditAppName=shaded-probe";
+        }
+        command.add("-javaagent:" + shadedJar.toAbsolutePath() + "=" + agentArgs);
         command.add("-cp");
         command.add(testClassesDir.toAbsolutePath().toString());
         command.add(ShadedAgentProbeMain.class.getName());

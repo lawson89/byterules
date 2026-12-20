@@ -1,15 +1,18 @@
 package io.byterules.agent;
 
+import io.byterules.agent.audit.UdpAuditSink;
 import io.byterules.agent.jmx.ByteRulesJmxRegistrar;
 import io.byterules.agent.runtime.DynamicRuleManager;
 import io.byterules.agent.runtime.ReloadResult;
 import io.byterules.agent.watch.DebouncedWatchService;
 import io.byterules.bootstrap.ByteRulesStatus;
+import io.byterules.bootstrap.RuleDispatcher;
 
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -22,16 +25,23 @@ final class ByteRulesRuntime {
     private ReloadPolicy reloadPolicy;
     private boolean jmxEnabled;
     private long debounceMillis;
+    private UdpAuditSink udpAuditSink;
+    private int auditUdpPort;
+    private String auditAppName;
 
     private ByteRulesRuntime(
             DynamicRuleManager ruleManager,
             ReloadPolicy reloadPolicy,
             boolean jmxEnabled,
-            long debounceMillis) {
+            long debounceMillis,
+            int auditUdpPort,
+            String auditAppName) {
         this.ruleManager = ruleManager;
         this.reloadPolicy = reloadPolicy;
         this.jmxEnabled = jmxEnabled;
         this.debounceMillis = debounceMillis;
+        this.auditUdpPort = auditUdpPort;
+        this.auditAppName = auditAppName;
     }
 
     static ByteRulesRuntime start(Instrumentation inst, AgentConfig config) {
@@ -49,12 +59,17 @@ final class ByteRulesRuntime {
                 manager,
                 config.getReloadPolicy(),
                 config.isJmxEnabled(),
-                config.getDebounceMillis());
+                config.getDebounceMillis(),
+                config.getAuditUdpPort(),
+                config.getAuditAppName());
         if (config.getReloadPolicy() == ReloadPolicy.WATCH) {
             runtime.watchService = runtime.startWatcher(config.getBundlePaths(), config.getDebounceMillis());
         }
         if (config.isJmxEnabled()) {
             ByteRulesJmxRegistrar.register();
+        }
+        if (config.isAuditUdpEnabled()) {
+            runtime.startAndRegisterUdpSink(config.getAuditUdpPort(), config.getAuditAppName());
         }
         System.setProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY, "true");
         return runtime;
@@ -92,12 +107,17 @@ final class ByteRulesRuntime {
                     && config.getReloadPolicy() != ReloadPolicy.MANUAL;
             boolean jmxChangeAttempted = config.isJmxExplicit()
                     && config.isJmxEnabled() != this.jmxEnabled;
-            if (bundlesChanged || policyChangeAttempted || jmxChangeAttempted) {
+            boolean auditPortChangeAttempted = config.isAuditUdpPortExplicit()
+                    && config.getAuditUdpPort() != this.auditUdpPort;
+            boolean auditAppChangeAttempted = config.isAuditAppNameExplicit()
+                    && !Objects.equals(config.getAuditAppName(), this.auditAppName);
+            boolean auditUdpChangeAttempted = auditPortChangeAttempted || auditAppChangeAttempted;
+            if (bundlesChanged || policyChangeAttempted || jmxChangeAttempted || auditUdpChangeAttempted) {
                 LOGGER.log(
                         Level.WARNING,
                         "ByteRules reconfiguration rejected under reload=MANUAL "
-                                + "(bundlesChanged={0}, policyChangeAttempted={1}, jmxChangeAttempted={2})",
-                        new Object[]{bundlesChanged, policyChangeAttempted, jmxChangeAttempted});
+                                + "(bundlesChanged={0}, policyChangeAttempted={1}, jmxChangeAttempted={2}, auditUdpChangeAttempted={3})",
+                        new Object[]{bundlesChanged, policyChangeAttempted, jmxChangeAttempted, auditUdpChangeAttempted});
                 return;
             }
             reloadExistingBundles();
@@ -144,6 +164,23 @@ final class ByteRulesRuntime {
                 ByteRulesJmxRegistrar.unregister();
             }
         }
+
+        int nextAuditPort = this.auditUdpPort;
+        if (config.isAuditUdpPortExplicit()) {
+            nextAuditPort = config.getAuditUdpPort();
+        }
+        String nextAuditAppName = this.auditAppName;
+        if (config.isAuditAppNameExplicit()) {
+            nextAuditAppName = config.getAuditAppName();
+        }
+        if (nextAuditPort != this.auditUdpPort || !Objects.equals(nextAuditAppName, this.auditAppName)) {
+            stopAndUnregisterUdpSink();
+            this.auditUdpPort = nextAuditPort;
+            this.auditAppName = nextAuditAppName;
+            if (this.auditUdpPort > AgentConfig.NO_AUDIT_UDP_PORT) {
+                startAndRegisterUdpSink(this.auditUdpPort, this.auditAppName);
+            }
+        }
     }
 
     synchronized void shutdown() {
@@ -151,11 +188,34 @@ final class ByteRulesRuntime {
             watchService.stop();
             watchService = null;
         }
+        stopAndUnregisterUdpSink();
         if (this.jmxEnabled) {
             ByteRulesJmxRegistrar.unregister();
         }
         ruleManager.shutdown();
         System.clearProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY);
+    }
+
+    private void startAndRegisterUdpSink(int port, String appName) {
+        try {
+            UdpAuditSink sink = new UdpAuditSink(port, appName);
+            sink.start();
+            RuleDispatcher.addAuditSink(sink);
+            this.udpAuditSink = sink;
+        } catch (RuntimeException ex) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "Failed to start UDP audit sink on 127.0.0.1:" + port + "; continuing without UDP audit",
+                    ex);
+        }
+    }
+
+    private void stopAndUnregisterUdpSink() {
+        if (this.udpAuditSink != null) {
+            RuleDispatcher.removeAuditSink(this.udpAuditSink);
+            this.udpAuditSink.close();
+            this.udpAuditSink = null;
+        }
     }
 
     private DebouncedWatchService startWatcher(List<Path> bundlePaths, long debounceMillis) {

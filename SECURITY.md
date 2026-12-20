@@ -41,3 +41,7 @@ ByteRules is designed with defense-in-depth for rule evaluation and bundle loadi
    - `reload=watch` (default) enables `DebouncedWatchService` and dynamic `agentmain` reconfiguration for local development or ConfigMap-driven hot-reload.
    - `reload=manual` disables file watching and restricts `agentmain` re-attach strictly to reloading the originally configured bundle paths, refusing attempts to swap paths, enable watching, or alter JMX settings.
    - `reload=none` disables file watching and rejects all `agentmain` reload/reconfiguration calls after initial startup. For maximum production immutability, combine `reload=none` (and optionally `jmx=false`) with read-only bundle volume mounts and the JVM flag `-XX:+DisableAttachMechanism`.
+8. **Opt-In Loopback-Only UDP Audit Tap (`auditUdpPort` / `auditAppName`)**
+   - The UDP audit sink is disabled by default and only accepts a port number (`1..65535`), hardcoding the destination to `127.0.0.1` so audit telemetry (which may contain SQL snippets, usernames, or method signatures) cannot be directed to remote hosts.
+   - Events are queued into a bounded non-blocking `ArrayBlockingQueue` (capacity `1024`) and sent on a single daemon thread wrapped in `RuleDispatcher.runAsAgent(...)`, ensuring instrumented application threads never block and `java.net.DatagramSocket` rules cannot cause infinite recursion.
+   - Under `reload=manual` and `reload=none`, `agentmain` attempts to alter `auditUdpPort` or `auditAppName` are rejected.
