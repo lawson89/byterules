@@ -18,6 +18,7 @@
     <properties>
         <flatlaf.version>3.8</flatlaf.version>
         <gson.version>2.15.0</gson.version>
+        <rsyntaxtextarea.version>3.6.3</rsyntaxtextarea.version>
         <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
     </properties>
 
@@ -40,6 +41,11 @@
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
             <version>${gson.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.fifesoft</groupId>
+            <artifactId>rsyntaxtextarea</artifactId>
+            <version>${rsyntaxtextarea.version}</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

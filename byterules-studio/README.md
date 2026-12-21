@@ -35,6 +35,11 @@ ByteRules Studio binds strictly to `127.0.0.1` on the configured port and receiv
 
 ## Features
 
-- **Light / Dark Theme**: Toggle between FlatLaf Light and Dark themes from the toolbar or `View` menu (persisted via `java.util.prefs.Preferences`).
-- **Bundle Explorer**: Add/remove bundle root directories, toggle **Test Mode**, browse bundles and rules in a tree, inspect structured `BundleMetadata`, `RuleDefinition`, and `TargetMatcherSpec` details alongside read-only source previews (`bundle.toml`, `.java`, `.jexl`, inline `expr`), and run asynchronous `BundleValidator` checks.
+- **Light / Dark Theme**: Toggle between FlatLaf Light and Dark themes from the toolbar or `View` menu (persisted via `java.util.prefs.Preferences`). All open `RSyntaxTextArea` editor tabs synchronize live with `default.xml` / `dark.xml`.
+- **Bundle Explorer**: Add/remove bundle root directories, toggle **Test Mode**, browse bundles and rules in a tree, inspect structured `BundleMetadata`, `RuleDefinition`, and `TargetMatcherSpec` details alongside source previews, double-click or right-click (**Edit in Authoring** / **Test Rule...**), and run asynchronous `BundleValidator` checks.
+- **Scaffolding Wizards**:
+  - **New Bundle...**: Creates a schema-valid `bundle.toml` (`SECURITY`/`TEST` mode, `BLOCK`/`AUDIT`/`INJECT` action), `handlers/`, `scripts/`, and an optional starter rule with path-traversal and overwrite protection.
+  - **New Rule...**: Appends a new `[[rules]]` entry to a loaded bundle and generates starter `handlers/<ClassName>.java` (`AbstractRuleHandler` with Janino explicit-cast notes), `scripts/<ruleId>.jexl`, or inline `expr`.
+- **Rule Authoring Workbench**: Multi-tab `RSyntaxTextArea` editor with syntax highlighting (`.java`, `.jexl`, `.toml`), line numbers, Java code folding, bracket matching, undo/redo, dirty `*` indicators, unsaved-changes prompts on tab close/exit, collapsible Find bar (`Ctrl/Cmd+F`), Save (`Ctrl/Cmd+S`), Save All, Revert, and a bottom **Problems** table with click-to-jump diagnostics for TOML, Janino, and JEXL errors.
+- **Dry-Run Rule Tester**: Compile and invoke any rule in-process against synthetic arguments (`STRING`, `INT`, `LONG`, `DOUBLE`, `BOOLEAN`, `NULL`, `JSON`), return values, `RuleContext` user, and attributes with isolated `AuditEvent` capture, background timeout protection (5 s), and structured `ALLOWED` / `BLOCKED` / `RETURN_OVERRIDDEN` / error output.
 - **Live Audit Viewer**: Listen on `127.0.0.1:<port>`, filter live events by `Action`, `App / PID`, or free-text search, pause/resume with bounded buffering, auto-scroll a 10,000-event ring-buffer table, inspect full event fields (with `[TRUNCATED]` indicator and **Copy JSON**), and export filtered events to **CSV** or **JSONL**.

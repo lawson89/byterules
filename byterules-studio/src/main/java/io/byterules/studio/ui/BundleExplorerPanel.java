@@ -2,6 +2,7 @@ package io.byterules.studio.ui;
 
 import io.byterules.agent.config.BundleMetadata;
 import io.byterules.agent.config.HandlerSource;
+import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.TargetMatcherSpec;
@@ -16,7 +17,9 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
@@ -36,12 +39,16 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Bundle Explorer & asynchronous validation tab.
@@ -54,6 +61,10 @@ public final class BundleExplorerPanel extends JPanel {
     private final JButton addDirButton = new JButton("Add Directory...");
     private final JButton removeDirButton = new JButton("Remove Directory");
     private final JButton revalidateButton = new JButton("Revalidate");
+    private final JButton newBundleButton = new JButton("New Bundle...");
+    private final JButton newRuleButton = new JButton("New Rule...");
+    private final JButton editInAuthoringButton = new JButton("Edit in Authoring");
+    private final JButton testRuleButton = new JButton("Test Rule...");
     private final JCheckBox testModeCheckbox = new JCheckBox("Test Mode");
 
     private final DefaultMutableTreeNode rootNode = new DefaultMutableTreeNode("Bundles");
@@ -66,7 +77,13 @@ public final class BundleExplorerPanel extends JPanel {
     private final JTextArea diagnosticsArea = new JTextArea();
 
     private SwingWorker<BundleWorkspaceSnapshot, Void> activeWorker;
+    private BundleWorkspaceSnapshot latestSnapshot;
     private Runnable stateChangeListener;
+    private Consumer<BundleWorkspaceSnapshot> snapshotListener;
+    private Consumer<Path> openFileListener;
+    private BiConsumer<Path, String> testRuleListener;
+    private Runnable newBundleListener;
+    private Runnable newRuleListener;
 
     public BundleExplorerPanel(List<Path> initialRoots, boolean initialTestMode) {
         this(new BundleExplorerService(), initialRoots, initialTestMode);
@@ -103,6 +120,10 @@ public final class BundleExplorerPanel extends JPanel {
         controlBar.add(addDirButton);
         controlBar.add(removeDirButton);
         controlBar.add(revalidateButton);
+        controlBar.add(newBundleButton);
+        controlBar.add(newRuleButton);
+        controlBar.add(editInAuthoringButton);
+        controlBar.add(testRuleButton);
         controlBar.add(testModeCheckbox);
         add(controlBar, BorderLayout.NORTH);
 
@@ -186,12 +207,107 @@ public final class BundleExplorerPanel extends JPanel {
             }
         });
 
+        newBundleButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (newBundleListener != null) {
+                    newBundleListener.run();
+                }
+            }
+        });
+
+        newRuleButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (newRuleListener != null) {
+                    newRuleListener.run();
+                }
+            }
+        });
+
+        editInAuthoringButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                editSelectedNodeInAuthoring();
+            }
+        });
+
+        testRuleButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                testSelectedRule();
+            }
+        });
+
         bundleTree.addTreeSelectionListener(new TreeSelectionListener() {
             @Override
             public void valueChanged(TreeSelectionEvent e) {
                 updateInspectorFromSelection();
+                updateSelectionActionButtons();
             }
         });
+
+        bundleTree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && !e.isPopupTrigger()) {
+                    editSelectedNodeInAuthoring();
+                }
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                maybeShowTreePopup(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                maybeShowTreePopup(e);
+            }
+        });
+        updateSelectionActionButtons();
+    }
+
+    private void maybeShowTreePopup(MouseEvent e) {
+        if (!e.isPopupTrigger()) {
+            return;
+        }
+        int row = bundleTree.getRowForLocation(e.getX(), e.getY());
+        if (row >= 0) {
+            bundleTree.setSelectionRow(row);
+        }
+        JPopupMenu popup = new JPopupMenu();
+        JMenuItem editItem = new JMenuItem("Edit in Authoring");
+        editItem.setEnabled(resolveSelectedEditableFile() != null);
+        editItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent ev) {
+                editSelectedNodeInAuthoring();
+            }
+        });
+        JMenuItem testItem = new JMenuItem("Test Rule...");
+        testItem.setEnabled(getSelectedRule() != null);
+        testItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent ev) {
+                testSelectedRule();
+            }
+        });
+        JMenuItem addRuleItem = new JMenuItem("New Rule...");
+        addRuleItem.setEnabled(newRuleListener != null);
+        addRuleItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent ev) {
+                if (newRuleListener != null) {
+                    newRuleListener.run();
+                }
+            }
+        });
+        popup.add(editItem);
+        popup.add(testItem);
+        popup.addSeparator();
+        popup.add(addRuleItem);
+        popup.show(bundleTree, e.getX(), e.getY());
     }
 
     public void addDirectoryViaChooser() {
@@ -268,6 +384,7 @@ public final class BundleExplorerPanel extends JPanel {
     }
 
     private void applySnapshot(BundleWorkspaceSnapshot snapshot) {
+        this.latestSnapshot = snapshot;
         rootNode.removeAllChildren();
         for (BundleEntry entry : snapshot.getEntries()) {
             DefaultMutableTreeNode bundleNode = new DefaultMutableTreeNode(new BundleTreeNode(entry));
@@ -315,6 +432,10 @@ public final class BundleExplorerPanel extends JPanel {
         }
         diagnosticsArea.setCaretPosition(0);
         updateInspectorFromSelection();
+        updateSelectionActionButtons();
+        if (snapshotListener != null) {
+            snapshotListener.accept(snapshot);
+        }
     }
 
     private void updateInspectorFromSelection() {
@@ -417,8 +538,125 @@ public final class BundleExplorerPanel extends JPanel {
         return testModeCheckbox.isSelected();
     }
 
+    public void addBundleRootAndRevalidate(Path bundlePath) {
+        if (bundlePath == null) {
+            return;
+        }
+        Path normalized = bundlePath.toAbsolutePath().normalize();
+        addRootPathIfAbsent(normalized);
+        rootPathsCombo.setSelectedItem(normalized);
+        refreshDirectoryControls();
+        notifyStateChanged();
+        revalidateBundles();
+    }
+
+    public BundleWorkspaceSnapshot getLatestSnapshot() {
+        return latestSnapshot;
+    }
+
+    public Path getSelectedBundleDirectory() {
+        Object selected = bundleTree.getLastSelectedPathComponent();
+        if (!(selected instanceof DefaultMutableTreeNode)) {
+            return null;
+        }
+        Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
+        if (userObject instanceof BundleTreeNode) {
+            return ((BundleTreeNode) userObject).entry.getSourcePath();
+        }
+        if (userObject instanceof RuleTreeNode) {
+            return ((RuleTreeNode) userObject).parentEntry.getSourcePath();
+        }
+        return null;
+    }
+
+    public RuleDefinition getSelectedRule() {
+        Object selected = bundleTree.getLastSelectedPathComponent();
+        if (!(selected instanceof DefaultMutableTreeNode)) {
+            return null;
+        }
+        Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
+        if (userObject instanceof RuleTreeNode) {
+            return ((RuleTreeNode) userObject).rule;
+        }
+        return null;
+    }
+
+    private Path resolveSelectedEditableFile() {
+        Object selected = bundleTree.getLastSelectedPathComponent();
+        if (!(selected instanceof DefaultMutableTreeNode)) {
+            return null;
+        }
+        Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
+        if (userObject instanceof BundleTreeNode) {
+            BundleEntry entry = ((BundleTreeNode) userObject).entry;
+            if (entry.getManifestPath() != null) {
+                return entry.getManifestPath();
+            }
+            if (entry.getSourcePath() != null) {
+                return entry.getSourcePath().resolve("bundle.toml");
+            }
+            return null;
+        }
+        if (userObject instanceof RuleTreeNode) {
+            RuleTreeNode ruleNode = (RuleTreeNode) userObject;
+            HandlerSource hs = ruleNode.rule.getHandlerSource();
+            if (hs != null && (hs.getType() == HandlerSourceType.JAVA_FILE
+                    || hs.getType() == HandlerSourceType.JEXL_SCRIPT)
+                    && hs.getResolvedPath() != null) {
+                return hs.getResolvedPath();
+            }
+            if (ruleNode.parentEntry.getManifestPath() != null) {
+                return ruleNode.parentEntry.getManifestPath();
+            }
+            if (ruleNode.parentEntry.getSourcePath() != null) {
+                return ruleNode.parentEntry.getSourcePath().resolve("bundle.toml");
+            }
+        }
+        return null;
+    }
+
+    private void editSelectedNodeInAuthoring() {
+        Path file = resolveSelectedEditableFile();
+        if (file != null && openFileListener != null) {
+            openFileListener.accept(file);
+        }
+    }
+
+    private void testSelectedRule() {
+        RuleDefinition rule = getSelectedRule();
+        Path bundleDir = getSelectedBundleDirectory();
+        if (rule != null && testRuleListener != null) {
+            testRuleListener.accept(bundleDir, rule.getQualifiedId());
+        }
+    }
+
+    private void updateSelectionActionButtons() {
+        editInAuthoringButton.setEnabled(resolveSelectedEditableFile() != null);
+        testRuleButton.setEnabled(getSelectedRule() != null);
+    }
+
     public void setStateChangeListener(Runnable stateChangeListener) {
         this.stateChangeListener = stateChangeListener;
+    }
+
+    public void setSnapshotListener(Consumer<BundleWorkspaceSnapshot> snapshotListener) {
+        this.snapshotListener = snapshotListener;
+    }
+
+    public void setOpenFileListener(Consumer<Path> openFileListener) {
+        this.openFileListener = openFileListener;
+    }
+
+    public void setTestRuleListener(BiConsumer<Path, String> testRuleListener) {
+        this.testRuleListener = testRuleListener;
+    }
+
+    public void setNewBundleListener(Runnable newBundleListener) {
+        this.newBundleListener = newBundleListener;
+    }
+
+    public void setNewRuleListener(Runnable newRuleListener) {
+        this.newRuleListener = newRuleListener;
     }
 
     private void notifyStateChanged() {

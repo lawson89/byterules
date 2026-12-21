@@ -4,6 +4,10 @@ import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import io.byterules.studio.StudioPreferences;
+import io.byterules.studio.authoring.BundleScaffolder;
+import io.byterules.studio.authoring.ScaffoldResult;
+import io.byterules.studio.bundles.BundleEntry;
+import io.byterules.studio.bundles.BundleWorkspaceSnapshot;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -13,6 +17,7 @@ import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JToolBar;
 import java.awt.BorderLayout;
@@ -22,8 +27,11 @@ import java.awt.event.ActionListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Main Swing + FlatLaf frame for ByteRules Studio.
@@ -31,8 +39,12 @@ import java.util.Objects;
 public final class StudioMainFrame extends JFrame {
 
     private final StudioPreferences preferences;
+    private final BundleScaffolder scaffolder = new BundleScaffolder();
     private final BundleExplorerPanel bundleExplorerPanel;
+    private final RuleAuthoringPanel ruleAuthoringPanel;
+    private final DryRunTesterPanel dryRunTesterPanel;
     private final LiveAuditViewerPanel liveAuditViewerPanel;
+    private final JTabbedPane tabbedPane = new JTabbedPane();
     private final JLabel udpStatusLabel = new JLabel();
     private final JButton themeToggleButton = new JButton();
 
@@ -48,11 +60,17 @@ public final class StudioMainFrame extends JFrame {
         this.preferences = Objects.requireNonNull(preferences, "preferences must not be null");
         this.darkTheme = initialDarkTheme;
 
-        setPreferredSize(new Dimension(1280, 820));
-        setMinimumSize(new Dimension(960, 600));
+        setPreferredSize(new Dimension(1320, 840));
+        setMinimumSize(new Dimension(980, 620));
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
 
         this.bundleExplorerPanel = new BundleExplorerPanel(initialBundlePaths, initialTestMode);
+        this.ruleAuthoringPanel = new RuleAuthoringPanel();
+        this.ruleAuthoringPanel.setWorkspaceState(
+                bundleExplorerPanel.getRootPaths(),
+                bundleExplorerPanel.isTestModeEnabled());
+        this.ruleAuthoringPanel.applyTheme(darkTheme);
+        this.dryRunTesterPanel = new DryRunTesterPanel();
         this.liveAuditViewerPanel = new LiveAuditViewerPanel(initialUdpPort);
 
         initMenuBar();
@@ -78,11 +96,39 @@ public final class StudioMainFrame extends JFrame {
         JMenuBar menuBar = new JMenuBar();
 
         JMenu fileMenu = new JMenu("File");
+        JMenuItem newBundleItem = new JMenuItem("New Bundle...");
+        newBundleItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                openNewBundleWizard();
+            }
+        });
+        JMenuItem newRuleItem = new JMenuItem("New Rule...");
+        newRuleItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                openNewRuleWizard();
+            }
+        });
         JMenuItem openDirItem = new JMenuItem("Open Bundle Directory...");
         openDirItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 bundleExplorerPanel.addDirectoryViaChooser();
+            }
+        });
+        JMenuItem saveItem = new JMenuItem("Save");
+        saveItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                ruleAuthoringPanel.saveActiveTab();
+            }
+        });
+        JMenuItem saveAllItem = new JMenuItem("Save All");
+        saveAllItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                ruleAuthoringPanel.saveAllTabs();
             }
         });
         JMenuItem revalidateItem = new JMenuItem("Refresh / Revalidate Bundles");
@@ -99,7 +145,12 @@ public final class StudioMainFrame extends JFrame {
                 shutdown();
             }
         });
+        fileMenu.add(newBundleItem);
+        fileMenu.add(newRuleItem);
+        fileMenu.addSeparator();
         fileMenu.add(openDirItem);
+        fileMenu.add(saveItem);
+        fileMenu.add(saveAllItem);
         fileMenu.add(revalidateItem);
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
@@ -159,11 +210,35 @@ public final class StudioMainFrame extends JFrame {
         JToolBar toolBar = new JToolBar();
         toolBar.setFloatable(false);
 
+        JButton newBundleButton = new JButton("New Bundle...");
+        newBundleButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                openNewBundleWizard();
+            }
+        });
+
+        JButton newRuleButton = new JButton("New Rule...");
+        newRuleButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                openNewRuleWizard();
+            }
+        });
+
         JButton openBundleButton = new JButton("Open Bundle Directory");
         openBundleButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 bundleExplorerPanel.addDirectoryViaChooser();
+            }
+        });
+
+        JButton saveAllButton = new JButton("Save All");
+        saveAllButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                ruleAuthoringPanel.saveAllTabs();
             }
         });
 
@@ -184,7 +259,11 @@ public final class StudioMainFrame extends JFrame {
 
         udpStatusLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
 
+        toolBar.add(newBundleButton);
+        toolBar.add(newRuleButton);
+        toolBar.addSeparator();
         toolBar.add(openBundleButton);
+        toolBar.add(saveAllButton);
         toolBar.add(revalidateButton);
         toolBar.addSeparator();
         toolBar.add(themeToggleButton);
@@ -195,8 +274,9 @@ public final class StudioMainFrame extends JFrame {
     }
 
     private void initTabs() {
-        JTabbedPane tabbedPane = new JTabbedPane();
         tabbedPane.addTab("Bundle Explorer", bundleExplorerPanel);
+        tabbedPane.addTab("Rule Authoring", ruleAuthoringPanel);
+        tabbedPane.addTab("Dry-Run Tester", dryRunTesterPanel);
         tabbedPane.addTab("Live Audit Viewer", liveAuditViewerPanel);
         add(tabbedPane, BorderLayout.CENTER);
     }
@@ -211,10 +291,154 @@ public final class StudioMainFrame extends JFrame {
         bundleExplorerPanel.setStateChangeListener(new Runnable() {
             @Override
             public void run() {
-                preferences.setBundlePaths(bundleExplorerPanel.getRootPaths());
-                preferences.setTestModeEnabled(bundleExplorerPanel.isTestModeEnabled());
+                List<Path> roots = bundleExplorerPanel.getRootPaths();
+                boolean testMode = bundleExplorerPanel.isTestModeEnabled();
+                preferences.setBundlePaths(roots);
+                preferences.setTestModeEnabled(testMode);
+                ruleAuthoringPanel.setWorkspaceState(roots, testMode);
             }
         });
+        bundleExplorerPanel.setSnapshotListener(new Consumer<BundleWorkspaceSnapshot>() {
+            @Override
+            public void accept(BundleWorkspaceSnapshot snapshot) {
+                ruleAuthoringPanel.updateDiagnosticsFromSnapshot(snapshot);
+                dryRunTesterPanel.updateWorkspaceSnapshot(snapshot);
+            }
+        });
+        bundleExplorerPanel.setOpenFileListener(new Consumer<Path>() {
+            @Override
+            public void accept(Path file) {
+                ruleAuthoringPanel.openFile(file);
+                tabbedPane.setSelectedComponent(ruleAuthoringPanel);
+            }
+        });
+        bundleExplorerPanel.setTestRuleListener(new BiConsumer<Path, String>() {
+            @Override
+            public void accept(Path bundleDir, String qualifiedRuleId) {
+                dryRunTesterPanel.selectRule(bundleDir, qualifiedRuleId);
+                tabbedPane.setSelectedComponent(dryRunTesterPanel);
+            }
+        });
+        bundleExplorerPanel.setNewBundleListener(new Runnable() {
+            @Override
+            public void run() {
+                openNewBundleWizard();
+            }
+        });
+        bundleExplorerPanel.setNewRuleListener(new Runnable() {
+            @Override
+            public void run() {
+                openNewRuleWizard();
+            }
+        });
+
+        ruleAuthoringPanel.setNewBundleCallback(new Runnable() {
+            @Override
+            public void run() {
+                openNewBundleWizard();
+            }
+        });
+        ruleAuthoringPanel.setNewRuleCallback(new Runnable() {
+            @Override
+            public void run() {
+                openNewRuleWizard();
+            }
+        });
+        ruleAuthoringPanel.setValidationRequestedCallback(new Runnable() {
+            @Override
+            public void run() {
+                bundleExplorerPanel.revalidateBundles();
+            }
+        });
+        ruleAuthoringPanel.setTestRuleCallback(new Runnable() {
+            @Override
+            public void run() {
+                tabbedPane.setSelectedComponent(dryRunTesterPanel);
+            }
+        });
+    }
+
+    private void openNewBundleWizard() {
+        Path initialParent = null;
+        List<Path> roots = bundleExplorerPanel.getRootPaths();
+        if (!roots.isEmpty()) {
+            Path first = roots.get(0);
+            if (first.getParent() != null) {
+                initialParent = first.getParent();
+            } else {
+                initialParent = first;
+            }
+        }
+        ScaffoldResult result = NewBundleDialog.showDialog(this, initialParent, scaffolder);
+        if (result == null) {
+            return;
+        }
+        bundleExplorerPanel.addBundleRootAndRevalidate(result.getBundleDirectory());
+        ruleAuthoringPanel.openFile(result.getManifestFile());
+        tabbedPane.setSelectedComponent(ruleAuthoringPanel);
+    }
+
+    private void openNewRuleWizard() {
+        List<Path> bundleDirs = collectLoadedBundleDirectories();
+        if (bundleDirs.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Load or create a bundle first before adding a rule.",
+                    "No Loaded Bundles",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<Path> dirtyManifests = new ArrayList<>();
+        for (Path bundleDir : bundleDirs) {
+            Path manifest = bundleDir.resolve("bundle.toml");
+            if (ruleAuthoringPanel.isFileDirty(manifest)) {
+                dirtyManifests.add(manifest);
+            }
+        }
+        if (!dirtyManifests.isEmpty()) {
+            int choice = JOptionPane.showConfirmDialog(
+                    this,
+                    "One or more open bundle.toml files have unsaved changes. "
+                            + "Save them before running the New Rule wizard?",
+                    "Unsaved bundle.toml Changes",
+                    JOptionPane.YES_NO_CANCEL_OPTION,
+                    JOptionPane.WARNING_MESSAGE);
+            if (choice == JOptionPane.CANCEL_OPTION || choice == JOptionPane.CLOSED_OPTION) {
+                return;
+            }
+            if (choice == JOptionPane.YES_OPTION) {
+                for (Path dirtyManifest : dirtyManifests) {
+                    if (!ruleAuthoringPanel.saveFile(dirtyManifest)) {
+                        return;
+                    }
+                }
+            }
+        }
+        Path preselected = bundleExplorerPanel.getSelectedBundleDirectory();
+        ScaffoldResult result = NewRuleDialog.showDialog(this, bundleDirs, preselected, scaffolder);
+        if (result == null) {
+            return;
+        }
+        bundleExplorerPanel.revalidateBundles();
+        ruleAuthoringPanel.reloadIfOpenAndClean(result.getManifestFile());
+        ruleAuthoringPanel.openFile(result.getManifestFile());
+        if (result.getCreatedHandlerOrScriptFile() != null) {
+            ruleAuthoringPanel.openFile(result.getCreatedHandlerOrScriptFile());
+        }
+        tabbedPane.setSelectedComponent(ruleAuthoringPanel);
+    }
+
+    private List<Path> collectLoadedBundleDirectories() {
+        List<Path> dirs = new ArrayList<>();
+        BundleWorkspaceSnapshot snapshot = bundleExplorerPanel.getLatestSnapshot();
+        if (snapshot != null) {
+            for (BundleEntry entry : snapshot.getEntries()) {
+                if (entry.getSourcePath() != null && !dirs.contains(entry.getSourcePath())) {
+                    dirs.add(entry.getSourcePath());
+                }
+            }
+        }
+        return dirs;
     }
 
     private void toggleTheme() {
@@ -225,6 +449,7 @@ public final class StudioMainFrame extends JFrame {
             FlatLightLaf.setup();
         }
         FlatLaf.updateUI();
+        ruleAuthoringPanel.applyTheme(darkTheme);
         preferences.setDarkTheme(darkTheme);
         updateThemeButtonText();
     }
@@ -242,6 +467,9 @@ public final class StudioMainFrame extends JFrame {
     }
 
     public void shutdown() {
+        if (!ruleAuthoringPanel.confirmCloseAllDirtyTabs(this)) {
+            return;
+        }
         liveAuditViewerPanel.stopListeningAndTimer();
         preferences.setDarkTheme(darkTheme);
         preferences.setBundlePaths(bundleExplorerPanel.getRootPaths());
