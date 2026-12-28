@@ -10,6 +10,7 @@ import org.tomlj.TomlTable;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDate;
@@ -239,6 +240,7 @@ public final class BundleLoader {
         BundleMetadata metadata = parseBundleMetadata(bundleTable, normalizedBaseDir);
 
         List<RuleDefinition> activeRules = new ArrayList<>();
+        List<RuleDefinition> skippedRules = new ArrayList<>();
         if (result.contains("rules")) {
             if (!result.isArray("rules")) {
                 throw new RuleConfigException("Top-level 'rules' must be a TOML array of tables ([[rules]])");
@@ -254,6 +256,7 @@ public final class BundleLoader {
                 TomlTable table = (TomlTable) rawElement;
                 RuleDefinition rule = parseRuleTable(table, i, normalizedBaseDir, metadata, seenRuleIds);
                 if (rule.getMode() == RuleMode.TEST && !testModeEnabled) {
+                    skippedRules.add(rule);
                     LOGGER.log(
                             Level.FINE,
                             "Skipping TEST rule '{0}' because -D{1}=true is not enabled",
@@ -264,7 +267,7 @@ public final class BundleLoader {
             }
         }
 
-        return new RuleBundle(normalizedBaseDir, manifestFile, metadata, activeRules);
+        return new RuleBundle(normalizedBaseDir, manifestFile, metadata, activeRules, skippedRules);
     }
 
     private BundleMetadata parseBundleMetadata(TomlTable table, Path baseDirectory) {
@@ -562,7 +565,13 @@ public final class BundleLoader {
             String label,
             Path baseDirectory,
             TomlPosition position) {
-        Path path = Paths.get(rawPath);
+        final Path path;
+        try {
+            path = Paths.get(rawPath);
+        } catch (InvalidPathException e) {
+            throw new RuleConfigException(
+                    "Key '" + key + "' is not a valid path in " + label + formatPosition(position), e);
+        }
         if (path.isAbsolute()) {
             throw new RuleConfigException(
                     "Key '" + key + "' must be a relative path within the bundle directory in "
@@ -581,8 +590,79 @@ public final class BundleLoader {
                         "Key '" + key + "' escapes bundle directory '" + baseDirectory + "' in "
                                 + label + formatPosition(position));
             }
+            if (Files.exists(baseDirectory)) {
+                verifyRealPathContainment(baseDirectory, resolved, key, label, position);
+            }
         }
         return normalized;
+    }
+
+    private static void verifyRealPathContainment(
+            Path baseDirectory,
+            Path resolved,
+            String key,
+            String label,
+            TomlPosition position) {
+        try {
+            Path realBase = baseDirectory.toRealPath();
+            if (Files.exists(resolved)) {
+                Path realResolved = resolved.toRealPath();
+                if (!realResolved.startsWith(realBase)) {
+                    throw new RuleConfigException(
+                            "Key '" + key + "' escapes bundle directory '" + baseDirectory
+                                    + "' via symbolic link in " + label + formatPosition(position));
+                }
+            } else if (Files.isSymbolicLink(resolved)) {
+                Path parentReal = resolveNearestExistingAncestorRealPath(
+                        baseDirectory, resolved.getParent(), realBase, key, label, position);
+                Path linkTarget = Files.readSymbolicLink(resolved);
+                Path targetCandidate;
+                if (linkTarget.isAbsolute()) {
+                    targetCandidate = linkTarget.normalize();
+                } else {
+                    targetCandidate = parentReal.resolve(linkTarget).normalize();
+                }
+                if (!targetCandidate.startsWith(realBase)) {
+                    throw new RuleConfigException(
+                            "Key '" + key + "' escapes bundle directory '" + baseDirectory
+                                    + "' via symbolic link in " + label + formatPosition(position));
+                }
+            } else {
+                resolveNearestExistingAncestorRealPath(
+                        baseDirectory, resolved.getParent(), realBase, key, label, position);
+            }
+        } catch (IOException e) {
+            throw new RuleConfigException(
+                    "Failed to verify real path containment for key '" + key + "' in "
+                            + label + formatPosition(position),
+                    e);
+        }
+    }
+
+    private static Path resolveNearestExistingAncestorRealPath(
+            Path baseDirectory,
+            Path startAncestor,
+            Path realBase,
+            String key,
+            String label,
+            TomlPosition position) throws IOException {
+        Path ancestor = startAncestor;
+        while (ancestor != null && ancestor.startsWith(baseDirectory)) {
+            if (Files.exists(ancestor)) {
+                Path realAncestor = ancestor.toRealPath();
+                if (!realAncestor.startsWith(realBase)) {
+                    throw new RuleConfigException(
+                            "Key '" + key + "' escapes bundle directory '" + baseDirectory
+                                    + "' via symbolic link in " + label + formatPosition(position));
+                }
+                return realAncestor;
+            }
+            if (ancestor.equals(baseDirectory)) {
+                break;
+            }
+            ancestor = ancestor.getParent();
+        }
+        return realBase;
     }
 
     private static Path resolveContainedPath(

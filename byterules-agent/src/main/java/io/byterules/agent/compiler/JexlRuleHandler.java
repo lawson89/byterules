@@ -114,6 +114,9 @@ public final class JexlRuleHandler implements RuleHandler {
             if (exitPhase && ctx.returnValueOverrideCount() == overridesBefore && result != null) {
                 ctx.setReturnValue(result);
             }
+            if (exitPhase && ctx.returnValueOverrideCount() > overridesBefore) {
+                ctx.audit(RuleMetadata.ACTION_INJECT, rule.getEffectiveMessage());
+            }
             return;
         }
         String message = resolveViolationMessage(result);

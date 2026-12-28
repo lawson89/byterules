@@ -50,9 +50,18 @@ final class ByteBuddyInstrumentationEngine {
             "io.byterules.agent.",
             "io.byterules.shaded.",
             "io.byterules.bootstrap.",
+            "io.byterules.studio.",
             "net.bytebuddy.",
-            "jdk.internal.reflect.",
-            "sun.reflect."));
+            "java.lang.invoke.",
+            "jdk.internal.",
+            "sun.reflect.",
+            "sun.misc.",
+            "com.sun.proxy.",
+            "jdk.proxy"));
+    private static final List<String> IGNORED_NAME_SUBSTRINGS = Collections.unmodifiableList(Arrays.asList(
+            "$$ByteBuddy$$",
+            "$ByteBuddy$",
+            "$$Lambda"));
 
     private final Instrumentation instrumentation;
     private final AtomicLong retransformationCount = new AtomicLong(0L);
@@ -502,10 +511,13 @@ final class ByteBuddyInstrumentationEngine {
         return entries;
     }
 
-    private static ElementMatcher.Junction<TypeDescription> createIgnoreMatcher() {
+    static ElementMatcher.Junction<TypeDescription> createIgnoreMatcher() {
         ElementMatcher.Junction<TypeDescription> matcher = ElementMatchers.isSynthetic();
         for (String prefix : IGNORED_PACKAGE_PREFIXES) {
             matcher = matcher.or(ElementMatchers.nameStartsWith(prefix));
+        }
+        for (String substring : IGNORED_NAME_SUBSTRINGS) {
+            matcher = matcher.or(ElementMatchers.nameContains(substring));
         }
         return matcher;
     }
@@ -514,13 +526,24 @@ final class ByteBuddyInstrumentationEngine {
         if (clazz == null || clazz.isArray() || clazz.isPrimitive() || clazz.isSynthetic()) {
             return true;
         }
-        String name = clazz.getName();
+        return isIgnoredTypeName(clazz.getName());
+    }
+
+    static boolean isIgnoredTypeName(String typeName) {
+        if (typeName == null) {
+            return true;
+        }
         for (String prefix : IGNORED_PACKAGE_PREFIXES) {
-            if (name.startsWith(prefix)) {
+            if (typeName.startsWith(prefix)) {
                 return true;
             }
         }
-        return name.contains("$$ByteBuddy$$") || name.contains("$ByteBuddy$");
+        for (String substring : IGNORED_NAME_SUBSTRINGS) {
+            if (typeName.contains(substring)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static AgentBuilder.Listener createErrorLoggingListener() {

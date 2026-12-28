@@ -1,6 +1,7 @@
 package io.byterules.agent.config;
 
 import io.byterules.agent.TestResources;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -246,6 +247,60 @@ class BundleLoaderTest {
                 "icon = '../escape.svg'"
         ), tempDir, false));
         assertTrue(traversalIcon.getMessage().contains(".."));
+    }
+
+    @Test
+    void rejectsSymlinksEscapingBundleDirectory(@TempDir Path tempDir) throws Exception {
+        Path bundleDir = Files.createDirectories(tempDir.resolve("bundle"));
+        Path outsideDir = Files.createDirectories(tempDir.resolve("outside"));
+        Path outsideHandler = outsideDir.resolve("Escape.java");
+        Path outsideScript = outsideDir.resolve("escape.jexl");
+        Path outsideIcon = outsideDir.resolve("escape.svg");
+        Files.write(outsideHandler, "class Escape {}".getBytes(StandardCharsets.UTF_8));
+        Files.write(outsideScript, "true".getBytes(StandardCharsets.UTF_8));
+        Files.write(outsideIcon, "<svg/>".getBytes(StandardCharsets.UTF_8));
+
+        Path handlersDir = Files.createDirectories(bundleDir.resolve("handlers"));
+        Path scriptsDir = Files.createDirectories(bundleDir.resolve("scripts"));
+        Path handlerLink = handlersDir.resolve("Escape.java");
+        Path scriptLink = scriptsDir.resolve("escape.jexl");
+        Path iconLink = bundleDir.resolve("icon.svg");
+        Path linkedParent = bundleDir.resolve("linked-dir");
+
+        boolean symlinksSupported = true;
+        try {
+            Files.createSymbolicLink(handlerLink, outsideHandler);
+            Files.createSymbolicLink(scriptLink, outsideScript);
+            Files.createSymbolicLink(iconLink, outsideIcon);
+            Files.createSymbolicLink(linkedParent, outsideDir);
+        } catch (UnsupportedOperationException | SecurityException | java.io.IOException ex) {
+            symlinksSupported = false;
+        }
+        Assumptions.assumeTrue(symlinksSupported, "OS does not allow creating symbolic links in test environment");
+
+        RuleConfigException handlerEx = assertThrows(RuleConfigException.class, () -> loader.parseBundle(String.join("\n",
+                "[bundle]", "id = 'sym'", "name = 'Sym'", "version = '1.0.0'",
+                "[[rules]]", "id = 'r1'", "classes = ['A']", "method = 'm'", "handler = 'handlers/Escape.java'"
+        ), bundleDir, false));
+        assertTrue(handlerEx.getMessage().contains("symbolic link"), handlerEx.getMessage());
+
+        RuleConfigException scriptEx = assertThrows(RuleConfigException.class, () -> loader.parseBundle(String.join("\n",
+                "[bundle]", "id = 'sym'", "name = 'Sym'", "version = '1.0.0'",
+                "[[rules]]", "id = 'r2'", "classes = ['A']", "method = 'm'", "script = 'scripts/escape.jexl'"
+        ), bundleDir, false));
+        assertTrue(scriptEx.getMessage().contains("symbolic link"), scriptEx.getMessage());
+
+        RuleConfigException iconEx = assertThrows(RuleConfigException.class, () -> loader.parseBundle(String.join("\n",
+                "[bundle]", "id = 'sym'", "name = 'Sym'", "version = '1.0.0'",
+                "icon = 'icon.svg'"
+        ), bundleDir, false));
+        assertTrue(iconEx.getMessage().contains("symbolic link"), iconEx.getMessage());
+
+        RuleConfigException parentEx = assertThrows(RuleConfigException.class, () -> loader.parseBundle(String.join("\n",
+                "[bundle]", "id = 'sym'", "name = 'Sym'", "version = '1.0.0'",
+                "[[rules]]", "id = 'r3'", "classes = ['A']", "method = 'm'", "handler = 'linked-dir/Missing.java'"
+        ), bundleDir, false));
+        assertTrue(parentEx.getMessage().contains("symbolic link"), parentEx.getMessage());
     }
 
     @ParameterizedTest(name = "{0}")

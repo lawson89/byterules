@@ -435,4 +435,67 @@ class JexlRuleHandlerTest {
         RuleDispatcher.invokeExit(secondChainedHandler, exitCtx);
         assertEquals("raw:masked:v2", exitCtx.returnValue());
     }
+
+    @Test
+    void emitsInjectAuditEventsOnExitOverridesAndFailsStrictOnTypos(@TempDir Path tempDir) throws Throwable {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.App"), null, null, null, "op");
+        List<String> audits = new ArrayList<>();
+
+        // Auto-return override emits INJECT audit event
+        RuleDefinition autoInject = new RuleDefinition(
+                "test-bundle", "auto-inject", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, "auto-overridden",
+                HandlerSource.jexlExpr("'masked'"));
+        InvocationContext autoCtx = new InvocationContext("App#op", null, new Object[0], "orig", null, audits::add);
+        RuleDispatcher.invokeExit(JexlRuleHandler.compile(autoInject, engine), autoCtx);
+        assertEquals("masked", autoCtx.returnValue());
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).contains("[INJECT]"));
+        assertTrue(audits.get(0).endsWith("auto-overridden"));
+
+        // Explicit ctx.setReturnValue(...) emits INJECT audit event
+        audits.clear();
+        Path explicitScript = tempDir.resolve("explicit-override.jexl");
+        java.nio.file.Files.write(explicitScript,
+                "ctx.setReturnValue('explicit'); return null;".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        RuleDefinition explicitInject = new RuleDefinition(
+                "test-bundle", "explicit-inject", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, "explicit-overridden",
+                HandlerSource.jexlScript("explicit-override.jexl", explicitScript));
+        InvocationContext explicitCtx = new InvocationContext("App#op", null, new Object[0], "orig", null, audits::add);
+        RuleDispatcher.invokeExit(JexlRuleHandler.compile(explicitInject, engine), explicitCtx);
+        assertEquals("explicit", explicitCtx.returnValue());
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).contains("[INJECT]"));
+        assertTrue(audits.get(0).endsWith("explicit-overridden"));
+
+        // Returning null without overriding emits no INJECT audit event
+        audits.clear();
+        RuleDefinition noOpInject = new RuleDefinition(
+                "test-bundle", "noop-inject", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, "should-not-emit",
+                HandlerSource.jexlExpr("null"));
+        InvocationContext noOpCtx = new InvocationContext("App#op", null, new Object[0], "orig", null, audits::add);
+        RuleDispatcher.invokeExit(JexlRuleHandler.compile(noOpInject, engine), noOpCtx);
+        assertEquals("orig", noOpCtx.returnValue());
+        assertTrue(audits.isEmpty());
+
+        // Strict mode throws JexlException on undefined variables and misspelled helper methods
+        RuleDefinition typoVar = new RuleDefinition(
+                "test-bundle", "typo-var", true, target,
+                RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK, "blocked",
+                HandlerSource.jexlExpr("agr0 == 'bad'"));
+        JexlRuleHandler typoVarHandler = JexlRuleHandler.compile(typoVar, engine);
+        assertThrows(JexlException.class, () ->
+                RuleDispatcher.invokeEnter(typoVarHandler, new InvocationContext("App#op", null, new Object[]{"bad"})));
+
+        RuleDefinition typoMethod = new RuleDefinition(
+                "test-bundle", "typo-method", true, target,
+                RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK, "blocked",
+                HandlerSource.jexlExpr("sql.hasInjectionPatern(arg0)"));
+        JexlRuleHandler typoMethodHandler = JexlRuleHandler.compile(typoMethod, engine);
+        assertThrows(JexlException.class, () ->
+                RuleDispatcher.invokeEnter(typoMethodHandler, new InvocationContext("App#op", null, new Object[]{"' OR 1=1"})));
+    }
 }

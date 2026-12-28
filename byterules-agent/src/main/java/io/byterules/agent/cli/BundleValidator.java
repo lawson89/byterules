@@ -11,6 +11,7 @@ import io.byterules.agent.config.RuleConfigException;
 import io.byterules.agent.config.RuleFiles;
 import java.io.File;
 import java.io.PrintStream;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -144,8 +145,14 @@ public final class BundleValidator {
         }
 
         List<Path> bundlePaths = new ArrayList<>(rawPathTokens.size());
-        for (String token : rawPathTokens) {
-            bundlePaths.add(Paths.get(token));
+        try {
+            for (String token : rawPathTokens) {
+                bundlePaths.add(Paths.get(token));
+            }
+        } catch (InvalidPathException ex) {
+            err.println("Error: Invalid path argument: " + ex.getMessage());
+            printUsage(err);
+            return EXIT_USAGE_ERROR;
         }
 
         boolean effectiveTestMode = testModeFlag || BundleLoader.isTestModeEnabled();

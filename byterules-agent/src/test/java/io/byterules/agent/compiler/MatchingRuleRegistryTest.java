@@ -42,6 +42,20 @@ class MatchingRuleRegistryTest {
     }
 
     public static final class OrderService extends BaseService {
+        @Override
+        public String execute(String input) {
+            return "order:" + input;
+        }
+    }
+
+    public static class ParentTarget implements ServiceContract {
+        @Override
+        public String execute(String input) {
+            return "parent:" + input;
+        }
+    }
+
+    public static final class ChildTarget extends ParentTarget {
     }
 
     @Test
@@ -66,12 +80,12 @@ class MatchingRuleRegistryTest {
                 audits::add);
 
         List<RuleHandler> resolved = ruleSet.getRegistry().resolveHandlers(
-                BaseService.class.getName() + "#execute",
+                OrderService.class.getName() + "#execute",
                 ctx);
         assertEquals(3, resolved.size());
 
         List<RuleHandler> cached = ruleSet.getRegistry().resolveHandlers(
-                BaseService.class.getName() + "#execute",
+                OrderService.class.getName() + "#execute",
                 ctx);
         assertEquals(3, cached.size());
 
@@ -264,5 +278,54 @@ class MatchingRuleRegistryTest {
         assertEquals(Collections.singletonList(handler),
                 registry.resolveHandlers(BaseService.class.getName() + "#execute", ctx));
         return new WeakReference<>(registry);
+    }
+
+    @Test
+    void classesMatcherUsesDeclaringClassConsistentlyOnFastAndSlowPaths() {
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "parity", "Parity", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT);
+
+        TargetMatcherSpec childOnly = new TargetMatcherSpec(
+                Collections.singletonList(ChildTarget.class.getName()), null, null, null, "execute");
+        TargetMatcherSpec parentOnly = new TargetMatcherSpec(
+                Collections.singletonList(ParentTarget.class.getName()), null, null, null, "execute");
+        TargetMatcherSpec contractSuper = new TargetMatcherSpec(
+                Collections.emptyList(), ServiceContract.class.getName(), null, null, "execute");
+        TargetMatcherSpec unrelatedParams = new TargetMatcherSpec(
+                Collections.singletonList("com.example.Unrelated"),
+                null, null, null, "other", Collections.singletonList("int"));
+
+        RuleHandler hChild = new RuleHandler() {};
+        RuleHandler hParent = new RuleHandler() {};
+        RuleHandler hSuper = new RuleHandler() {};
+        RuleHandler hUnrelated = new RuleHandler() {};
+
+        List<CompiledRule> fastRules = Arrays.asList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "parity", "child", true, childOnly, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "c",
+                        HandlerSource.jexlExpr("true")), hChild),
+                new CompiledRule(meta, new RuleDefinition(
+                        "parity", "parent", true, parentOnly, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "p",
+                        HandlerSource.jexlExpr("true")), hParent));
+        MatchingRuleRegistry fastRegistry = MatchingRuleRegistry.fromCompiledRules(fastRules);
+
+        List<CompiledRule> slowRules = Arrays.asList(
+                fastRules.get(0),
+                fastRules.get(1),
+                new CompiledRule(meta, new RuleDefinition(
+                        "parity", "super", true, contractSuper, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "s",
+                        HandlerSource.jexlExpr("true")), hSuper),
+                new CompiledRule(meta, new RuleDefinition(
+                        "parity", "unrelated", true, unrelatedParams, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "u",
+                        HandlerSource.jexlExpr("true")), hUnrelated));
+        MatchingRuleRegistry slowRegistry = MatchingRuleRegistry.fromCompiledRules(slowRules);
+
+        ChildTarget childInstance = new ChildTarget();
+        InvocationContext inheritedCtx = new InvocationContext("ParentTarget#execute", childInstance, new Object[]{"x"});
+        String inheritedTargetKey = ParentTarget.class.getName() + "#execute";
+
+        assertEquals(Collections.singletonList(hParent), fastRegistry.resolveHandlers(inheritedTargetKey, inheritedCtx));
+        assertEquals(Arrays.asList(hParent, hSuper), slowRegistry.resolveHandlers(inheritedTargetKey, inheritedCtx));
     }
 }

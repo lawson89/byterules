@@ -311,7 +311,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             Class<?> runtimeClass) {
         if (target.hasClasses()) {
             List<String> classes = target.getClasses();
-            if (classes.contains(declaringClassName) || classes.contains(runtimeClassName)) {
+            if (classes.contains(declaringClassName)) {
                 return true;
             }
         }

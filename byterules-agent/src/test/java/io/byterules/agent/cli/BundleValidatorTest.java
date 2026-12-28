@@ -136,6 +136,10 @@ class BundleValidatorTest {
         CliOutput brokenJexlResult = runValidatorCli("--validate", brokenJexlDir.toString());
         assertEquals(BundleValidator.EXIT_VALIDATION_FAILED, brokenJexlResult.exitCode);
         assertTrue(brokenJexlResult.stderr.contains("Validation failed"), brokenJexlResult.stderr);
+
+        CliOutput invalidPathResult = runValidatorCli("--validate", "bad\u0000path");
+        assertEquals(BundleValidator.EXIT_USAGE_ERROR, invalidPathResult.exitCode);
+        assertTrue(invalidPathResult.stderr.contains("Invalid path argument"), invalidPathResult.stderr);
     }
 
     @Test

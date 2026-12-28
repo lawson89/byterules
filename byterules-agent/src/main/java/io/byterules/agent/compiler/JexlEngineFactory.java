@@ -1,5 +1,6 @@
 package io.byterules.agent.compiler;
 
+import org.apache.commons.jexl3.JexlArithmetic;
 import org.apache.commons.jexl3.JexlBuilder;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.introspection.JexlPermissions;
@@ -45,7 +46,9 @@ public final class JexlEngineFactory {
 
         return new JexlBuilder()
                 .cache(DEFAULT_CACHE_SIZE)
-                .strict(false)
+                .arithmetic(new JexlArithmetic(false))
+                .strict(true)
+                .safe(false)
                 .silent(false)
                 .permissions(permissions)
                 .create();

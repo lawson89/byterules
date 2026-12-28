@@ -245,4 +245,52 @@ class JavaFileRuleCompilerTest {
         PhaseAwareRuleHandler p1Reloaded = (PhaseAwareRuleHandler) compiled2.get("multi:first");
         assertNotSame(p1.getDelegate().getClass().getClassLoader(), p1Reloaded.getDelegate().getClass().getClassLoader());
     }
+
+    @Test
+    void rejectsHandlerFileWithoutMatchingRuleHandlerInsteadOfFallback(@TempDir Path tempDir) throws Exception {
+        Path handlersDir = Files.createDirectories(tempDir.resolve("handlers"));
+        Path validHandler = handlersDir.resolve("ValidHandler.java");
+        Files.write(validHandler, String.join("\n",
+                "import io.byterules.bootstrap.AbstractRuleHandler;",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "public class ValidHandler extends AbstractRuleHandler {",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        audit(ctx, \"valid\");",
+                "    }",
+                "}").getBytes(StandardCharsets.UTF_8));
+
+        Path helperOnly = handlersDir.resolve("HelperOnly.java");
+        Files.write(helperOnly, String.join("\n",
+                "public class HelperOnly {",
+                "    public static String ping() { return \"pong\"; }",
+                "}").getBytes(StandardCharsets.UTF_8));
+
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.App"), null, null, null, "run");
+        RuleDefinition validRule = new RuleDefinition(
+                "strict", "valid", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "m1", HandlerSource.javaFile("handlers/ValidHandler.java", validHandler));
+        RuleDefinition wrongRule = new RuleDefinition(
+                "strict", "wrong", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "m2", HandlerSource.javaFile("handlers/HelperOnly.java", helperOnly));
+
+        RuleCompilationException ex = assertThrows(
+                RuleCompilationException.class,
+                () -> compiler.compileBundle(tempDir, java.util.Arrays.asList(validRule, wrongRule), null));
+        assertTrue(ex.getMessage().contains("HelperOnly"), ex.getMessage());
+    }
+
+    @Test
+    void extractsPackageNameIgnoringLeadingCommentsAndBom() {
+        assertEquals("com.real.pkg", JavaFileRuleCompiler.extractPackageName(
+                "/* package fake.block; */\npackage com.real.pkg;\npublic class A {}"));
+        assertEquals("com.real.pkg", JavaFileRuleCompiler.extractPackageName(
+                "// package fake.line;\npackage com.real.pkg;\npublic class A {}"));
+        assertEquals("com.real.pkg", JavaFileRuleCompiler.extractPackageName(
+                "\uFEFF  /* c1 */\n// c2\n  /* c3 */ package com.real.pkg ;\npublic class A {}"));
+        assertEquals("", JavaFileRuleCompiler.extractPackageName(
+                "/* package fake.only; */\npublic class A { String s = \"package nope;\"; }"));
+        assertEquals("", JavaFileRuleCompiler.extractPackageName(
+                "/* unclosed comment package fake;"));
+    }
 }

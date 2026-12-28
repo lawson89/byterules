@@ -475,4 +475,44 @@ class DynamicRuleManagerTest {
         assertEquals(pathsBefore, manager.getBundlePaths());
         assertEquals(registryBefore, RuleDispatcher.getRegistry());
     }
+
+    @Test
+    void ignoreMatcherAndTypeFilterAlignAndPreserveDemoAndTestTargets() {
+        net.bytebuddy.matcher.ElementMatcher.Junction<net.bytebuddy.description.type.TypeDescription> matcher =
+                ByteBuddyInstrumentationEngine.createIgnoreMatcher();
+        String[] ignored = {
+                "io.byterules.agent.ByteRulesAgent",
+                "io.byterules.shaded.net.bytebuddy.ByteBuddy",
+                "io.byterules.bootstrap.RuleDispatcher",
+                "io.byterules.studio.ByteRulesStudioApp",
+                "net.bytebuddy.agent.ByteBuddyAgent",
+                "java.lang.invoke.LambdaForm",
+                "jdk.internal.reflect.NativeMethodAccessorImpl",
+                "sun.reflect.NativeMethodAccessorImpl",
+                "sun.misc.Unsafe",
+                "com.sun.proxy.$Proxy12",
+                "jdk.proxy2.$Proxy99",
+                "com.example.Service$$ByteBuddy$$abc",
+                "com.example.Service$ByteBuddy$def",
+                "com.example.Service$$Lambda$1/123"
+        };
+        for (String name : ignored) {
+            assertTrue(ByteBuddyInstrumentationEngine.isIgnoredTypeName(name), "Expected ignored: " + name);
+            assertTrue(matcher.matches(new net.bytebuddy.description.type.TypeDescription.Latent(
+                    name, 0, net.bytebuddy.description.type.TypeDescription.Generic.OBJECT)),
+                    "Expected matcher to ignore: " + name);
+        }
+
+        String[] allowed = {
+                "io.byterules.demo.service.CommandService",
+                "io.byterules.testtargets.TestTargets",
+                "com.example.PaymentService"
+        };
+        for (String name : allowed) {
+            assertFalse(ByteBuddyInstrumentationEngine.isIgnoredTypeName(name), "Expected allowed: " + name);
+            assertFalse(matcher.matches(new net.bytebuddy.description.type.TypeDescription.Latent(
+                    name, 0, net.bytebuddy.description.type.TypeDescription.Generic.OBJECT)),
+                    "Expected matcher to allow: " + name);
+        }
+    }
 }

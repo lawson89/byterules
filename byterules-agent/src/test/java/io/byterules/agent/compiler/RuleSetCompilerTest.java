@@ -199,6 +199,62 @@ class RuleSetCompilerTest {
         audits.clear();
         RuleDispatcher.onEnter("com.example.DtoSvc#other", null, "other(SampleDto)", null,
                 new Object[]{new SampleDto("vip@acme.test")});
-        assertTrue(audits.isEmpty(), "Restricted bundle must not be able to invoke SampleDto.getEmail()");
+        assertEquals(1, audits.size(), "Restricted bundle should report an ERROR audit event under strict mode");
+        assertTrue(audits.get(0).contains("[ERROR]"), audits.get(0));
+        assertFalse(audits.get(0).contains("[AUDIT]"), audits.get(0));
+    }
+
+    @Test
+    void excludesBrokenDisabledAndTestGatedJavaHandlersWhenTestModeDisabled(@TempDir Path tempDir) throws Exception {
+        Path bundleDir = java.nio.file.Files.createDirectories(tempDir.resolve("inactive-java-bundle"));
+        Path handlersDir = java.nio.file.Files.createDirectories(bundleDir.resolve("handlers"));
+
+        java.nio.file.Files.write(handlersDir.resolve("Helper.java"), String.join("\n",
+                "public final class Helper {",
+                "    public static String tag() { return \"helper-ok\"; }",
+                "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(handlersDir.resolve("ActiveHandler.java"), String.join("\n",
+                "import io.byterules.bootstrap.AbstractRuleHandler;",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "public class ActiveHandler extends AbstractRuleHandler {",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        audit(ctx, Helper.tag());",
+                "    }",
+                "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(handlersDir.resolve("DisabledBroken.java"),
+                "public class DisabledBroken { this_is_invalid( ; }".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(handlersDir.resolve("TestBroken.java"),
+                "public class TestBroken { also_invalid( ; }".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        java.nio.file.Files.write(bundleDir.resolve("bundle.toml"), String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.inactive'",
+                "name = 'Inactive Exclusion Test'",
+                "version = '1.0.0'",
+                "",
+                "[[rules]]",
+                "id = 'active-rule'",
+                "class = 'com.example.App'",
+                "method = 'run'",
+                "handler = 'handlers/ActiveHandler.java'",
+                "",
+                "[[rules]]",
+                "id = 'disabled-rule'",
+                "enabled = false",
+                "class = 'com.example.App'",
+                "method = 'run'",
+                "handler = 'handlers/DisabledBroken.java'",
+                "",
+                "[[rules]]",
+                "id = 'test-only-rule'",
+                "mode = 'TEST'",
+                "class = 'com.example.App'",
+                "method = 'run'",
+                "handler = 'handlers/TestBroken.java'").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        CompiledRuleSet compiled = compiler.compile(bundleDir, null, false);
+        assertEquals(1, compiled.size());
+
+        assertThrows(RuleCompilationException.class, () -> compiler.compile(bundleDir, null, true));
     }
 }

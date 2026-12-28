@@ -14,9 +14,11 @@ import org.apache.commons.jexl3.JexlEngine;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 public final class RuleSetCompiler {
 
@@ -89,23 +91,41 @@ public final class RuleSetCompiler {
 
             List<RuleDefinition> activeRules = new ArrayList<>();
             List<RuleDefinition> javaRules = new ArrayList<>();
+            Set<Path> activeJavaPaths = new HashSet<>();
+            Set<Path> excludedJavaPaths = new HashSet<>();
             for (RuleDefinition rule : bundle.getRules()) {
-                if (!rule.isEnabled()) {
-                    continue;
+                boolean isJavaFile = rule.getHandlerSource().getType() == HandlerSourceType.JAVA_FILE;
+                Path resolvedJavaPath = null;
+                if (isJavaFile && rule.getHandlerSource().getResolvedPath() != null) {
+                    resolvedJavaPath = rule.getHandlerSource().getResolvedPath().toAbsolutePath().normalize();
                 }
-                if (rule.getMode() == RuleMode.TEST && !testModeEnabled) {
+                if (!rule.isEnabled() || (rule.getMode() == RuleMode.TEST && !testModeEnabled)) {
+                    if (resolvedJavaPath != null) {
+                        excludedJavaPaths.add(resolvedJavaPath);
+                    }
                     continue;
                 }
                 activeRules.add(rule);
-                if (rule.getHandlerSource().getType() == HandlerSourceType.JAVA_FILE) {
+                if (isJavaFile) {
                     javaRules.add(rule);
+                    if (resolvedJavaPath != null) {
+                        activeJavaPaths.add(resolvedJavaPath);
+                    }
                 }
             }
+            for (RuleDefinition skippedRule : bundle.getSkippedRules()) {
+                if (skippedRule.getHandlerSource().getType() == HandlerSourceType.JAVA_FILE
+                        && skippedRule.getHandlerSource().getResolvedPath() != null) {
+                    excludedJavaPaths.add(
+                            skippedRule.getHandlerSource().getResolvedPath().toAbsolutePath().normalize());
+                }
+            }
+            excludedJavaPaths.removeAll(activeJavaPaths);
 
             Map<String, RuleHandler> compiledJavaHandlers = Collections.emptyMap();
             if (!javaRules.isEmpty()) {
                 compiledJavaHandlers = javaCompiler.compileBundle(
-                        bundle.getBaseDirectory(), javaRules, parentClassLoader);
+                        bundle.getBaseDirectory(), javaRules, excludedJavaPaths, parentClassLoader);
             }
 
             JexlEngine bundleJexlEngine = null;

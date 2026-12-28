@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,7 +35,7 @@ import java.util.stream.Stream;
 public final class JavaFileRuleCompiler {
 
     private static final Pattern PACKAGE_PATTERN = Pattern.compile(
-            "(?m)^\\s*package\\s+([a-zA-Z0-9_.]+)\\s*;");
+            "package\\s+([a-zA-Z0-9_.]+)\\s*;");
 
     public JavaFileRuleCompiler() {
     }
@@ -66,6 +67,14 @@ public final class JavaFileRuleCompiler {
     public Map<String, RuleHandler> compileBundle(
             Path bundleBaseDirectory,
             List<RuleDefinition> javaRules,
+            ClassLoader parentClassLoader) {
+        return compileBundle(bundleBaseDirectory, javaRules, Collections.emptySet(), parentClassLoader);
+    }
+
+    public Map<String, RuleHandler> compileBundle(
+            Path bundleBaseDirectory,
+            List<RuleDefinition> javaRules,
+            Set<Path> excludedSourceFiles,
             ClassLoader parentClassLoader) {
         if (javaRules == null || javaRules.isEmpty()) {
             return Collections.emptyMap();
@@ -99,7 +108,7 @@ public final class JavaFileRuleCompiler {
             }
             sourceFiles.add(normalized);
         }
-        collectBundleJavaSources(bundleBaseDirectory, sourceFiles);
+        collectBundleJavaSources(bundleBaseDirectory, sourceFiles, excludedSourceFiles);
 
         CompiledUnit compiledUnit;
         try {
@@ -231,15 +240,52 @@ public final class JavaFileRuleCompiler {
         return new PhaseAwareRuleHandler(instance, when, metadata);
     }
 
-    private static void collectBundleJavaSources(Path bundleBaseDirectory, Set<Path> sourceFiles) {
+    private static void collectBundleJavaSources(
+            Path bundleBaseDirectory,
+            Set<Path> sourceFiles,
+            Set<Path> excludedSourceFiles) {
         if (bundleBaseDirectory == null || !Files.isDirectory(bundleBaseDirectory)) {
             return;
+        }
+        Set<Path> normalizedExcluded = new HashSet<>();
+        if (excludedSourceFiles != null) {
+            for (Path excluded : excludedSourceFiles) {
+                if (excluded != null) {
+                    normalizedExcluded.add(excluded.toAbsolutePath().normalize());
+                }
+            }
+        }
+        final Path realBase;
+        try {
+            realBase = bundleBaseDirectory.toRealPath();
+        } catch (IOException e) {
+            throw new RuleCompilationException(
+                    "Failed to resolve real path for bundle directory '" + bundleBaseDirectory + "'",
+                    e);
         }
         try (Stream<Path> walk = Files.walk(bundleBaseDirectory)) {
             walk.filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().endsWith(".java"))
-                    .map(p -> p.toAbsolutePath().normalize())
-                    .forEach(sourceFiles::add);
+                    .forEach(p -> {
+                        Path normalized = p.toAbsolutePath().normalize();
+                        if (normalizedExcluded.contains(normalized)) {
+                            return;
+                        }
+                        try {
+                            Path realCandidate = p.toRealPath();
+                            if (!realCandidate.startsWith(realBase)) {
+                                throw new RuleCompilationException(
+                                        "Java source file '" + normalized
+                                                + "' escapes bundle directory '" + bundleBaseDirectory
+                                                + "' via symbolic link");
+                            }
+                        } catch (IOException e) {
+                            throw new RuleCompilationException(
+                                    "Failed to resolve real path for Java source file '" + normalized + "'",
+                                    e);
+                        }
+                        sourceFiles.add(normalized);
+                    });
         } catch (IOException e) {
             throw new RuleCompilationException(
                     "Failed to scan Java sources under bundle directory '" + bundleBaseDirectory + "'",
@@ -276,12 +322,53 @@ public final class JavaFileRuleCompiler {
         return JavaFileRuleCompiler.class.getClassLoader();
     }
 
-    private static String extractPackageName(String sourceCode) {
+    static String extractPackageName(String sourceCode) {
+        if (sourceCode == null || sourceCode.isEmpty()) {
+            return "";
+        }
+        int start = skipLeadingWhitespaceAndComments(sourceCode);
         Matcher matcher = PACKAGE_PATTERN.matcher(sourceCode);
-        if (matcher.find()) {
+        matcher.region(start, sourceCode.length());
+        if (matcher.lookingAt()) {
             return matcher.group(1);
         }
         return "";
+    }
+
+    private static int skipLeadingWhitespaceAndComments(String sourceCode) {
+        int len = sourceCode.length();
+        int i = 0;
+        if (len > 0 && sourceCode.charAt(0) == '\uFEFF') {
+            i = 1;
+        }
+        while (i < len) {
+            char ch = sourceCode.charAt(i);
+            if (Character.isWhitespace(ch)) {
+                i++;
+                continue;
+            }
+            if (ch == '/' && i + 1 < len) {
+                char next = sourceCode.charAt(i + 1);
+                if (next == '/') {
+                    i += 2;
+                    while (i < len && sourceCode.charAt(i) != '\n' && sourceCode.charAt(i) != '\r') {
+                        i++;
+                    }
+                    continue;
+                }
+                if (next == '*') {
+                    i += 2;
+                    int end = sourceCode.indexOf("*/", i);
+                    if (end < 0) {
+                        return len;
+                    }
+                    i = end + 2;
+                    continue;
+                }
+            }
+            break;
+        }
+        return i;
     }
 
     private static String buildExpectedClassName(String packageName, Path javaFile) {
@@ -344,21 +431,15 @@ public final class JavaFileRuleCompiler {
                 }
             }
         }
-        if (candidates.size() == 1) {
-            return candidates.get(0);
-        }
         String stem = fileStem(javaFile);
         for (Class<? extends RuleHandler> candidate : candidates) {
             if (candidate.getSimpleName().equals(stem)) {
                 return candidate;
             }
         }
-        for (Class<? extends RuleHandler> candidate : candidates) {
-            if (!candidate.getName().contains("$")) {
-                return candidate;
-            }
-        }
-        return candidates.get(0);
+        throw new RuleCompilationException(
+                "No concrete RuleHandler matching '" + expectedBinaryName
+                        + "' found in '" + javaFile.toAbsolutePath().normalize() + "'");
     }
 
     private static final class BundleClassLoader extends ClassLoader {
