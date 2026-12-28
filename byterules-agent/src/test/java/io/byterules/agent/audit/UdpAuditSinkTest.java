@@ -20,6 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -165,5 +167,72 @@ class UdpAuditSinkTest {
         assertFalse(sink.isRunning());
         sink.close();
         assertFalse(sink.isRunning());
+    }
+
+    @Test
+    void bindsSenderSocketToLoopbackAddress() {
+        UdpAuditSink sink = new UdpAuditSink(41234, "loopback-app");
+        assertNull(sink.getLocalAddress());
+        try {
+            sink.start();
+            InetAddress localAddress = sink.getLocalAddress();
+            assertNotNull(localAddress);
+            assertTrue(localAddress.isLoopbackAddress(), "Expected loopback address, got " + localAddress);
+            assertFalse(localAddress.isAnyLocalAddress(), "Must not bind to wildcard address: " + localAddress);
+            assertEquals("127.0.0.1", localAddress.getHostAddress());
+        } finally {
+            sink.stop();
+        }
+        assertNull(sink.getLocalAddress());
+    }
+
+    @Test
+    void stopsPromptlyWhenIdleWithoutWaitingForPollTimeout() throws Exception {
+        UdpAuditSink warmup = new UdpAuditSink(41234, "warmup-app");
+        warmup.start();
+        warmup.stop();
+
+        UdpAuditSink sink = new UdpAuditSink(41234, "idle-app");
+        sink.start();
+        Thread.sleep(15L);
+        long startNanos = System.nanoTime();
+        sink.stop();
+        long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L;
+        assertTrue(elapsedMillis < 70L,
+                "Expected idle stop() to wake immediately (< 70ms), took " + elapsedMillis + "ms");
+    }
+
+    @Test
+    void drainsQueuedEventsCleanlyOnStop() throws Exception {
+        InetAddress loopback = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
+        int eventCount = 10;
+        try (DatagramSocket receiver = new DatagramSocket(0, loopback)) {
+            receiver.setSoTimeout(3000);
+            UdpAuditSink sink = new UdpAuditSink(receiver.getLocalPort(), "drain-app");
+            sink.start();
+            for (int i = 0; i < eventCount; i++) {
+                sink.audit(new AuditEvent(
+                        Instant.parse("2026-12-19T08:30:00Z"),
+                        "drain",
+                        "rule-" + i,
+                        "AUDIT",
+                        "Service.op()",
+                        "alice",
+                        "payload-" + i));
+            }
+            sink.stop();
+            assertEquals(eventCount, sink.getSentCount());
+            assertEquals(0L, sink.getDroppedCount());
+            assertEquals(0L, sink.getErrorCount());
+
+            for (int i = 0; i < eventCount; i++) {
+                byte[] buf = new byte[8192];
+                DatagramPacket packet = new DatagramPacket(buf, buf.length);
+                receiver.receive(packet);
+                String json = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8);
+                assertTrue(json.contains(q("'bundleId':'drain'")));
+                assertTrue(json.contains(q("'message':'payload-")));
+            }
+        }
     }
 }

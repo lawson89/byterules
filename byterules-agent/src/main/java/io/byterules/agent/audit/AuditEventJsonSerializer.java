@@ -106,13 +106,38 @@ public final class AuditEventJsonSerializer {
             return attempt;
         }
 
+        String curAction = fitAction(
+                action,
+                maxBytes,
+                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
+                curUser, curSignature, curMessage);
+        if (curAction != null && !curAction.isEmpty()) {
+            attempt = encode(
+                    pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
+                    curAction, curUser, curSignature, curMessage, true);
+            if (attempt.length <= maxBytes) {
+                return attempt;
+            }
+        }
+
         // Last-resort fallback if bundleId/ruleId/qualifiedRuleId themselves exceed maxBytes
         curQualifiedRuleId = null;
         curRuleId = null;
         curBundleId = null;
-        return encode(
+        attempt = encode(
                 pid, curAppName, timestamp, null, null, null,
                 action, curUser, curSignature, curMessage, true);
+        if (attempt.length <= maxBytes) {
+            return attempt;
+        }
+        curAction = fitAction(
+                action,
+                maxBytes,
+                pid, curAppName, timestamp, null, null, null,
+                curUser, curSignature, curMessage);
+        return encode(
+                pid, curAppName, timestamp, null, null, null,
+                curAction, curUser, curSignature, curMessage, true);
     }
 
     private static String fitField(
@@ -209,6 +234,31 @@ public final class AuditEventJsonSerializer {
         int baseLen = encode(
                 pid, "", timestamp, bundleId, ruleId, qualifiedRuleId,
                 action, user, signature, message, true).length;
+        int budget = maxBytes - baseLen;
+        if (budget <= 0) {
+            return "";
+        }
+        return truncateStringToJsonUtf8Budget(value, budget);
+    }
+
+    private static String fitAction(
+            String value,
+            int maxBytes,
+            Long pid,
+            String appName,
+            String timestamp,
+            String bundleId,
+            String ruleId,
+            String qualifiedRuleId,
+            String user,
+            String signature,
+            String message) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        int baseLen = encode(
+                pid, appName, timestamp, bundleId, ruleId, qualifiedRuleId,
+                "", user, signature, message, true).length;
         int budget = maxBytes - baseLen;
         if (budget <= 0) {
             return "";

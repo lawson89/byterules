@@ -42,6 +42,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
     private final InetAddress loopbackAddress;
     private final ArrayBlockingQueue<AuditEvent> queue;
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean forceStop = new AtomicBoolean(false);
     private final AtomicLong sentCount = new AtomicLong(0L);
     private final AtomicLong droppedCount = new AtomicLong(0L);
     private final AtomicLong errorCount = new AtomicLong(0L);
@@ -83,7 +84,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
             @Override
             public void run() {
                 try {
-                    opened[0] = new DatagramSocket();
+                    opened[0] = new DatagramSocket(0, loopbackAddress);
                 } catch (SocketException ex) {
                     openError[0] = ex;
                 }
@@ -93,6 +94,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
             throw new IllegalStateException("Failed to open UDP audit DatagramSocket", openError[0]);
         }
         this.socket = opened[0];
+        this.forceStop.set(false);
         this.running.set(true);
         Thread thread = new Thread(new Runnable() {
             @Override
@@ -111,12 +113,16 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         }
         Thread thread = this.senderThread;
         if (thread != null) {
+            if (queue.isEmpty()) {
+                thread.interrupt();
+            }
             try {
                 thread.join(STOP_DRAIN_MILLIS);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
             }
             if (thread.isAlive()) {
+                forceStop.set(true);
                 thread.interrupt();
                 try {
                     thread.join(100L);
@@ -160,6 +166,14 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         return port;
     }
 
+    InetAddress getLocalAddress() {
+        DatagramSocket currentSocket = this.socket;
+        if (currentSocket == null) {
+            return null;
+        }
+        return currentSocket.getLocalAddress();
+    }
+
     public String getAppName() {
         return appName;
     }
@@ -181,15 +195,19 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
     }
 
     private void runSenderLoop() {
-        while (running.get() || !queue.isEmpty()) {
+        while (!forceStop.get() && (running.get() || !queue.isEmpty())) {
             AuditEvent event;
-            try {
-                event = queue.poll(100L, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException ex) {
-                if (!running.get()) {
-                    break;
+            if (!running.get()) {
+                event = queue.poll();
+            } else {
+                try {
+                    event = queue.poll(100L, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ex) {
+                    if (forceStop.get()) {
+                        break;
+                    }
+                    continue;
                 }
-                continue;
             }
             if (event == null) {
                 continue;

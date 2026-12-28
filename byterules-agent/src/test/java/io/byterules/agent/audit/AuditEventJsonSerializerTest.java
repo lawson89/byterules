@@ -82,6 +82,98 @@ class AuditEventJsonSerializerTest {
 
         String json = new String(bytes, StandardCharsets.UTF_8);
         assertTrue(json.contains(q("'truncated':true")));
+        assertNoUnpairedSurrogates(json);
+    }
+
+    @Test
+    void truncatesOversizedActionWithSurrogatePairsAndEscapesWithinMaxBytes() {
+        StringBuilder actionBuilder = new StringBuilder();
+        String rocket = new String(Character.toChars(0x1F680));
+        for (int i = 0; i < 300; i++) {
+            actionBuilder.append("ACT").append('"').append((char) 92).append(rocket);
+        }
+        AuditEvent event = new AuditEvent(
+                Instant.parse("2026-12-19T08:00:00Z"),
+                "bundle",
+                "rule",
+                actionBuilder.toString(),
+                "sig()",
+                "alice",
+                "msg");
+
+        int maxBytes = 512;
+        byte[] bytes = AuditEventJsonSerializer.serialize(event, Long.valueOf(99L), "svc", maxBytes);
+        assertTrue(bytes.length <= maxBytes, "Expected <= " + maxBytes + " bytes, got " + bytes.length);
+
+        String json = new String(bytes, StandardCharsets.UTF_8);
+        assertTrue(json.contains(q("'truncated':true")));
+        assertTrue(json.contains(q("'bundleId':'bundle'")));
+        assertTrue(json.contains(q("'ruleId':'rule'")));
+        assertTrue(json.contains(q("'action':'ACT")));
+        assertTrue(json.contains(q("...','user':")));
+        assertNoUnpairedSurrogates(json);
+    }
+
+    @Test
+    void truncatesOversizedActionAndNullsRuleIdsAtMinMaxBytes() {
+        StringBuilder longId = new StringBuilder();
+        StringBuilder longAction = new StringBuilder();
+        String rocket = new String(Character.toChars(0x1F680));
+        for (int i = 0; i < 150; i++) {
+            longId.append("id-segment-");
+            longAction.append("X").append(rocket);
+        }
+        AuditEvent event = new AuditEvent(
+                Instant.parse("2026-12-19T08:00:00Z"),
+                longId.toString(),
+                longId.toString(),
+                longAction.toString(),
+                "sig()",
+                "alice",
+                "msg");
+
+        int maxBytes = AuditEventJsonSerializer.MIN_MAX_BYTES;
+        byte[] bytes = AuditEventJsonSerializer.serialize(event, Long.valueOf(7L), "svc", maxBytes);
+        assertTrue(bytes.length <= maxBytes, "Expected <= " + maxBytes + " bytes, got " + bytes.length);
+
+        String json = new String(bytes, StandardCharsets.UTF_8);
+        assertTrue(json.contains(q("'truncated':true")));
+        assertTrue(json.contains(q("'bundleId':null")));
+        assertTrue(json.contains(q("'ruleId':null")));
+        assertTrue(json.contains(q("'qualifiedRuleId':null")));
+        assertFalse(json.contains(q("'action':''")));
+        assertTrue(json.contains(q("'action':'X")));
+        assertNoUnpairedSurrogates(json);
+    }
+
+    @Test
+    void preservesShortActionWhenOnlyRuleIdsExceedMinMaxBytes() {
+        StringBuilder longId = new StringBuilder();
+        for (int i = 0; i < 150; i++) {
+            longId.append("oversized-");
+        }
+        AuditEvent event = new AuditEvent(
+                Instant.parse("2026-12-19T08:00:00Z"),
+                longId.toString(),
+                longId.toString(),
+                "BLOCK",
+                "sig()",
+                "alice",
+                "msg");
+
+        int maxBytes = AuditEventJsonSerializer.MIN_MAX_BYTES;
+        byte[] bytes = AuditEventJsonSerializer.serialize(event, Long.valueOf(7L), "svc", maxBytes);
+        assertTrue(bytes.length <= maxBytes, "Expected <= " + maxBytes + " bytes, got " + bytes.length);
+
+        String json = new String(bytes, StandardCharsets.UTF_8);
+        assertTrue(json.contains(q("'truncated':true")));
+        assertTrue(json.contains(q("'bundleId':null")));
+        assertTrue(json.contains(q("'ruleId':null")));
+        assertTrue(json.contains(q("'qualifiedRuleId':null")));
+        assertTrue(json.contains(q("'action':'BLOCK'")));
+    }
+
+    private static void assertNoUnpairedSurrogates(String json) {
         assertFalse(json.contains(String.valueOf((char) 0xFFFD)),
                 "Truncated UTF-8 must not contain replacement character");
         for (int i = 0; i < json.length(); i++) {
