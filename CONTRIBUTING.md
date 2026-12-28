@@ -15,12 +15,16 @@ mvn verify
 
 # Build and test the opt-in interactive demo module
 mvn -Pdemo -pl examples/byterules-demo -am package
+
+# Build and test the opt-in ByteRules Studio desktop companion
+mvn -Pstudio -pl byterules-studio -am package
 ```
 
 ## Module Layout
 
 - `byterules-bootstrap`: Minimal classes loaded on the Bootstrap ClassLoader.
 - `byterules-agent`: Core agent, bundle loader, compilers, Byte Buddy runtime, JMX, and watcher.
+- `byterules-studio`: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion for bundle exploration, rule authoring, dry-run testing, and live UDP audit viewing.
 - `examples/byterules-demo`: Opt-in (`-Pdemo`) interactive web app and starter bundles.
 - `schemas/bundle.schema.json`: JSON Schema Draft-07 for `bundle.toml`.
 
@@ -36,5 +40,6 @@ mvn -Pdemo -pl examples/byterules-demo -am package
 
 - [ ] `mvn verify` passes (including `ShadedAgentJavaAgentIT`)
 - [ ] `mvn -Pdemo -pl examples/byterules-demo -am package` passes
+- [ ] `mvn -Pstudio -pl byterules-studio -am package` passes
 - [ ] New behavior is covered by focused unit or integration tests
 - [ ] Documentation (`README.md`, `CHANGELOG.md`, or `schemas/bundle.schema.json`) is updated if applicable

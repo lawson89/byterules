@@ -40,6 +40,9 @@ jobs:
       - name: Test and package opt-in demo module
         run: mvn -B -Pdemo -pl examples/byterules-demo -am package
 
+      - name: Test and package opt-in Studio module
+        run: mvn -B -Pstudio -pl byterules-studio -am package
+
       - name: Upload Surefire & Failsafe reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

@@ -30,7 +30,7 @@ java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=example
   --bundles=examples/byterules-demo/bundles
 ```
 
-See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for full walkthroughs (unprotected baseline, protected mode, and `TEST`-mode test rules (fault injection)).
+See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for full walkthroughs (unprotected baseline, protected mode, and `TEST`-mode fault injection).
 
 
 ## Performance & Runtime Overhead
@@ -43,7 +43,7 @@ See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for
 
 ## Architecture & Project Structure
 
-ByteRules is organized as a two-module Maven build targeting Java 8 (`--release 8`), plus an opt-in demo module and a JSON Schema for editor support:
+ByteRules is organized as a two-module Maven build targeting Java 8 (`--release 8`), plus opt-in `byterules-studio` (desktop companion) and `examples/byterules-demo` modules, and a JSON Schema for editor support:
 
 ```text
 byterules/
@@ -55,6 +55,7 @@ byterules/
 │       ├── AuditSink.java                # Functional sink receiving formatted or structured audit events
 │       ├── BundleStatus.java             # Immutable per-bundle status & metadata
 │       ├── ByteRulesStatus.java          # In-JVM status API (isActive(), current())
+│       ├── CompositeAuditSink.java       # Fan-out AuditSink delegating to multiple sinks safely
 │       ├── InvocationContext.java        # Per-call context, return override, audit(), & enforce()
 │       ├── RuleBlockedException.java     # SecurityException carrying bundleId & ruleId on BLOCK
 │       ├── RuleContext.java              # Scoped (AutoCloseable) & global context key/value store
@@ -71,10 +72,13 @@ byterules/
 │           └── TextHelpers.java          # Null-safe blank, case-insensitive match, & cached regex helpers
 ├── byterules-agent/                      # Shaded -javaagent / AgentMain implementation
 │   └── src/main/java/io/byterules/agent/
-│       ├── AgentConfig.java              # Parses agent args (bundles, reload, jmx) & -Dbyterules.* properties
+│       ├── AgentConfig.java              # Parses agent args (bundles, reload, jmx, auditUdpPort, auditAppName) & -Dbyterules.* properties
 │       ├── ByteRulesAgent.java           # premain / agentmain entry points & bootstrap JAR injection
 │       ├── ByteRulesRuntime.java         # Coordinates DynamicRuleManager, read-only JMX, & reload policy
 │       ├── ReloadPolicy.java             # WATCH | MANUAL | NONE reload policy enum
+│       ├── audit/
+│       │   ├── AuditEventJsonSerializer.java # Bounds-checked schema-v1 JSON datagram serializer
+│       │   └── UdpAuditSink.java         # Non-blocking, loopback-only (127.0.0.1) UDP audit sink
 │       ├── config/
 │       │   ├── BundleLoader.java         # Parses & validates bundle.toml manifests (TomlJ)
 │       │   ├── BundleMetadata.java       # Bundle id, version, defaults, & icon resolution
@@ -117,7 +121,7 @@ byterules/
 
 - **`byterules-bootstrap`**: Zero-dependency runtime SPI automatically appended to the Bootstrap ClassLoader so instrumented JDK and application classes can invoke `RuleDispatcher`, `RuleContext`, and `ByteRulesStatus` without classloader leaks.
 - **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) with phase-aware instrumentation (attaching entry-only, exit-only, or entry+exit Byte Buddy advice per matched method), `ClassValue`-cached target resolution in `MatchingRuleRegistry`, and atomic `RuleSetCompiler` swaps.
-- **`byterules-studio`**: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion for exploring/validating bundles and viewing live loopback UDP audit events.
+- **`byterules-studio`**: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion featuring the Bundle Explorer, Rule Authoring Workbench (`RSyntaxTextArea` + diagnostics), Scaffolding Wizards (`New Bundle` / `New Rule`), In-Process Dry-Run Tester, and Live Loopback UDP Audit Viewer.
 - **`examples/byterules-demo`**: Interactive demo application with starter `jvm-security`, `app-policies`, and `test-rules` bundles.
 
 ### ByteRules Studio (Optional Desktop Companion)
@@ -129,7 +133,7 @@ mvn -Pstudio package
 java -jar byterules-studio/target/byterules-studio-0.1.0.jar --bundles examples/byterules-demo/bundles --port 41234
 ```
 
-See [byterules-studio/README.md](byterules-studio/README.md) for full details on pairing Studio with `-javaagent:byterules-agent.jar=...auditUdpPort=41234`.
+See [byterules-studio/README.md](byterules-studio/README.md) for full details on pairing Studio with `-javaagent:byterules-agent.jar=bundles=...,auditUdpPort=41234`.
 
 ## Rule Bundles (`bundle.toml`)
 
@@ -541,6 +545,14 @@ java -jar byterules-agent-0.1.0.jar --validate --test-mode ./bundles
 ```
 
 Exit codes: `0` on success, `1` on configuration or compilation errors (or if zero bundles are found), and `2` on invalid CLI arguments.
+
+## Scope & Non-Goals
+
+- **In-JVM guardrails, auditing, and fault injection:** ByteRules instruments Java bytecode inside the JVM to enforce security/policy rules, emit structured audit events, and run `TEST`-mode fault injection rules.
+- **Not an OS or container sandbox:** ByteRules complements—and does not replace—OS hardening, containers, seccomp, network policies, or IAM/least-privilege controls.
+- **Trusted `.java` handlers vs. restricted JEXL:** Janino-compiled `.java` rule handlers execute as full Java code inside the JVM and must be reviewed and treated as trusted code; JEXL rules run under `JexlPermissions.RESTRICTED` for lighter-weight expressions and scripts.
+- **No JNI or native syscall interception:** ByteRules operates at the Java bytecode layer and does not intercept native library calls, JNI transitions, or direct OS syscalls.
+- **Production hardening defaults:** In production deployments, prefer `reload=none`, `jmx=false`, `-XX:+DisableAttachMechanism`, and restricted filesystem permissions on bundle directories (see [`SECURITY.md`](SECURITY.md)); optional UDP audit streaming is strictly limited to loopback (`127.0.0.1`).
 
 ## Community & Documentation
 
