@@ -56,7 +56,7 @@ public final class HtmlRenderer {
                 .append(renderJndiCard())
                 .append(renderTransferCard())
                 .append(renderCustomerCard())
-                .append(renderChaosCard())
+                .append(renderTestRuleCard())
                 .append("      </div>\n")
                 .append("    </div>\n")
                 .append("    <div class='audit-col'>\n")
@@ -321,14 +321,14 @@ public final class HtmlRenderer {
                 + "</article>\n";
     }
 
-    private static String renderChaosCard() {
+    private static String renderTestRuleCard() {
         return "<article class='card'>\n"
-                + "  <h3>6. Chaos Fault Injection (TEST Mode)</h3>\n"
+                + "  <h3>6. Test Rule: Fault Injection (TEST Mode)</h3>\n"
                 + "  <p class='card-sub'>Calls <code>PaymentService.checkGatewayHealth()</code>. Rule <code>inject-service-timeout</code> is dormant unless <code>-Dbyterules.test.enabled=true</code>.</p>\n"
                 + "  <div class='btn-row'>\n"
-                + "    <button type='button' class='btn btn-primary' hx-post='/api/chaos' hx-target='#chaos-result' hx-swap='innerHTML'>Check Gateway Health</button>\n"
+                + "    <button type='button' class='btn btn-primary' hx-post='/api/test-rule' hx-target='#test-rule-result' hx-swap='innerHTML'>Check Gateway Health</button>\n"
                 + "  </div>\n"
-                + "  <div id='chaos-result' class='result-slot'></div>\n"
+                + "  <div id='test-rule-result' class='result-slot'></div>\n"
                 + "</article>\n";
     }
 

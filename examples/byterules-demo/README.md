@@ -1,6 +1,6 @@
 # ByteRules Interactive Demo (`examples/byterules-demo`)
 
-An opt-in Maven module demonstrating ByteRules runtime security, `RuleContext` policy enforcement, `EXIT` return-value injection, `TEST`-mode chaos fault injection, `DebouncedWatchService` hot-reload bundle toggling, and live `AuditSink` streaming.
+An opt-in Maven module demonstrating ByteRules runtime security, `RuleContext` policy enforcement, `EXIT` return-value injection, `TEST`-mode test rules (fault/exception injection), `DebouncedWatchService` hot-reload bundle toggling, and live `AuditSink` streaming.
 
 ## Build (Opt-In `-Pdemo` Profile)
 
@@ -43,9 +43,9 @@ Or run directly from `examples/byterules-demo/` via `exec-maven-plugin`:
 mvn -Pdemo -pl examples/byterules-demo exec:exec
 ```
 
-## Run With `TEST` Mode Enabled (Chaos Fault Injection)
+## Run With `TEST` Mode Enabled (Test Rules / Fault Injection)
 
-Rules with `mode = "TEST"` (such as `chaos-testing/bundle.toml`) remain dormant unless `-Dbyterules.test.enabled=true` is passed:
+Rules with `mode = "TEST"` (such as `test-rules/bundle.toml`) remain dormant unless `-Dbyterules.test.enabled=true` is passed:
 
 ```bash
 java -Dbyterules.test.enabled=true \
@@ -63,5 +63,5 @@ java -Dbyterules.test.enabled=true \
 2. **`app-policies`** (`io.byterules.demo.app-policies`):
    - `block-unapproved-transfer` (`classes`, `ENTRY`, `BLOCK`, inline `expr`): blocks `PaymentService.transfer` above `1000` unless `ruleContext.get('role') == 'ADMIN'`.
    - `redact-pii-on-exit` (`class_regex`, `EXIT`, `INJECT`, `.java` handler): masks `ssn` to `***-**-<last4>` on `CustomerService.getCustomerProfile(...)` return.
-3. **`chaos-testing`** (`io.byterules.demo.chaos-testing`):
+3. **`test-rules`** (`io.byterules.demo.test-rules`):
    - `inject-service-timeout` (`classes`, `ENTRY`, `TEST`, `INJECT`, `.java` handler): simulates a downstream gateway timeout on `PaymentService.checkGatewayHealth()` when `-Dbyterules.test.enabled=true` is enabled.

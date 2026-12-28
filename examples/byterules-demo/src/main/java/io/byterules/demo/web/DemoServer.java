@@ -107,7 +107,7 @@ public final class DemoServer implements AutoCloseable {
         server.createContext("/api/jndi", exchange -> handlePost(exchange, this::handleJndi));
         server.createContext("/api/transfer", exchange -> handlePost(exchange, this::handleTransfer));
         server.createContext("/api/customer", exchange -> handlePost(exchange, this::handleCustomer));
-        server.createContext("/api/chaos", exchange -> handlePost(exchange, this::handleChaos));
+        server.createContext("/api/test-rule", exchange -> handlePost(exchange, this::handleTestRule));
     }
 
     private void handleDashboard(HttpExchange exchange) throws IOException {
@@ -276,19 +276,19 @@ public final class DemoServer implements AutoCloseable {
         sendText(exchange, 200, "text/html; charset=utf-8", renderer.renderOutcome(outcome));
     }
 
-    private void handleChaos(HttpExchange exchange, Map<String, String> params) throws IOException {
+    private void handleTestRule(HttpExchange exchange, Map<String, String> params) throws IOException {
         ServiceOutcome outcome;
         try (RuleContext ctx = openPrincipalContext(params)) {
             String health = paymentService.checkGatewayHealth();
             outcome = new ServiceOutcome(
                     ServiceOutcome.Status.ALLOWED,
                     "Gateway healthy",
-                    "TEST mode is dormant or chaos-testing bundle is disabled.",
+                    "TEST mode is dormant or test-rules bundle is disabled.",
                     health);
         } catch (IllegalStateException ise) {
             outcome = new ServiceOutcome(
                     ServiceOutcome.Status.FAULT,
-                    "Chaos fault injected",
+                    "Test rule fault injected",
                     ise.getMessage(),
                     "Rule inject-service-timeout triggered in TEST mode.");
         }

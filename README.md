@@ -2,7 +2,7 @@
 
 Modern JVM Runtime Injection & Security Agent (Java 8+).
 
-ByteRules lets you enforce runtime security guardrails, audit sensitive calls, inject return values, and run controlled chaos tests using self-contained **Rule Bundles** (`bundle.toml` + Janino `.java` handlers + sandboxed JEXL 3 expressions/scripts) with phase-aware Byte Buddy instrumentation, structured auditing, and hot-reload support.
+ByteRules lets you enforce runtime security guardrails, audit sensitive calls, inject return values, and run `TEST`-mode test rules (exception/fault injection and return-value stubbing during tests) using self-contained **Rule Bundles** (`bundle.toml` + Janino `.java` handlers + sandboxed JEXL 3 expressions/scripts) with phase-aware Byte Buddy instrumentation, structured auditing, and hot-reload support.
 
 ## Quickstart
 
@@ -21,7 +21,7 @@ byterules-agent/target/byterules-agent-0.1.0.jar
 
 ### Try the Interactive Demo
 
-Build and run the vulnerable demo web app with starter security, policy, and chaos bundles:
+Build and run the vulnerable demo web app with starter security, policy, and test-rule bundles:
 
 ```bash
 mvn -Pdemo package
@@ -30,7 +30,7 @@ java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=example
   --bundles=examples/byterules-demo/bundles
 ```
 
-See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for full walkthroughs (unprotected baseline, protected mode, and `TEST`-mode chaos injection).
+See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for full walkthroughs (unprotected baseline, protected mode, and `TEST`-mode test rules (fault injection)).
 
 
 ## Performance & Runtime Overhead
@@ -118,7 +118,7 @@ byterules/
 - **`byterules-bootstrap`**: Zero-dependency runtime SPI automatically appended to the Bootstrap ClassLoader so instrumented JDK and application classes can invoke `RuleDispatcher`, `RuleContext`, and `ByteRulesStatus` without classloader leaks.
 - **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) with phase-aware instrumentation (attaching entry-only, exit-only, or entry+exit Byte Buddy advice per matched method), `ClassValue`-cached target resolution in `MatchingRuleRegistry`, and atomic `RuleSetCompiler` swaps.
 - **`byterules-studio`**: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion for exploring/validating bundles and viewing live loopback UDP audit events.
-- **`examples/byterules-demo`**: Interactive demo application with starter `jvm-security`, `app-policies`, and `chaos-testing` bundles.
+- **`examples/byterules-demo`**: Interactive demo application with starter `jvm-security`, `app-policies`, and `test-rules` bundles.
 
 ### ByteRules Studio (Optional Desktop Companion)
 

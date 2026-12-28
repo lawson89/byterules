@@ -1,12 +1,12 @@
 #:schema ../../../schemas/bundle.schema.json
 
 [bundle]
-id = "io.byterules.demo.chaos-testing"
-name = "Chaos Fault Injection"
+id = "io.byterules.demo.test-rules"
+name = "Test Rules (Fault Injection)"
 version = "1.0.0"
-description = "Dormant TEST-mode fault injection bundle that simulates downstream gateway timeouts when -Dbyterules.test.enabled=true is set."
+description = "Dormant TEST-mode rules that inject exceptions or simulate downstream gateway timeouts during testing when -Dbyterules.test.enabled=true is set."
 category = "testing"
-tags = ["chaos", "fault-injection", "test-mode", "demo"]
+tags = ["testing", "fault-injection", "test-mode", "demo"]
 author = "ByteRules"
 date = "2026-12-18"
 license = "Apache-2.0"

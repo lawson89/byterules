@@ -30,7 +30,7 @@ ByteRules is designed with defense-in-depth for rule evaluation and bundle loadi
 3. **Bundle Path Containment (`BundleLoader`)**
    - Relative paths for `handler`, `script`, and `icon` in `bundle.toml` are validated to prevent path traversal outside the bundle directory.
 4. **`TEST`-Mode Gating**
-   - Rules with `mode = "TEST"` (such as chaos/fault injection rules) are ignored unless `-Dbyterules.test.enabled=true` is explicitly set on the JVM.
+   - Rules with `mode = "TEST"` (such as test-only exception/fault injection or stubbing rules) are ignored unless `-Dbyterules.test.enabled=true` is explicitly set on the JVM.
 5. **Bootstrap & Shaded Dependency Isolation**
    - `byterules-bootstrap` is injected onto the Bootstrap ClassLoader so instrumented JDK and application classes can dispatch cleanly without leaking agent internals.
    - Third-party agent dependencies (Byte Buddy, Janino, JEXL 3, TomlJ, ANTLR) are relocated under `io.byterules.shaded.*`.

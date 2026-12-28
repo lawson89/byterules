@@ -39,11 +39,11 @@ action = 'INJECT'
 expr = "ctx.setReturnValue('injected:' + args[0])"
 
 [[rules]]
-id = 'chaos-fault'
+id = 'test-fault'
 classes = ['io.byterules.testtargets.ShadedAgentProbeMain$ProbeService']
-method = 'chaosCheck'
+method = 'testFaultCheck'
 when = 'ENTRY'
 mode = 'TEST'
 action = 'BLOCK'
-message = 'Chaos fault injected'
+message = 'Test fault injected'
 expr = 'true'

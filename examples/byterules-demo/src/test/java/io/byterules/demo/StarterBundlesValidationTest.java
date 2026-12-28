@@ -50,7 +50,7 @@ class StarterBundlesValidationTest {
                 false);
         assertEquals(3, prodCompiled.getBundleCount());
         assertEquals(5, prodCompiled.size());
-        assertFalse(prodCompiled.findById("io.byterules.demo.chaos-testing:inject-service-timeout").isPresent());
+        assertFalse(prodCompiled.findById("io.byterules.demo.test-rules:inject-service-timeout").isPresent());
 
         CompiledRuleSet testCompiled = compiler.compile(
                 bundlesDir,
@@ -58,7 +58,7 @@ class StarterBundlesValidationTest {
                 true);
         assertEquals(3, testCompiled.getBundleCount());
         assertEquals(6, testCompiled.size());
-        assertTrue(testCompiled.findById("io.byterules.demo.chaos-testing:inject-service-timeout").isPresent());
+        assertTrue(testCompiled.findById("io.byterules.demo.test-rules:inject-service-timeout").isPresent());
     }
 
     @Test
@@ -187,13 +187,13 @@ class StarterBundlesValidationTest {
         assertEquals("***-**-6789", redacted.get("ssn"));
 
         // 6. inject-service-timeout
-        CompiledRule chaosRule = ruleSet.findById("io.byterules.demo.chaos-testing:inject-service-timeout").orElse(null);
-        assertNotNull(chaosRule);
-        InvocationContext chaosCtx = new InvocationContext(
+        CompiledRule testRule = ruleSet.findById("io.byterules.demo.test-rules:inject-service-timeout").orElse(null);
+        assertNotNull(testRule);
+        InvocationContext testCtx = new InvocationContext(
                 "io.byterules.demo.service.PaymentService.checkGatewayHealth()",
                 new Object(),
                 new Object[0]);
-        assertThrows(IllegalStateException.class, () -> RuleDispatcher.invokeEnter(chaosRule.getHandler(), chaosCtx));
+        assertThrows(IllegalStateException.class, () -> RuleDispatcher.invokeEnter(testRule.getHandler(), testCtx));
     }
 
     private static Path resolveBundlesDir() {

@@ -125,7 +125,7 @@ public final class ShadedAgentProbeMain {
         String greeting = service.greet("world");
         assertEquals("injected:world", greeting, "EXIT INJECT return value");
 
-        String health = service.chaosCheck();
+        String health = service.testFaultCheck();
         assertEquals("healthy", health, "TEST-mode rule should be dormant in standard mode");
     }
 
@@ -134,18 +134,18 @@ public final class ShadedAgentProbeMain {
         assertIntEquals(5, status.getActiveRuleCount(), "activeRuleCount in test-mode");
 
         ProbeService service = new ProbeService();
-        boolean chaosTriggered = false;
+        boolean testFaultTriggered = false;
         try {
-            service.chaosCheck();
+            service.testFaultCheck();
         } catch (SecurityException ex) {
-            if (ex.getMessage() != null && ex.getMessage().contains("Chaos fault injected")) {
-                chaosTriggered = true;
+            if (ex.getMessage() != null && ex.getMessage().contains("Test fault injected")) {
+                testFaultTriggered = true;
             } else {
-                throw new AssertionError("Unexpected chaos SecurityException: " + ex.getMessage(), ex);
+                throw new AssertionError("Unexpected test-fault SecurityException: " + ex.getMessage(), ex);
             }
         }
-        if (!chaosTriggered) {
-            throw new AssertionError("Expected TEST-mode chaos rule to throw SecurityException");
+        if (!testFaultTriggered) {
+            throw new AssertionError("Expected TEST-mode test-fault rule to throw SecurityException");
         }
     }
 
@@ -172,7 +172,7 @@ public final class ShadedAgentProbeMain {
             }
         }
 
-        public String chaosCheck() {
+        public String testFaultCheck() {
             return "healthy";
         }
     }

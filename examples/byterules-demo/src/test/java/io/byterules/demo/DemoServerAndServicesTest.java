@@ -127,9 +127,9 @@ class DemoServerAndServicesTest {
             assertEquals(200, customerResp.status);
             assertTrue(customerResp.body.contains("123-45-6789"));
 
-            HttpResponse chaosResp = post(baseUrl + "/api/chaos", "");
-            assertEquals(200, chaosResp.status);
-            assertTrue(chaosResp.body.contains("Gateway healthy"));
+            HttpResponse testRuleResp = post(baseUrl + "/api/test-rule", "");
+            assertEquals(200, testRuleResp.status);
+            assertTrue(testRuleResp.body.contains("Gateway healthy"));
 
             HttpResponse toggleResp = post(baseUrl + "/api/bundles/toggle", "bundle=demo-bundle");
             assertEquals(200, toggleResp.status);
