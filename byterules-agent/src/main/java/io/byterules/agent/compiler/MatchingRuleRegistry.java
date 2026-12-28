@@ -107,7 +107,23 @@ public final class MatchingRuleRegistry implements RuleRegistry {
     }
 
     @Override
+    public boolean supportsContextFreeResolution() {
+        return true;
+    }
+
+    @Override
     public List<RuleHandler> resolveHandlers(String targetKey, InvocationContext ctx) {
+        Class<?> targetClass = null;
+        Object self = null;
+        if (ctx != null) {
+            targetClass = ctx.targetClass();
+            self = ctx.self();
+        }
+        return resolveHandlers(targetKey, targetClass, self);
+    }
+
+    @Override
+    public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass, Object self) {
         if (targetKey == null || rules.isEmpty()) {
             return Collections.emptyList();
         }
@@ -143,10 +159,10 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         }
 
         Class<?> runtimeClass = null;
-        if (ctx != null && ctx.self() != null) {
-            runtimeClass = ctx.self().getClass();
-        } else if (ctx != null && ctx.targetClass() != null) {
-            runtimeClass = ctx.targetClass();
+        if (self != null) {
+            runtimeClass = self.getClass();
+        } else if (targetClass != null) {
+            runtimeClass = targetClass;
         }
 
         if (runtimeClass == null) {

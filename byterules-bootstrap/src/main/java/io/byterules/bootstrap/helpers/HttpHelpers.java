@@ -104,17 +104,20 @@ public final class HttpHelpers {
         return null;
     }
 
+    /**
+     * Extracts the client IP address from the request.
+     *
+     * <p>Reads the first non-blank comma-separated entry from {@code X-Forwarded-For} when present,
+     * falling back to the remote address. Note that {@code X-Forwarded-For} is client-spoofable
+     * unless stripped or overwritten by a trusted reverse proxy in front of the application.
+     */
     public static String clientIp(Object req) {
         if (req == null) {
             return "";
         }
-        String forwarded = header(req, "X-Forwarded-For");
-        if (forwarded != null && !forwarded.trim().isEmpty()) {
-            int comma = forwarded.indexOf(',');
-            if (comma > 0) {
-                return forwarded.substring(0, comma).trim();
-            }
-            return forwarded.trim();
+        String forwarded = firstNonBlankCsvToken(header(req, "X-Forwarded-For"));
+        if (forwarded != null) {
+            return forwarded;
         }
         RequestAdapter adapter = ADAPTER_CACHE.get(req.getClass());
         if (adapter.remoteAddrAccessor != null) {
@@ -132,6 +135,32 @@ public final class HttpHelpers {
             }
         }
         return "";
+    }
+
+    private static String firstNonBlankCsvToken(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        int start = 0;
+        int length = value.length();
+        while (start <= length) {
+            int comma = value.indexOf(',', start);
+            int end;
+            if (comma < 0) {
+                end = length;
+            } else {
+                end = comma;
+            }
+            String token = value.substring(start, end).trim();
+            if (!token.isEmpty()) {
+                return token;
+            }
+            if (comma < 0) {
+                break;
+            }
+            start = comma + 1;
+        }
+        return null;
     }
 
     private static String extractHeaderFromMap(Object headersObj, String name) {

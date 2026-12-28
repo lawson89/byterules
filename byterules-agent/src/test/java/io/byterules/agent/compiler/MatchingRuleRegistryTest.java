@@ -160,6 +160,10 @@ class MatchingRuleRegistryTest {
                 "package dynamic; public class SameNameTarget { public static void staticOp() {} }");
         Class<?> clsWithoutSupertype = c2.getClassLoader().loadClass("dynamic.SameNameTarget");
 
+        assertTrue(registry.supportsContextFreeResolution());
+        assertEquals(1, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithSupertype, null).size());
+        assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithoutSupertype, null).size());
+
         assertEquals(1, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()",
                 new InvocationContext("sig", clsWithSupertype, null, new Object[0], null, null, null)).size());
         assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()",

@@ -517,4 +517,109 @@ class RuleDispatcherTest {
                 }));
         assertFalse(RuleDispatcher.isInAgent());
     }
+
+    @Test
+    void throwingPrimaryAuditSinkStillNotifiesSecondaryListenersPreservesBlockAndIsolatesAuditErrors() throws Throwable {
+        List<AuditEvent> secondaryEvents = new ArrayList<>();
+        RuleDispatcher.setAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+                throw new RuntimeException("primary string failure");
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                throw new RuntimeException("primary event failure");
+            }
+        });
+        RuleDispatcher.addAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                secondaryEvents.add(event);
+            }
+        });
+
+        RuleHandler blockHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("sec", "block-rule", RuleMetadata.ACTION_BLOCK, "blocked");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                ctx.enforce("blocked despite sink failure");
+            }
+        };
+        RuleDispatcher.setRegistry(mapRegistry(Collections.singletonMap(
+                "blockOp", Collections.singletonList(blockHandler))));
+
+        RuleBlockedException ex = assertThrows(RuleBlockedException.class, () ->
+                RuleDispatcher.onEnter("blockOp", String.class, "blockOp()", null, new Object[0]));
+        assertEquals("blocked despite sink failure", ex.getMessage());
+        assertEquals(1, secondaryEvents.size());
+        assertEquals("BLOCK", secondaryEvents.get(0).getAction());
+
+        // Also verify throwing primary sink does not escape during AUDIT handler error reporting
+        RuleHandler buggyAuditHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("sec", "audit-bug", RuleMetadata.ACTION_AUDIT, "audit");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                throw new IllegalArgumentException("audit handler bug");
+            }
+        };
+        RuleDispatcher.setRegistry(mapRegistry(Collections.singletonMap(
+                "auditOp", Collections.singletonList(buggyAuditHandler))));
+
+        RuleDispatcher.onEnter("auditOp", String.class, "auditOp()", null, new Object[0]);
+        assertEquals(2, secondaryEvents.size());
+        assertEquals("ERROR", secondaryEvents.get(1).getAction());
+    }
+
+    @Test
+    void contextFreeRegistrySkipsInvocationContextWhenEmptyWhileLegacyRegistryStillReceivesContext() throws Throwable {
+        AtomicInteger contextFreeCalls = new AtomicInteger(0);
+        AtomicInteger legacyCalls = new AtomicInteger(0);
+        RuleRegistry contextFreeEmpty = new RuleRegistry() {
+            @Override
+            public List<RuleHandler> resolveHandlers(String targetKey, InvocationContext ctx) {
+                legacyCalls.incrementAndGet();
+                return Collections.emptyList();
+            }
+
+            @Override
+            public boolean supportsContextFreeResolution() {
+                return true;
+            }
+
+            @Override
+            public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass, Object self) {
+                contextFreeCalls.incrementAndGet();
+                return Collections.emptyList();
+            }
+        };
+
+        RuleDispatcher.setRegistry(contextFreeEmpty);
+        Object unchanged = RuleDispatcher.onExit("missing", String.class, "missing()", null, new Object[0], "val", null);
+        assertEquals("val", unchanged);
+        assertEquals(1, contextFreeCalls.get());
+        assertEquals(0, legacyCalls.get());
+
+        // Legacy 2-arg RuleRegistry lambda continues to receive InvocationContext
+        RuleDispatcher.setRegistry((targetKey, ctx) -> {
+            assertEquals("legacy()", ctx.signature());
+            assertSame(String.class, ctx.targetClass());
+            legacyCalls.incrementAndGet();
+            return Collections.emptyList();
+        });
+        assertEquals("val2", RuleDispatcher.onExit("legacy", String.class, "legacy()", null, new Object[0], "val2", null));
+        assertEquals(1, legacyCalls.get());
+    }
 }

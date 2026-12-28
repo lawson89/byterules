@@ -17,7 +17,7 @@ public final class NonVoidMethodExitAdvice {
             @Advice.This(optional = true) Object self,
             @Advice.AllArguments Object[] args,
             @Advice.Return(readOnly = false, typing = Assigner.Typing.DYNAMIC) Object returnValue,
-            @Advice.Thrown(readOnly = false) Throwable thrown) throws Throwable {
+            @Advice.Thrown Throwable thrown) throws Throwable {
         Object result = RuleDispatcher.onExit(targetKey, targetClass, signature, self, args, returnValue, thrown);
         if (thrown == null) {
             returnValue = result;

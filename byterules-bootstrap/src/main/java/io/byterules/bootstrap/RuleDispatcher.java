@@ -25,7 +25,11 @@ public final class RuleDispatcher {
         public void audit(String message) {
             AuditSink primary = AUDIT_SINK.get();
             if (primary != null) {
-                primary.audit(message);
+                try {
+                    primary.audit(message);
+                } catch (RuntimeException ex) {
+                    reportAuditSinkFailure(ex, message);
+                }
             }
             for (AuditSink listener : AUDIT_LISTENERS) {
                 try {
@@ -43,7 +47,11 @@ public final class RuleDispatcher {
             }
             AuditSink primary = AUDIT_SINK.get();
             if (primary != null) {
-                primary.audit(event);
+                try {
+                    primary.audit(event);
+                } catch (RuntimeException ex) {
+                    reportAuditSinkFailure(ex, event.format());
+                }
             }
             for (AuditSink listener : AUDIT_LISTENERS) {
                 try {
@@ -54,6 +62,16 @@ public final class RuleDispatcher {
             }
         }
     };
+
+    private static void reportAuditSinkFailure(RuntimeException ex, String fallbackMessage) {
+        try {
+            System.err.println(
+                    "[ByteRules] AuditSink failure (" + ex.getClass().getName() + "): "
+                            + ex.getMessage() + " | event=" + fallbackMessage);
+        } catch (RuntimeException ignored) {
+            // Never let best-effort diagnostic logging escape into application code.
+        }
+    }
 
     private RuleDispatcher() {
     }
@@ -108,9 +126,6 @@ public final class RuleDispatcher {
     }
 
     static AuditSink effectiveAuditSink() {
-        if (AUDIT_LISTENERS.isEmpty()) {
-            return AUDIT_SINK.get();
-        }
         return DISPATCHING_AUDIT_SINK;
     }
 
@@ -197,9 +212,20 @@ public final class RuleDispatcher {
         IN_AGENT.set(Boolean.TRUE);
         try {
             AuditSink sink = effectiveAuditSink();
-            InvocationContext ctx = new InvocationContext(
-                    signature, targetClass, self, args, returnValue, thrown, sink);
-            List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, ctx);
+            InvocationContext ctx;
+            List<RuleHandler> handlers;
+            if (snapshot.supportsContextFreeResolution()) {
+                handlers = snapshot.resolveHandlers(targetKey, targetClass, self);
+                if (handlers == null || handlers.isEmpty()) {
+                    return returnValue;
+                }
+                ctx = new InvocationContext(
+                        signature, targetClass, self, args, returnValue, thrown, sink);
+            } else {
+                ctx = new InvocationContext(
+                        signature, targetClass, self, args, returnValue, thrown, sink);
+                handlers = snapshot.resolveHandlers(targetKey, ctx);
+            }
             if (handlers != null) {
                 for (RuleHandler handler : handlers) {
                     if (handler == null) {

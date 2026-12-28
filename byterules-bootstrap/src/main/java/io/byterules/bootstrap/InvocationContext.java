@@ -309,7 +309,17 @@ public final class InvocationContext {
             audit(RuleMetadata.ACTION_INJECT, resolvedMessage);
             return;
         }
-        audit(RuleMetadata.ACTION_BLOCK, resolvedMessage);
+        try {
+            audit(RuleMetadata.ACTION_BLOCK, resolvedMessage);
+        } catch (RuntimeException ex) {
+            try {
+                System.err.println(
+                        "[ByteRules] AuditSink failure during enforce (" + ex.getClass().getName() + "): "
+                                + ex.getMessage());
+            } catch (RuntimeException ignored) {
+                // Never let audit sink failure replace RuleBlockedException.
+            }
+        }
         String bundleId = null;
         String ruleId = null;
         if (currentRule != null) {

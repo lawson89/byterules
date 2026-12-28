@@ -11,6 +11,16 @@ public interface RuleRegistry {
 
     List<RuleHandler> resolveHandlers(String targetKey, InvocationContext ctx);
 
+    default boolean supportsContextFreeResolution() {
+        return false;
+    }
+
+    default List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass, Object self) {
+        return resolveHandlers(
+                targetKey,
+                new InvocationContext(targetKey, targetClass, self, null, null, null, null));
+    }
+
     default boolean isEmpty() {
         return false;
     }
@@ -26,6 +36,16 @@ final class EmptyRuleRegistry implements RuleRegistry {
 
     @Override
     public List<RuleHandler> resolveHandlers(String targetKey, InvocationContext ctx) {
+        return Collections.emptyList();
+    }
+
+    @Override
+    public boolean supportsContextFreeResolution() {
+        return true;
+    }
+
+    @Override
+    public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass, Object self) {
         return Collections.emptyList();
     }
 

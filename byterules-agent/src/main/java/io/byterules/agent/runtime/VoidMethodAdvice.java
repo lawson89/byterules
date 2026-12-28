@@ -25,7 +25,7 @@ public final class VoidMethodAdvice {
             @Advice.Origin("#t.#m") String signature,
             @Advice.This(optional = true) Object self,
             @Advice.AllArguments Object[] args,
-            @Advice.Thrown(readOnly = false) Throwable thrown) throws Throwable {
+            @Advice.Thrown Throwable thrown) throws Throwable {
         RuleDispatcher.onExit(targetKey, targetClass, signature, self, args, null, thrown);
     }
 }

@@ -237,4 +237,27 @@ class InvocationContextTest {
         assertEquals(2, audits.size());
         assertTrue(audits.get(0).endsWith("seen:user:5:15.5"));
     }
+
+    @Test
+    void enforceStillThrowsRuleBlockedExceptionWhenCustomAuditSinkThrows() {
+        AuditSink throwingSink = new AuditSink() {
+            @Override
+            public void audit(String message) {
+                throw new RuntimeException("sink string boom");
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                throw new RuntimeException("sink event boom");
+            }
+        };
+        InvocationContext ctx = new InvocationContext(
+                "com.example.App#run", String.class, null, new Object[0], null, null, throwingSink);
+        ctx.setCurrentRule(new RuleMetadata("b1", "r1", RuleMetadata.ACTION_BLOCK, "denied"));
+
+        RuleBlockedException ex = assertThrows(RuleBlockedException.class, () -> ctx.enforce("denied by policy"));
+        assertEquals("b1", ex.getBundleId());
+        assertEquals("r1", ex.getRuleId());
+        assertEquals("denied by policy", ex.getMessage());
+    }
 }

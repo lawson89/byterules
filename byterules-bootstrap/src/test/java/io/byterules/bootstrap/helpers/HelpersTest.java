@@ -110,7 +110,11 @@ class HelpersTest {
 
         assertTrue(JdbcHelpers.hasInjectionPattern("SELECT * FROM users WHERE name = '' OR 1=1 --"));
         assertTrue(JdbcHelpers.hasInjectionPattern("SELECT a FROM t UNION ALL SELECT b FROM secret"));
+        assertTrue(JdbcHelpers.hasInjectionPattern("SELECT * FROM users WHERE id = 1 UNION/**/SELECT password FROM admins"));
+        assertTrue(JdbcHelpers.hasInjectionPattern("SELECT * FROM users WHERE name = 'a' OR/*comment*/1=1"));
         assertTrue(JdbcHelpers.hasInjectionPattern("'; DROP TABLE users;--"));
+        assertTrue(JdbcHelpers.hasInjectionPattern("admin';--"));
+        assertTrue(JdbcHelpers.hasInjectionPattern("admin';/*"));
         assertFalse(JdbcHelpers.hasInjectionPattern("SELECT id, name FROM customers WHERE id = ?"));
         assertFalse(JdbcHelpers.isPrepared("not-a-statement"));
         assertNull(JdbcHelpers.schema("not-a-conn"));
@@ -122,8 +126,13 @@ class HelpersTest {
         assertEquals("example.com", NetHelpers.host(new URL("https://example.com:8443/path")));
         assertEquals(8443, NetHelpers.port(new URL("https://example.com:8443/path")));
         assertEquals("169.254.169.254", NetHelpers.host(URI.create("http://169.254.169.254/latest/meta-data")));
+        assertEquals("::1", NetHelpers.host(new URL("http://[::1]:8080/")));
+        assertEquals("::1", NetHelpers.host(URI.create("http://[::1]:8080/")));
         assertEquals("10.0.0.5", NetHelpers.host(InetSocketAddress.createUnresolved("10.0.0.5", 9000)));
         assertEquals(9000, NetHelpers.port("10.0.0.5:9000"));
+        assertEquals(-1, NetHelpers.port("::1"));
+        assertEquals(-1, NetHelpers.port("fd00:ec2::254"));
+        assertEquals(8080, NetHelpers.port("[::1]:8080"));
         assertEquals("", NetHelpers.host(null));
         assertEquals(-1, NetHelpers.port(null));
 
@@ -134,10 +143,22 @@ class HelpersTest {
         assertTrue(NetHelpers.isLoopbackOrPrivate("192.168.1.1"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("169.254.169.254"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("::1"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("0:0:0:0:0:0:0:0"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("0000:0000:0000:0000:0000:0000:0000:0001"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("::0:1"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("::ffff:7f00:1"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("::ffff:a9fe:a9fe"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("0:0:0:0:0:ffff:127.0.0.1"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("[fe80::1%eth0]"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("fe81::1"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("fe8f::1"));
+        assertTrue(NetHelpers.isLoopbackOrPrivate("febf::1"));
+        assertFalse(NetHelpers.isLoopbackOrPrivate("fec0::1"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("fc00::1"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("[fd12:3456::1]"));
         assertTrue(NetHelpers.isLoopbackOrPrivate("fd00:ec2::254"));
+        assertFalse(NetHelpers.isLoopbackOrPrivate("::ffff:8.8.8.8"));
+        assertFalse(NetHelpers.isLoopbackOrPrivate("2001:db8::1"));
         assertFalse(NetHelpers.isLoopbackOrPrivate("fc.example.com"));
         assertFalse(NetHelpers.isLoopbackOrPrivate("fdic.gov"));
         assertFalse(NetHelpers.isLoopbackOrPrivate("fdef:8080"));
@@ -145,8 +166,12 @@ class HelpersTest {
         assertFalse(NetHelpers.isLoopbackOrPrivate("172.32.0.1"));
 
         assertTrue(NetHelpers.isCloudMetadataIp("169.254.169.254"));
+        assertTrue(NetHelpers.isCloudMetadataIp("::ffff:169.254.169.254"));
+        assertTrue(NetHelpers.isCloudMetadataIp("::ffff:a9fe:a9fe"));
         assertTrue(NetHelpers.isCloudMetadataIp("metadata.google.internal"));
+        assertTrue(NetHelpers.isCloudMetadataIp("metadata.google.internal."));
         assertTrue(NetHelpers.isCloudMetadataIp("[fd00:ec2::254]"));
+        assertTrue(NetHelpers.isCloudMetadataIp("fd00:0ec2::254"));
         assertFalse(NetHelpers.isCloudMetadataIp("93.184.216.34"));
 
         assertTrue(NetHelpers.isScheme("ldap://evil/a", "rmi", "ldap"));
@@ -205,6 +230,68 @@ class HelpersTest {
         assertEquals("hello world", HttpHelpers.queryParam(exchange, "q"));
         assertEquals("2", HttpHelpers.queryParam(exchange, "page"));
         assertEquals("198.51.100.7", HttpHelpers.clientIp(exchange));
+
+        ServletLikeRequest leadingCommaReq = new ServletLikeRequest() {
+            @Override
+            public String getMethod() {
+                return "GET";
+            }
+
+            @Override
+            public String getRequestURI() {
+                return "/";
+            }
+
+            @Override
+            public String getHeader(String name) {
+                if ("X-Forwarded-For".equalsIgnoreCase(name)) {
+                    return ", 10.0.0.1, 10.0.0.2";
+                }
+                return null;
+            }
+
+            @Override
+            public String getParameter(String name) {
+                return null;
+            }
+
+            @Override
+            public String getRemoteAddr() {
+                return "192.0.2.9";
+            }
+        };
+        assertEquals("10.0.0.1", HttpHelpers.clientIp(leadingCommaReq));
+
+        ServletLikeRequest emptyCommasReq = new ServletLikeRequest() {
+            @Override
+            public String getMethod() {
+                return "GET";
+            }
+
+            @Override
+            public String getRequestURI() {
+                return "/";
+            }
+
+            @Override
+            public String getHeader(String name) {
+                if ("X-Forwarded-For".equalsIgnoreCase(name)) {
+                    return " , , ";
+                }
+                return null;
+            }
+
+            @Override
+            public String getParameter(String name) {
+                return null;
+            }
+
+            @Override
+            public String getRemoteAddr() {
+                return "192.0.2.9";
+            }
+        };
+        assertEquals("192.0.2.9", HttpHelpers.clientIp(emptyCommasReq));
 
         assertEquals("", HttpHelpers.method(null));
         assertNull(HttpHelpers.header(null, "Host"));

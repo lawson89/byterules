@@ -19,11 +19,11 @@ public final class JdbcHelpers {
     private static final Pattern WHITESPACE_COLLAPSE = Pattern.compile("\\s+");
     private static final Pattern WRITE_VERB = Pattern.compile(
             "^(?:insert|update|delete|drop|alter|truncate|merge|create)(?:\\b|$)");
+    private static final Pattern COMMENT_TERMINATOR_PATTERN = Pattern.compile("';\\s*(?:--|/\\*)");
     private static final Pattern INJECTION_PATTERN = Pattern.compile(
             "(?i)(?:\\bunion\\s+(?:all\\s+)?select\\b"
                     + "|\\bor\\s+1\\s*=\\s*1\\b"
                     + "|\\bor\\s+'1'\\s*=\\s*'1'"
-                    + "|';\\s*(?:--|\\/\\*)"
                     + "|;\\s*drop\\s+table\\b"
                     + "|\\bxp_cmdshell\\b"
                     + "|\\bwaitfor\\s+delay\\b)");
@@ -56,10 +56,14 @@ public final class JdbcHelpers {
         if (sql == null) {
             return false;
         }
-        String collapsed = WHITESPACE_COLLAPSE.matcher(String.valueOf(sql)).replaceAll(" ");
+        String raw = String.valueOf(sql);
+        if (COMMENT_TERMINATOR_PATTERN.matcher(raw).find()) {
+            return true;
+        }
+        String stripped = stripComments(raw);
+        String collapsed = WHITESPACE_COLLAPSE.matcher(stripped).replaceAll(" ");
         return INJECTION_PATTERN.matcher(collapsed).find();
     }
-
     public static boolean isPrepared(Object self) {
         return self instanceof PreparedStatement;
     }
