@@ -17,6 +17,7 @@ import io.byterules.agent.config.RuleMode;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
 import org.codehaus.janino.SimpleCompiler;
+import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -197,5 +198,67 @@ class MatchingRuleRegistryTest {
         assertEquals(Arrays.asList(hDirect, hSuper),
                 registry.resolveHandlers(BaseService.class.getName() + "#update", baseCtx));
         assertTrue(registry.resolveHandlers(BaseService.class.getName() + "#other", baseCtx).isEmpty());
+    }
+
+    @Test
+    void staticClassValueDoesNotPinRetiredRegistriesOrHandlerClassLoaders() throws Exception {
+        WeakReference<MatchingRuleRegistry> retiredRegistryRef = createAndResolveDynamicRegistry();
+        InvocationContext ctx = new InvocationContext("sig", new BaseService(), new Object[]{"hello"});
+
+        // Create and use a newer registry on the same target class so the static ClassValue slot advances
+        TargetMatcherSpec supertypeTarget = new TargetMatcherSpec(
+                Collections.emptyList(),
+                ServiceContract.class.getName(),
+                null, null, "execute", null);
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "b2", "B2", "2.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT);
+        RuleHandler latestHandler = new RuleHandler() {};
+        MatchingRuleRegistry latestRegistry = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "b2", "r2", true, supertypeTarget, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), latestHandler)));
+        assertEquals(Collections.singletonList(latestHandler),
+                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", ctx));
+
+        // Bounded GC check confirming the retired registry is not pinned by ClassValue on BaseService.class
+        boolean collected = false;
+        for (int i = 0; i < 20; i++) {
+            System.gc();
+            if (retiredRegistryRef.get() == null) {
+                collected = true;
+                break;
+            }
+            Thread.sleep(25L);
+        }
+        assertTrue(collected, "Retired MatchingRuleRegistry should be eligible for GC");
+        assertEquals(Collections.singletonList(latestHandler),
+                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", ctx));
+    }
+
+    private WeakReference<MatchingRuleRegistry> createAndResolveDynamicRegistry() throws Exception {
+        SimpleCompiler handlerCompiler = new SimpleCompiler();
+        handlerCompiler.setParentClassLoader(MatchingRuleRegistryTest.class.getClassLoader());
+        handlerCompiler.cook(
+                "TempHandler.java",
+                "import io.byterules.bootstrap.RuleHandler; public class TempHandler implements RuleHandler {}");
+        Class<?> handlerClass = handlerCompiler.getClassLoader().loadClass("TempHandler");
+        RuleHandler handler = (RuleHandler) handlerClass.getDeclaredConstructor().newInstance();
+
+        TargetMatcherSpec supertypeTarget = new TargetMatcherSpec(
+                Collections.emptyList(),
+                ServiceContract.class.getName(),
+                null, null, "execute", null);
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "b1", "B1", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT);
+        MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "b1", "r1", true, supertypeTarget, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), handler)));
+        InvocationContext ctx = new InvocationContext("sig", new BaseService(), new Object[]{"hello"});
+        assertEquals(Collections.singletonList(handler),
+                registry.resolveHandlers(BaseService.class.getName() + "#execute", ctx));
+        return new WeakReference<>(registry);
     }
 }

@@ -71,6 +71,7 @@ class DemoServerAndServicesTest {
 
         try (DemoServer server = new DemoServer(0, manager, buffer)) {
             server.start();
+            assertTrue(server.getAddress().getAddress().isLoopbackAddress());
             String baseUrl = "http://127.0.0.1:" + server.getPort();
 
             HttpResponse dashboard = get(baseUrl + "/");

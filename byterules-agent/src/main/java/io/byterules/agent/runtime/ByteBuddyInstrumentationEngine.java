@@ -96,34 +96,65 @@ final class ByteBuddyInstrumentationEngine {
             this.activeTransformer = null;
         }
 
+        List<Class<?>> deltaClasses = Collections.emptyList();
+        boolean retransformAttempted = false;
         try {
             if (!newTargetPhases.isEmpty()) {
                 this.activeTransformer = installTransformer(newTargetPhases);
             }
-            List<Class<?>> deltaClasses = collectDeltaClasses(oldTargetPhases, newTargetPhases);
+            deltaClasses = collectDeltaClasses(oldTargetPhases, newTargetPhases);
+            retransformAttempted = true;
             List<String> retransformedNames = retransformDeltaClasses(deltaClasses);
             this.activeTargetPhases = newTargetPhases;
             return retransformedNames;
-        } catch (RuntimeException ex) {
-            if (this.activeTransformer != null) {
-                try {
-                    this.activeTransformer.reset(instrumentation, AgentBuilder.RedefinitionStrategy.DISABLED);
-                } catch (RuntimeException ignored) {
-                    // Best-effort cleanup
-                }
-                this.activeTransformer = null;
+        } catch (Throwable ex) {
+            rollbackTransformer(oldTargetPhases, deltaClasses, retransformAttempted);
+            if (ex instanceof VirtualMachineError) {
+                throw (VirtualMachineError) ex;
             }
-            if (!oldTargetPhases.isEmpty()) {
+            if (ex instanceof Error) {
+                throw (Error) ex;
+            }
+            if (ex instanceof RuntimeException) {
+                throw (RuntimeException) ex;
+            }
+            throw new IllegalStateException("Unexpected failure applying Byte Buddy target changes", ex);
+        }
+    }
+
+    private void rollbackTransformer(
+            Map<TargetMatcherSpec, RuleWhen> oldTargetPhases,
+            List<Class<?>> deltaClasses,
+            boolean retransformAttempted) {
+        if (this.activeTransformer != null) {
+            try {
+                this.activeTransformer.reset(instrumentation, AgentBuilder.RedefinitionStrategy.DISABLED);
+            } catch (Throwable ignored) {
+                // Best-effort cleanup
+            }
+            this.activeTransformer = null;
+        }
+        if (!oldTargetPhases.isEmpty()) {
+            try {
+                this.activeTransformer = installTransformer(oldTargetPhases);
+            } catch (Throwable restoreEx) {
+                LOGGER.log(
+                        Level.SEVERE,
+                        "Failed to restore previous Byte Buddy transformer after reload failure",
+                        restoreEx);
+            }
+        }
+        if (retransformAttempted && !deltaClasses.isEmpty()) {
+            for (Class<?> clazz : deltaClasses) {
                 try {
-                    this.activeTransformer = installTransformer(oldTargetPhases);
-                } catch (RuntimeException restoreEx) {
+                    instrumentation.retransformClasses(clazz);
+                } catch (Throwable retransformEx) {
                     LOGGER.log(
-                            Level.SEVERE,
-                            "Failed to restore previous Byte Buddy transformer after reload failure",
-                            restoreEx);
+                            Level.WARNING,
+                            "Best-effort rollback retransformation failed for " + clazz.getName(),
+                            retransformEx);
                 }
             }
-            throw ex;
         }
     }
 

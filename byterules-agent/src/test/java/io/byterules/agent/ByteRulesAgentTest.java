@@ -359,4 +359,61 @@ class ByteRulesAgentTest {
             assertTrue(jsonManual.contains("'appName':'manual-app'".replace((char) 39, '"')));
         }
     }
+
+    @Test
+    void emptyAgentArgsReloadsExistingBundlesUnderWatchPolicy(@TempDir Path tempDir) throws Exception {
+        Instrumentation inst = ByteBuddyAgent.install();
+        Path bundleDir = tempDir.resolve("watch-empty-reattach");
+        Files.createDirectories(bundleDir);
+        Path manifest = TestResources.copyTo(
+                "fixtures/agent/attach-v1.toml",
+                bundleDir.resolve("bundle.toml"));
+
+        TestTargets.AgentAttachTarget target = new TestTargets.AgentAttachTarget();
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch", inst);
+        assertTrue(ByteRulesAgent.isWatchActive());
+        assertEquals("attached-v1", target.value());
+
+        TestResources.copyTo("fixtures/agent/attach-v2.toml", manifest);
+        ByteRulesAgent.agentmain("", inst);
+        assertTrue(ByteRulesAgent.isWatchActive());
+        assertEquals("attached-v2", target.value());
+        assertEquals("1.0.1", ByteRulesStatus.current().getBundles().get(0).getVersion());
+    }
+
+    @Test
+    void failedReconfigurePreservesPolicyWatcherJmxAndUdpSink(@TempDir Path tempDir) throws Exception {
+        Instrumentation inst = ByteBuddyAgent.install();
+        Path validDir = tempDir.resolve("valid-watch");
+        Files.createDirectories(validDir);
+        TestResources.copyTo(
+                "fixtures/agent/attach-v1.toml",
+                validDir.resolve("bundle.toml"));
+
+        Path brokenDir = tempDir.resolve("broken-watch");
+        Files.createDirectories(brokenDir);
+        Files.write(brokenDir.resolve("bundle.toml"), "[bundle\nbroken = ".getBytes(StandardCharsets.UTF_8));
+
+        InetAddress loopback = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
+        try (DatagramSocket receiver = new DatagramSocket(0, loopback)) {
+            ByteRulesAgent.agentmain(
+                    "bundles=" + validDir + ",reload=watch,jmx=true,auditUdpPort=" + receiver.getLocalPort()
+                            + ",auditAppName=keep-app",
+                    inst);
+            MBeanServer mbeanServer = ManagementFactory.getPlatformMBeanServer();
+            ObjectName agentObjectName = new ObjectName(ByteRulesJmxRegistrar.OBJECT_NAME);
+            assertTrue(ByteRulesAgent.isWatchActive());
+            assertTrue(mbeanServer.isRegistered(agentObjectName));
+            assertEquals(1, RuleDispatcher.getAuditListeners().size());
+
+            ByteRulesAgent.agentmain(
+                    "bundles=" + brokenDir + ",reload=none,jmx=false,auditUdpPort=off",
+                    inst);
+
+            assertTrue(ByteRulesAgent.isWatchActive());
+            assertTrue(mbeanServer.isRegistered(agentObjectName));
+            assertEquals(1, RuleDispatcher.getAuditListeners().size());
+            assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
+        }
+    }
 }

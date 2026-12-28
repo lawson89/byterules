@@ -21,7 +21,8 @@ final class ByteRulesRuntime {
     private static final Logger LOGGER = Logger.getLogger(ByteRulesRuntime.class.getName());
 
     private final DynamicRuleManager ruleManager;
-    private DebouncedWatchService watchService;
+    private volatile DebouncedWatchService watchService;
+    private volatile boolean shutDown = false;
     private ReloadPolicy reloadPolicy;
     private boolean jmxEnabled;
     private long debounceMillis;
@@ -84,13 +85,23 @@ final class ByteRulesRuntime {
     }
 
     synchronized void reloadExistingBundles() {
+        if (shutDown) {
+            return;
+        }
         ReloadResult result = ruleManager.reload();
         if (!result.isSuccess()) {
             LOGGER.log(Level.SEVERE, "ByteRules manual reload failed: {0}", result.getErrorMessage());
+            return;
+        }
+        if (watchService != null) {
+            watchService.updateWatchedDirectories(ruleManager.getWatchedDirectories());
         }
     }
 
     synchronized void reconfigureOrReload(AgentConfig config) {
+        if (shutDown) {
+            return;
+        }
         if (this.reloadPolicy == ReloadPolicy.NONE) {
             LOGGER.log(
                     Level.WARNING,
@@ -139,7 +150,11 @@ final class ByteRulesRuntime {
             result = ruleManager.reload();
         }
         if (!result.isSuccess()) {
-            LOGGER.log(Level.SEVERE, "ByteRules re-attach reload failed: {0}", result.getErrorMessage());
+            LOGGER.log(
+                    Level.SEVERE,
+                    "ByteRules re-attach reload failed; preserving previous runtime configuration: {0}",
+                    result.getErrorMessage());
+            return;
         }
 
         this.reloadPolicy = nextPolicy;
@@ -184,6 +199,7 @@ final class ByteRulesRuntime {
     }
 
     synchronized void shutdown() {
+        this.shutDown = true;
         if (watchService != null) {
             watchService.stop();
             watchService = null;
@@ -234,12 +250,14 @@ final class ByteRulesRuntime {
     }
 
     private void reloadAndRefreshWatcher() {
+        if (shutDown) {
+            return;
+        }
         ReloadResult result = ruleManager.reload();
-        if (result.isSuccess()) {
-            synchronized (this) {
-                if (watchService != null) {
-                    watchService.updateWatchedDirectories(ruleManager.getWatchedDirectories());
-                }
+        if (result.isSuccess() && !shutDown) {
+            DebouncedWatchService currentWatcher = this.watchService;
+            if (currentWatcher != null) {
+                currentWatcher.updateWatchedDirectories(ruleManager.getWatchedDirectories());
             }
         }
     }

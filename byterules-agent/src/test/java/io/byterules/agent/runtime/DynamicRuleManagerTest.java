@@ -14,6 +14,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.instrument.Instrumentation;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -359,5 +365,114 @@ class DynamicRuleManagerTest {
         assertEquals(2, audits.size());
         assertTrue(audits.get(0).endsWith("multi-hit"));
         assertTrue(audits.get(1).endsWith("multi-hit"));
+    }
+
+    @Test
+    void reloadAndUpdateAfterShutdownFailWithoutReactivating(@TempDir Path tempDir) throws Exception {
+        TestResources.copyTo(
+                "fixtures/runtime/hotreload/AlphaHandlerV1.java",
+                tempDir.resolve("handlers").resolve("AlphaHandler.java"));
+        TestResources.copyTo(
+                "fixtures/runtime/hotreload/bundle-v1.toml",
+                tempDir.resolve("bundle.toml"));
+
+        DynamicRuleManager localManager = new DynamicRuleManager(instrumentation, tempDir);
+        assertTrue(localManager.reload().isSuccess());
+        assertTrue(ByteRulesStatus.isActive());
+
+        localManager.shutdown();
+        assertTrue(localManager.isShutDown());
+        assertFalse(ByteRulesStatus.isActive());
+        assertTrue(RuleDispatcher.getRegistry().isEmpty());
+
+        ReloadResult afterShutdownReload = localManager.reload();
+        assertFalse(afterShutdownReload.isSuccess());
+        assertTrue(afterShutdownReload.getErrorMessage().contains("shut down"));
+        assertFalse(ByteRulesStatus.isActive());
+        assertTrue(RuleDispatcher.getRegistry().isEmpty());
+
+        ReloadResult afterShutdownUpdate = localManager.updateBundlePaths(Collections.singletonList(tempDir));
+        assertFalse(afterShutdownUpdate.isSuccess());
+        assertTrue(afterShutdownUpdate.getErrorMessage().contains("shut down"));
+        assertFalse(ByteRulesStatus.isActive());
+        assertTrue(RuleDispatcher.getRegistry().isEmpty());
+    }
+
+    @Test
+    void failedUpdateBundlePathsRestoresPreviousBundlePaths(@TempDir Path tempDir) throws Exception {
+        Path validDir = tempDir.resolve("valid-bundle");
+        TestResources.copyTo(
+                "fixtures/runtime/hotreload/AlphaHandlerV1.java",
+                validDir.resolve("handlers").resolve("AlphaHandler.java"));
+        TestResources.copyTo(
+                "fixtures/runtime/hotreload/bundle-v1.toml",
+                validDir.resolve("bundle.toml"));
+
+        Path brokenDir = tempDir.resolve("broken-bundle");
+        Files.createDirectories(brokenDir);
+        Files.write(brokenDir.resolve("bundle.toml"), "[bundle\nbroken = ".getBytes(StandardCharsets.UTF_8));
+
+        manager = new DynamicRuleManager(instrumentation, validDir);
+        assertTrue(manager.reload().isSuccess());
+        List<Path> originalPaths = manager.getBundlePaths();
+
+        ReloadResult failedUpdate = manager.updateBundlePaths(Collections.singletonList(brokenDir));
+        assertFalse(failedUpdate.isSuccess());
+        assertEquals(originalPaths, manager.getBundlePaths());
+        assertTrue(manager.reload().isSuccess());
+    }
+
+    @Test
+    void rollsBackOnLinkageErrorAndRethrowsVirtualMachineError(@TempDir Path tempDir) throws Exception {
+        Path bundleA = tempDir.resolve("bundle-a");
+        TestResources.copyTo(
+                "fixtures/runtime/hotreload/AlphaHandlerV1.java",
+                bundleA.resolve("handlers").resolve("AlphaHandler.java"));
+        TestResources.copyTo(
+                "fixtures/runtime/hotreload/bundle-v1.toml",
+                bundleA.resolve("bundle.toml"));
+
+        Path bundleB = tempDir.resolve("bundle-b");
+        Files.createDirectories(bundleB);
+        TestResources.copyTo(
+                "fixtures/runtime/hotreload/bundle-beta-only.toml",
+                bundleB.resolve("bundle.toml"));
+
+        AtomicReference<Throwable> injectedError = new AtomicReference<>();
+        Instrumentation failingInst = (Instrumentation) Proxy.newProxyInstance(
+                Instrumentation.class.getClassLoader(),
+                new Class<?>[]{Instrumentation.class},
+                new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                        if ("retransformClasses".equals(method.getName())) {
+                            Throwable toThrow = injectedError.getAndSet(null);
+                            if (toThrow != null) {
+                                throw toThrow;
+                            }
+                        }
+                        try {
+                            return method.invoke(instrumentation, args);
+                        } catch (InvocationTargetException ex) {
+                            throw ex.getTargetException();
+                        }
+                    }
+                });
+
+        manager = new DynamicRuleManager(failingInst, bundleA);
+        assertTrue(manager.reload().isSuccess());
+        io.byterules.bootstrap.RuleRegistry registryBefore = RuleDispatcher.getRegistry();
+        List<Path> pathsBefore = manager.getBundlePaths();
+
+        injectedError.set(new LinkageError("simulated verify failure"));
+        ReloadResult failedLinkage = manager.updateBundlePaths(Collections.singletonList(bundleB));
+        assertFalse(failedLinkage.isSuccess());
+        assertEquals(pathsBefore, manager.getBundlePaths());
+        assertEquals(registryBefore, RuleDispatcher.getRegistry());
+
+        injectedError.set(new InternalError("simulated vm error"));
+        assertThrows(InternalError.class, () -> manager.updateBundlePaths(Collections.singletonList(bundleB)));
+        assertEquals(pathsBefore, manager.getBundlePaths());
+        assertEquals(registryBefore, RuleDispatcher.getRegistry());
     }
 }

@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -65,7 +66,7 @@ public final class DemoServer implements AutoCloseable {
         this.htmxBytes = loadResourceBytes(HTMX_RESOURCE);
         this.cssBytes = loadResourceBytes(CSS_RESOURCE);
 
-        this.server = HttpServer.create(new InetSocketAddress(port), 0);
+        this.server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
         final AtomicInteger threadCounter = new AtomicInteger(1);
         this.executor = Executors.newFixedThreadPool(8, new ThreadFactory() {
             @Override
@@ -81,6 +82,10 @@ public final class DemoServer implements AutoCloseable {
 
     public void start() {
         server.start();
+    }
+
+    public InetSocketAddress getAddress() {
+        return server.getAddress();
     }
 
     public int getPort() {

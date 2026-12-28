@@ -42,6 +42,7 @@ public final class DynamicRuleManager {
     private final Object lifecycleLock = new Object();
 
     private volatile CompiledRuleSet activeRuleSet;
+    private boolean shutDown = false;
 
     public DynamicRuleManager(Instrumentation instrumentation, Path bundlePath) {
         this(
@@ -85,11 +86,17 @@ public final class DynamicRuleManager {
 
     public ReloadResult reload() {
         synchronized (lifecycleLock) {
+            if (this.shutDown) {
+                return ReloadResult.failure(0, 0, "DynamicRuleManager is shut down");
+            }
             List<Path> currentBundlePaths = this.bundlePaths;
             CompiledRuleSet newRuleSet;
             try {
                 newRuleSet = compiler.compile(currentBundlePaths, handlerParentClassLoader, testModeEnabled);
-            } catch (Exception ex) {
+            } catch (Throwable ex) {
+                if (ex instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) ex;
+                }
                 LOGGER.log(
                         Level.SEVERE,
                         "Failed to compile rules from " + currentBundlePaths + "; keeping previous rule set active",
@@ -131,8 +138,11 @@ public final class DynamicRuleManager {
                         newRuleSet.size(),
                         true,
                         retransformedNames);
-            } catch (Exception ex) {
+            } catch (Throwable ex) {
                 RuleDispatcher.setRegistry(previousRegistry);
+                if (ex instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) ex;
+                }
                 LOGGER.log(
                         Level.SEVERE,
                         "Failed to apply instrumentation changes; rolled back to previous rule registry",
@@ -142,7 +152,7 @@ public final class DynamicRuleManager {
         }
     }
 
-    private ReloadResult buildFailureResult(Exception ex) {
+    private ReloadResult buildFailureResult(Throwable ex) {
         int currentBundleCount = 0;
         int currentRuleCount = 0;
         if (activeRuleSet != null) {
@@ -160,8 +170,21 @@ public final class DynamicRuleManager {
     public ReloadResult updateBundlePaths(List<Path> newBundlePaths) {
         List<Path> normalized = RuleFiles.normalizeBundlePaths(newBundlePaths);
         synchronized (lifecycleLock) {
+            if (this.shutDown) {
+                return ReloadResult.failure(0, 0, "DynamicRuleManager is shut down");
+            }
+            List<Path> previousBundlePaths = this.bundlePaths;
             this.bundlePaths = normalized;
-            return reload();
+            boolean succeeded = false;
+            try {
+                ReloadResult result = reload();
+                succeeded = result.isSuccess();
+                return result;
+            } finally {
+                if (!succeeded) {
+                    this.bundlePaths = previousBundlePaths;
+                }
+            }
         }
     }
 
@@ -185,10 +208,20 @@ public final class DynamicRuleManager {
 
     public void shutdown() {
         synchronized (lifecycleLock) {
+            if (this.shutDown) {
+                return;
+            }
+            this.shutDown = true;
             RuleDispatcher.setRegistry(RuleRegistry.empty());
             this.activeRuleSet = null;
             ByteRulesStatus.reset();
             instrumentationEngine.shutdown();
+        }
+    }
+
+    public boolean isShutDown() {
+        synchronized (lifecycleLock) {
+            return this.shutDown;
         }
     }
 

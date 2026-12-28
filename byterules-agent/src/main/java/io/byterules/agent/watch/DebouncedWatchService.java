@@ -39,6 +39,8 @@ public final class DebouncedWatchService implements AutoCloseable {
     public static final long DEFAULT_DEBOUNCE_MS = 150L;
 
     private static final Logger LOGGER = Logger.getLogger(DebouncedWatchService.class.getName());
+    private static final long STOP_AWAIT_TIMEOUT_MILLIS = 2000L;
+    private static final long WATCH_THREAD_JOIN_TIMEOUT_MILLIS = 500L;
 
     private final List<Path> bundlePaths;
     private final long debounceMillis;
@@ -89,24 +91,45 @@ public final class DebouncedWatchService implements AutoCloseable {
                 updateWatchedDirectories(additionalDirectories);
                 return;
             }
-            this.watchService = FileSystems.getDefault().newWatchService();
-            this.debounceExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
-                Thread t = new Thread(r, "byterules-watch-debounce");
-                t.setDaemon(true);
-                return t;
-            });
+            try {
+                this.watchService = FileSystems.getDefault().newWatchService();
+                this.debounceExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+                    Thread t = new Thread(r, "byterules-watch-debounce");
+                    t.setDaemon(true);
+                    return t;
+                });
+                running.set(true);
 
-            registerDefaultDirectories();
-            if (additionalDirectories != null) {
-                for (Path dir : additionalDirectories) {
-                    registerDirectoryIfPresent(dir);
+                registerDefaultDirectories();
+                if (additionalDirectories != null) {
+                    for (Path dir : additionalDirectories) {
+                        registerDirectoryIfPresent(dir);
+                    }
                 }
-            }
 
-            running.set(true);
-            this.watchThread = new Thread(this::runWatchLoop, "byterules-watch-loop");
-            this.watchThread.setDaemon(true);
-            this.watchThread.start();
+                this.watchThread = new Thread(this::runWatchLoop, "byterules-watch-loop");
+                this.watchThread.setDaemon(true);
+                this.watchThread.start();
+            } catch (Throwable ex) {
+                running.set(false);
+                if (this.watchService != null) {
+                    try {
+                        this.watchService.close();
+                    } catch (IOException ignored) {
+                        // Best-effort cleanup
+                    }
+                    this.watchService = null;
+                }
+                if (this.debounceExecutor != null) {
+                    this.debounceExecutor.shutdownNow();
+                    this.debounceExecutor = null;
+                }
+                this.watchThread = null;
+                registeredDirectories.clear();
+                containerRootDirectories.clear();
+                keyToDirectory.clear();
+                throw ex;
+            }
         }
     }
 
@@ -141,6 +164,8 @@ public final class DebouncedWatchService implements AutoCloseable {
     }
 
     public void stop() {
+        Thread threadToJoin = null;
+        ScheduledExecutorService executorToAwait = null;
         synchronized (lifecycleLock) {
             if (!running.compareAndSet(true, false)) {
                 return;
@@ -158,16 +183,40 @@ public final class DebouncedWatchService implements AutoCloseable {
                 watchService = null;
             }
             if (watchThread != null) {
-                watchThread.interrupt();
+                threadToJoin = watchThread;
+                threadToJoin.interrupt();
                 watchThread = null;
             }
             if (debounceExecutor != null) {
-                debounceExecutor.shutdownNow();
+                executorToAwait = debounceExecutor;
+                executorToAwait.shutdownNow();
                 debounceExecutor = null;
             }
             registeredDirectories.clear();
             containerRootDirectories.clear();
             keyToDirectory.clear();
+        }
+
+        if (executorToAwait != null) {
+            try {
+                boolean terminated = executorToAwait.awaitTermination(
+                        STOP_AWAIT_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+                if (!terminated) {
+                    LOGGER.log(
+                            Level.WARNING,
+                            "DebouncedWatchService reload executor did not terminate within {0} ms",
+                            STOP_AWAIT_TIMEOUT_MILLIS);
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (threadToJoin != null && threadToJoin != Thread.currentThread()) {
+            try {
+                threadToJoin.join(WATCH_THREAD_JOIN_TIMEOUT_MILLIS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -252,24 +301,69 @@ public final class DebouncedWatchService implements AutoCloseable {
     }
 
     private void registerDirectoryIfPresent(Path dir) {
-        if (dir == null || watchService == null) {
+        if (dir == null) {
             return;
         }
         Path normalized = dir.toAbsolutePath().normalize();
-        if (!Files.isDirectory(normalized) || registeredDirectories.contains(normalized)) {
+        synchronized (lifecycleLock) {
+            WatchService service = this.watchService;
+            if (!running.get() || service == null) {
+                return;
+            }
+            if (!Files.isDirectory(normalized) || registeredDirectories.contains(normalized)) {
+                return;
+            }
+            try {
+                WatchKey key = normalized.register(
+                        service,
+                        StandardWatchEventKinds.ENTRY_CREATE,
+                        StandardWatchEventKinds.ENTRY_MODIFY,
+                        StandardWatchEventKinds.ENTRY_DELETE);
+                registeredDirectories.add(normalized);
+                keyToDirectory.put(key, normalized);
+            } catch (ClosedWatchServiceException ex) {
+                LOGGER.log(Level.FINE, "WatchService closed while registering directory " + normalized, ex);
+            } catch (IOException ex) {
+                LOGGER.log(Level.WARNING, "Unable to watch directory " + normalized, ex);
+            }
+        }
+    }
+
+    Set<Path> getRegisteredDirectoriesSnapshot() {
+        return Collections.unmodifiableSet(new LinkedHashSet<>(registeredDirectories));
+    }
+
+    void handleOverflow(Path watchedDir) {
+        if (watchedDir == null || !Files.isDirectory(watchedDir)) {
+            registerDefaultDirectories();
             return;
         }
-        try {
-            WatchKey key = normalized.register(
-                    watchService,
-                    StandardWatchEventKinds.ENTRY_CREATE,
-                    StandardWatchEventKinds.ENTRY_MODIFY,
-                    StandardWatchEventKinds.ENTRY_DELETE);
-            registeredDirectories.add(normalized);
-            keyToDirectory.put(key, normalized);
-        } catch (IOException ex) {
-            LOGGER.log(Level.WARNING, "Unable to watch directory " + normalized, ex);
+        Path normalized = watchedDir.toAbsolutePath().normalize();
+        if (containerRootDirectories.contains(normalized)) {
+            try (Stream<Path> entries = Files.list(normalized)) {
+                entries.filter(Files::isDirectory).forEach(candidate -> {
+                    Path fileName = candidate.getFileName();
+                    if (fileName != null && !fileName.toString().startsWith(".")) {
+                        registerContainerChildDirectory(candidate);
+                    }
+                });
+            } catch (IOException ex) {
+                LOGGER.log(Level.FINE, "Unable to re-scan container directory after OVERFLOW: " + normalized, ex);
+            }
+        } else {
+            registerDirectoryTreeAndCheckRelevantFiles(normalized);
         }
+    }
+
+    private boolean registerContainerChildDirectory(Path candidate) {
+        registerDirectoryIfPresent(candidate);
+        Set<Path> subDirs = new LinkedHashSet<>();
+        addSubtreeDirectories(candidate.resolve("handlers"), subDirs);
+        addSubtreeDirectories(candidate.resolve("scripts"), subDirs);
+        for (Path subDir : subDirs) {
+            registerDirectoryIfPresent(subDir);
+        }
+        return Files.isRegularFile(candidate.resolve(BundleLoader.MANIFEST_FILE_NAME));
     }
 
     private void runWatchLoop() {
@@ -294,6 +388,7 @@ public final class DebouncedWatchService implements AutoCloseable {
             for (WatchEvent<?> event : key.pollEvents()) {
                 WatchEvent.Kind<?> kind = event.kind();
                 if (kind == StandardWatchEventKinds.OVERFLOW) {
+                    handleOverflow(watchedDir);
                     shouldTrigger = true;
                     continue;
                 }
@@ -310,14 +405,7 @@ public final class DebouncedWatchService implements AutoCloseable {
                             && Files.isDirectory(candidate)
                             && !fileName.startsWith(".")) {
                         if (containerRootDirectories.contains(watchedDir)) {
-                            registerDirectoryIfPresent(candidate);
-                            Set<Path> subDirs = new LinkedHashSet<>();
-                            addSubtreeDirectories(candidate.resolve("handlers"), subDirs);
-                            addSubtreeDirectories(candidate.resolve("scripts"), subDirs);
-                            for (Path subDir : subDirs) {
-                                registerDirectoryIfPresent(subDir);
-                            }
-                            if (Files.isRegularFile(candidate.resolve(BundleLoader.MANIFEST_FILE_NAME))) {
+                            if (registerContainerChildDirectory(candidate)) {
                                 shouldTrigger = true;
                             }
                         } else {

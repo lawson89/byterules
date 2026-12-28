@@ -70,12 +70,13 @@ public final class ByteRulesAgent {
                             mode);
                     return;
                 }
+                ReloadPolicy currentPolicy = activeRuntime.getReloadPolicy();
                 if ((agentArgs == null || agentArgs.trim().isEmpty())
-                        && activeRuntime.getReloadPolicy() == ReloadPolicy.MANUAL) {
+                        && (currentPolicy == ReloadPolicy.MANUAL || currentPolicy == ReloadPolicy.WATCH)) {
                     LOGGER.log(
                             Level.INFO,
-                            "ByteRules agent already initialized ({0}); reloading existing bundles under reload=MANUAL",
-                            mode);
+                            "ByteRules agent already initialized ({0}); reloading existing bundles under reload={1}",
+                            new Object[]{mode, currentPolicy});
                     activeRuntime.reloadExistingBundles();
                     return;
                 }
