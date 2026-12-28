@@ -140,7 +140,10 @@ class UdpAuditSinkTest {
                         }
                     }
                     assertEquals(1, auditPackets.get(), "Expected exactly 1 audit datagram without recursion");
+                    sink.stop();
                     assertEquals(1L, sink.getSentCount());
+                    assertEquals(0L, sink.getErrorCount());
+                    assertEquals(0L, sink.getDroppedCount());
                 } finally {
                     RuleDispatcher.removeAuditSink(sink);
                 }
