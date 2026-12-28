@@ -37,10 +37,16 @@ java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=example
   --bundles=examples/byterules-demo/bundles
 ```
 
-Or run directly from `examples/byterules-demo/` via `exec-maven-plugin`:
+Or run via `exec-maven-plugin` **from the repository root** (first run `mvn -Pdemo install -DskipTests` from the repository root so `byterules-bootstrap` is installed locally and the shaded agent JAR exists in `byterules-agent/target/`):
 
 ```bash
 mvn -Pdemo -pl examples/byterules-demo exec:exec
+```
+
+If you are already inside `examples/byterules-demo/` (after running `mvn -Pdemo install -DskipTests` from the repository root), run:
+
+```bash
+mvn exec:exec
 ```
 
 ## Run With `TEST` Mode Enabled (Test Rules / Fault Injection)
