@@ -111,7 +111,12 @@
                         </dependency>
                     </dependencies>
                 </plugin>
-            </plugins>
+                <plugin>
+                    <groupId>io.github.orhankupusoglu</groupId>
+                    <artifactId>sloc-maven-plugin</artifactId>
+                    <version>1.3.0</version>
+                </plugin>
+            </plugins>           
         </pluginManagement>
     </build>
 

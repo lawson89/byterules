@@ -55,6 +55,7 @@ public final class DebouncedWatchService implements AutoCloseable {
     private Thread watchThread;
     private ScheduledExecutorService debounceExecutor;
     private ScheduledFuture<?> pendingReload;
+    private long reloadGeneration;
 
     public DebouncedWatchService(Path bundlePath, long debounceMillis, Runnable onReload) {
         this(
@@ -494,9 +495,12 @@ public final class DebouncedWatchService implements AutoCloseable {
             if (pendingReload != null) {
                 pendingReload.cancel(false);
             }
+            final long scheduledGeneration = ++reloadGeneration;
             pendingReload = debounceExecutor.schedule(() -> {
-                if (!running.get()) {
-                    return;
+                synchronized (lifecycleLock) {
+                    if (!running.get() || scheduledGeneration != reloadGeneration) {
+                        return;
+                    }
                 }
                 try {
                     onReload.run();

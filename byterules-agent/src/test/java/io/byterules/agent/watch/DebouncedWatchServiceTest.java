@@ -22,43 +22,75 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DebouncedWatchServiceTest {
 
     @Test
-    void coalescesRapidWritesAndAtomicRenamesAndIgnoresSwapFiles(@TempDir Path tempDir) throws Exception {
-        Path bundleDir = tempDir.resolve("my-bundle");
-        Path handlersDir = bundleDir.resolve("handlers");
-        Files.createDirectories(handlersDir);
+    void ignoresSwapAndTempFiles(@TempDir Path tempDir) throws Exception {
+        Path bundleDir = tempDir.resolve("swap-bundle");
+        Files.createDirectories(bundleDir);
         Path manifest = bundleDir.resolve("bundle.toml");
         Files.write(manifest, "[bundle]\nid='b'\nname='B'\nversion='1.0.0'".getBytes(StandardCharsets.UTF_8));
 
         AtomicInteger reloadCount = new AtomicInteger(0);
-        CountDownLatch firstReload = new CountDownLatch(1);
+        CountDownLatch reloadLatch = new CountDownLatch(1);
 
-        try (DebouncedWatchService watcher = new DebouncedWatchService(bundleDir, 120L, new Runnable() {
-            @Override
-            public void run() {
-                reloadCount.incrementAndGet();
-                firstReload.countDown();
+        try (DebouncedWatchService watcher = new DebouncedWatchService(bundleDir, 80L, () -> {
+            reloadCount.incrementAndGet();
+            reloadLatch.countDown();
+        })) {
+            watcher.start();
+            assertTrue(watcher.isRunning());
+
+            Files.write(bundleDir.resolve("bundle.toml.swp"), "swap".getBytes(StandardCharsets.UTF_8));
+            Files.write(bundleDir.resolve("bundle.toml.tmp"), "temp".getBytes(StandardCharsets.UTF_8));
+            Thread.sleep(250L);
+            assertEquals(0, reloadCount.get());
+
+            // Prove watcher is active and selectively ignores temp files
+            Files.write(manifest, "[bundle]\nid='b'\nname='B'\nversion='1.0.1'".getBytes(StandardCharsets.UTF_8));
+            assertTrue(reloadLatch.await(5L, TimeUnit.SECONDS));
+            assertEquals(1, reloadCount.get());
+        }
+    }
+
+    @Test
+    void coalescesRapidWritesAndAtomicRenames(@TempDir Path tempDir) throws Exception {
+        Path bundleDir = tempDir.resolve("my-bundle");
+        Path handlersDir = bundleDir.resolve("handlers");
+        Files.createDirectories(handlersDir);
+        Path manifest = bundleDir.resolve("bundle.toml");
+        Path handlerFile = handlersDir.resolve("MyRule.java");
+        Files.write(manifest, "[bundle]\nid='b'\nname='B'\nversion='1.0.0'".getBytes(StandardCharsets.UTF_8));
+
+        AtomicInteger reloadCount = new AtomicInteger(0);
+        CountDownLatch firstReload = new CountDownLatch(1);
+        AtomicReference<String> observedManifest = new AtomicReference<>("");
+        AtomicBoolean observedHandlerExists = new AtomicBoolean(false);
+
+        try (DebouncedWatchService watcher = new DebouncedWatchService(bundleDir, 500L, () -> {
+            reloadCount.incrementAndGet();
+            try {
+                observedManifest.set(new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8));
+                observedHandlerExists.set(Files.exists(handlerFile));
+            } catch (Exception ex) {
+                throw new RuntimeException(ex);
             }
+            firstReload.countDown();
         })) {
             watcher.start(Collections.singletonList(handlersDir));
             assertTrue(watcher.isRunning());
 
-            // Swap file should be ignored
-            Files.write(bundleDir.resolve("bundle.toml.swp"), "swap".getBytes(StandardCharsets.UTF_8));
-            Thread.sleep(250L);
-            assertEquals(0, reloadCount.get());
-
             // Rapid burst of writes + atomic rename should coalesce into 1 callback
             Files.write(manifest, "[bundle]\nid='b'\nname='B'\nversion='1.0.1'".getBytes(StandardCharsets.UTF_8));
-            Thread.sleep(20L);
-            Files.write(handlersDir.resolve("MyRule.java"), "class MyRule {}".getBytes(StandardCharsets.UTF_8));
-            Thread.sleep(20L);
+            Thread.sleep(10L);
+            Files.write(handlerFile, "class MyRule {}".getBytes(StandardCharsets.UTF_8));
+            Thread.sleep(10L);
             Path tmpAtomic = bundleDir.resolve("bundle.toml.tmp");
             Files.write(tmpAtomic, "[bundle]\nid='b'\nname='B'\nversion='1.0.2'".getBytes(StandardCharsets.UTF_8));
             Files.move(tmpAtomic, manifest, StandardCopyOption.REPLACE_EXISTING);
 
             assertTrue(firstReload.await(5L, TimeUnit.SECONDS));
-            Thread.sleep(250L);
+            Thread.sleep(650L);
             assertEquals(1, reloadCount.get());
+            assertTrue(observedManifest.get().contains("version='1.0.2'"));
+            assertTrue(observedHandlerExists.get());
 
             watcher.stop();
             assertFalse(watcher.isRunning());
@@ -105,7 +137,7 @@ class DebouncedWatchServiceTest {
         AtomicInteger reloadCount = new AtomicInteger(0);
         CountDownLatch firstReload = new CountDownLatch(1);
         CountDownLatch secondReload = new CountDownLatch(2);
-        try (DebouncedWatchService watcher = new DebouncedWatchService(bundleDir, 80L, () -> {
+        try (DebouncedWatchService watcher = new DebouncedWatchService(bundleDir, 150L, () -> {
             reloadCount.incrementAndGet();
             firstReload.countDown();
             secondReload.countDown();
@@ -119,9 +151,10 @@ class DebouncedWatchServiceTest {
 
             // Remove extraDir from watched directories via updateWatchedDirectories
             watcher.updateWatchedDirectories(Collections.emptyList());
+            assertFalse(watcher.getRegisteredDirectoriesSnapshot().contains(extraDir.toAbsolutePath().normalize()));
             int countBeforeStaleWrite = reloadCount.get();
             Files.write(extraDir.resolve("Ignored.java"), "class Ignored {}".getBytes(StandardCharsets.UTF_8));
-            Thread.sleep(220L);
+            Thread.sleep(350L);
             assertEquals(countBeforeStaleWrite, reloadCount.get());
 
             // Create a brand-new nested subdirectory under handlers and add a .java file
