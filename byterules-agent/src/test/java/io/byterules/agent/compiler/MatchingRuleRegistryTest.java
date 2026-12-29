@@ -126,7 +126,7 @@ class MatchingRuleRegistryTest {
         List<CompiledRule> compiled = new ArrayList<>();
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "b", "B", "1.0.0", null, null, null, null, null, null, null, null, null, null,
-                true, RuleMode.SECURITY, RuleAction.AUDIT);
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
         RuleHandler h1 = new RuleHandler() {};
         RuleHandler h2 = new RuleHandler() {};
         RuleHandler hStatic = new RuleHandler() {};
@@ -196,7 +196,7 @@ class MatchingRuleRegistryTest {
 
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "b", "B", "1.0.0", null, null, null, null, null, null, null, null, null, null,
-                true, RuleMode.SECURITY, RuleAction.AUDIT);
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
         RuleHandler hDirect = new RuleHandler() {};
         RuleHandler hSuper = new RuleHandler() {};
 
@@ -230,7 +230,7 @@ class MatchingRuleRegistryTest {
                 null, null, "execute", null);
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "b2", "B2", "2.0.0", null, null, null, null, null, null, null, null, null, null,
-                true, RuleMode.SECURITY, RuleAction.AUDIT);
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
         RuleHandler latestHandler = new RuleHandler() {};
         MatchingRuleRegistry latestRegistry = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
                 new CompiledRule(meta, new RuleDefinition(
@@ -269,7 +269,7 @@ class MatchingRuleRegistryTest {
                 null, null, "execute", null);
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "b1", "B1", "1.0.0", null, null, null, null, null, null, null, null, null, null,
-                true, RuleMode.SECURITY, RuleAction.AUDIT);
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
         MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
                 new CompiledRule(meta, new RuleDefinition(
                         "b1", "r1", true, supertypeTarget, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
@@ -284,7 +284,7 @@ class MatchingRuleRegistryTest {
     void classesMatcherUsesDeclaringClassConsistentlyOnFastAndSlowPaths() {
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "parity", "Parity", "1.0.0", null, null, null, null, null, null, null, null, null, null,
-                true, RuleMode.SECURITY, RuleAction.AUDIT);
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
 
         TargetMatcherSpec childOnly = new TargetMatcherSpec(
                 Collections.singletonList(ChildTarget.class.getName()), null, null, null, "execute");

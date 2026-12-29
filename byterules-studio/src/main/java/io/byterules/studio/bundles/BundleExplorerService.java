@@ -15,12 +15,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Stream;
 
 /**
  * Headless-safe service for discovering, loading, and validating ByteRules bundles.
@@ -46,21 +44,12 @@ public final class BundleExplorerService {
     }
 
     public BundleWorkspaceSnapshot loadAndValidate(List<Path> rootPaths, boolean testModeEnabled) {
-        if (rootPaths == null || rootPaths.isEmpty()) {
-            return new BundleWorkspaceSnapshot(
-                    Collections.<Path>emptyList(),
-                    testModeEnabled,
-                    Collections.<BundleEntry>emptyList(),
-                    true,
-                    0,
-                    0,
-                    null);
-        }
-
         List<Path> normalizedRoots = new ArrayList<>();
-        for (Path root : rootPaths) {
-            if (root != null) {
-                normalizedRoots.add(root.toAbsolutePath().normalize());
+        if (rootPaths != null) {
+            for (Path root : rootPaths) {
+                if (root != null) {
+                    normalizedRoots.add(root.toAbsolutePath().normalize());
+                }
             }
         }
         if (normalizedRoots.isEmpty()) {
@@ -79,14 +68,7 @@ public final class BundleExplorerService {
 
         for (Path root : normalizedRoots) {
             if (!Files.exists(root)) {
-                entries.add(new BundleEntry(
-                        root,
-                        null,
-                        null,
-                        false,
-                        0,
-                        "Bundle path does not exist: " + root,
-                        ""));
+                entries.add(BundleEntry.error(root, "Bundle path does not exist: " + root));
                 continue;
             }
             if (Files.isRegularFile(root)) {
@@ -111,14 +93,7 @@ public final class BundleExplorerService {
                     }
                 }
             } else {
-                entries.add(new BundleEntry(
-                        root,
-                        null,
-                        null,
-                        false,
-                        0,
-                        "Bundle path is neither a file nor a directory: " + root,
-                        ""));
+                entries.add(BundleEntry.error(root, "Bundle path is neither a file nor a directory: " + root));
             }
         }
 
@@ -182,16 +157,11 @@ public final class BundleExplorerService {
     }
 
     private static List<Path> discoverChildBundles(Path parentDir) {
-        List<Path> childBundles = new ArrayList<>();
-        try (Stream<Path> stream = Files.list(parentDir)) {
-            stream.filter(Files::isDirectory)
-                    .filter(dir -> Files.isRegularFile(dir.resolve(BundleLoader.MANIFEST_FILE_NAME)))
-                    .sorted(Comparator.comparing(dir -> dir.getFileName().toString()))
-                    .forEach(childBundles::add);
-        } catch (IOException ignored) {
+        try {
+            return BundleLoader.discoverChildBundleDirectories(parentDir);
+        } catch (RuleConfigException ignored) {
             return Collections.emptyList();
         }
-        return childBundles;
     }
 
     public static String readSourcePreview(HandlerSource source) {

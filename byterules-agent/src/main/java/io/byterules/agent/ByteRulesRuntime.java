@@ -235,7 +235,7 @@ final class ByteRulesRuntime {
     }
 
     private DebouncedWatchService startWatcher(List<Path> bundlePaths, long debounceMillis) {
-        DebouncedWatchService watcher = new DebouncedWatchService(bundlePaths, debounceMillis, this::onWatchReload);
+        DebouncedWatchService watcher = new DebouncedWatchService(bundlePaths, debounceMillis, this::reloadAndRefreshWatcher);
         try {
             watcher.start(ruleManager.getWatchedDirectories());
             return watcher;
@@ -243,10 +243,6 @@ final class ByteRulesRuntime {
             LOGGER.log(Level.WARNING, "Failed to start DebouncedWatchService for " + bundlePaths, ex);
             return null;
         }
-    }
-
-    private void onWatchReload() {
-        reloadAndRefreshWatcher();
     }
 
     private void reloadAndRefreshWatcher() {

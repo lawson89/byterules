@@ -84,13 +84,13 @@ public final class NewBundleDialog extends JDialog {
         });
         parentRow.add(browseButton, BorderLayout.EAST);
 
-        addRow(form, gbc, row++, "Parent Directory:", parentRow);
-        addRow(form, gbc, row++, "Bundle ID:", bundleIdField);
-        addRow(form, gbc, row++, "Bundle Name:", nameField);
-        addRow(form, gbc, row++, "Version:", versionField);
-        addRow(form, gbc, row++, "Description:", descriptionField);
-        addRow(form, gbc, row++, "Default Mode:", defaultModeCombo);
-        addRow(form, gbc, row++, "Default Action:", defaultActionCombo);
+        DialogFormHelper.addRow(form, gbc, row++, "Parent Directory:", parentRow);
+        DialogFormHelper.addRow(form, gbc, row++, "Bundle ID:", bundleIdField);
+        DialogFormHelper.addRow(form, gbc, row++, "Bundle Name:", nameField);
+        DialogFormHelper.addRow(form, gbc, row++, "Version:", versionField);
+        DialogFormHelper.addRow(form, gbc, row++, "Description:", descriptionField);
+        DialogFormHelper.addRow(form, gbc, row++, "Default Mode:", defaultModeCombo);
+        DialogFormHelper.addRow(form, gbc, row++, "Default Action:", defaultActionCombo);
 
         gbc.gridx = 1;
         gbc.gridy = row++;
@@ -129,23 +129,6 @@ public final class NewBundleDialog extends JDialog {
         buttons.add(createButton);
         add(buttons, BorderLayout.SOUTH);
         getRootPane().setDefaultButton(createButton);
-    }
-
-    private static void addRow(
-            JPanel panel,
-            GridBagConstraints gbc,
-            int row,
-            String labelText,
-            java.awt.Component component) {
-        gbc.gridx = 0;
-        gbc.gridy = row;
-        gbc.weightx = 0.0;
-        gbc.gridwidth = 1;
-        panel.add(new JLabel(labelText), gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        panel.add(component, gbc);
     }
 
     private void browseParentDirectory() {

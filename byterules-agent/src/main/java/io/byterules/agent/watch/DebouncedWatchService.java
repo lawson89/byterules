@@ -56,19 +56,11 @@ public final class DebouncedWatchService implements AutoCloseable {
     private ScheduledExecutorService debounceExecutor;
     private ScheduledFuture<?> pendingReload;
 
-    public DebouncedWatchService(Path bundlePath, Runnable onReload) {
-        this(bundlePath, DEFAULT_DEBOUNCE_MS, onReload);
-    }
-
     public DebouncedWatchService(Path bundlePath, long debounceMillis, Runnable onReload) {
         this(
                 Collections.singletonList(Objects.requireNonNull(bundlePath, "bundlePath must not be null")),
                 debounceMillis,
                 onReload);
-    }
-
-    public DebouncedWatchService(List<Path> bundlePaths, Runnable onReload) {
-        this(bundlePaths, DEFAULT_DEBOUNCE_MS, onReload);
     }
 
     public DebouncedWatchService(List<Path> bundlePaths, long debounceMillis, Runnable onReload) {

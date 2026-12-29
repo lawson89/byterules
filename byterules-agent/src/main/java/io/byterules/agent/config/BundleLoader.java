@@ -190,7 +190,7 @@ public final class BundleLoader {
         loadedBundles.add(bundle);
     }
 
-    private static List<Path> discoverChildBundleDirectories(Path parentDir) {
+    public static List<Path> discoverChildBundleDirectories(Path parentDir) {
         List<Path> childBundles = new ArrayList<>();
         try (Stream<Path> entries = Files.list(parentDir)) {
             entries.filter(Files::isDirectory)

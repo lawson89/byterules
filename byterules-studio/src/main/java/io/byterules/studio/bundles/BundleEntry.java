@@ -35,6 +35,10 @@ public final class BundleEntry {
         this.manifestPreview = manifestPreview;
     }
 
+    public static BundleEntry error(Path sourcePath, String errorMessage) {
+        return new BundleEntry(sourcePath, null, null, false, 0, errorMessage, "");
+    }
+
     public Path getSourcePath() {
         return sourcePath;
     }

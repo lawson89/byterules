@@ -3,6 +3,8 @@ package io.byterules.agent.audit;
 import io.byterules.bootstrap.AuditEvent;
 
 import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Dependency-free compact UTF-8 JSON serializer for {@link AuditEvent} envelopes sent over
@@ -34,236 +36,89 @@ public final class AuditEventJsonSerializer {
                     "maxBytes must be at least " + MIN_MAX_BYTES + ", got: " + maxBytes);
         }
 
-        String timestamp = event.getTimestamp().toString();
-        String bundleId = event.getBundleId();
-        String ruleId = event.getRuleId();
-        String qualifiedRuleId = event.getQualifiedRuleId();
-        String action = event.getAction();
-        String user = event.getUser();
-        String signature = event.getSignature();
-        String message = event.getMessage();
+        Envelope env = new Envelope(
+                pid,
+                appName,
+                event.getTimestamp().toString(),
+                event.getBundleId(),
+                event.getRuleId(),
+                event.getQualifiedRuleId(),
+                event.getAction(),
+                event.getUser(),
+                event.getSignature(),
+                event.getMessage(),
+                false);
 
-        byte[] full = encode(
-                pid, appName, timestamp, bundleId, ruleId, qualifiedRuleId,
-                action, user, signature, message, false);
+        byte[] full = encode(env);
         if (full.length <= maxBytes) {
             return full;
         }
 
-        String curAppName = appName;
-        String curUser = user;
-        String curSignature = signature;
-        String curMessage = message;
-        String curBundleId = bundleId;
-        String curRuleId = ruleId;
-        String curQualifiedRuleId = qualifiedRuleId;
+        env.truncated = true;
 
-        curMessage = fitField(
-                curMessage,
-                maxBytes,
-                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                action, curUser, curSignature, "");
-        byte[] attempt = encode(
-                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                action, curUser, curSignature, curMessage, true);
+        fitField(env, () -> env.message, v -> env.message = v, maxBytes);
+        byte[] attempt = encode(env);
         if (attempt.length <= maxBytes) {
             return attempt;
         }
 
-        curSignature = fitSignature(
-                curSignature,
-                maxBytes,
-                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                action, curUser, curMessage);
-        attempt = encode(
-                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                action, curUser, curSignature, curMessage, true);
+        fitField(env, () -> env.signature, v -> env.signature = v, maxBytes);
+        attempt = encode(env);
         if (attempt.length <= maxBytes) {
             return attempt;
         }
 
-        curUser = fitUser(
-                curUser,
-                maxBytes,
-                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                action, curSignature, curMessage);
-        attempt = encode(
-                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                action, curUser, curSignature, curMessage, true);
+        fitField(env, () -> env.user, v -> env.user = v, maxBytes);
+        attempt = encode(env);
         if (attempt.length <= maxBytes) {
             return attempt;
         }
 
-        curAppName = fitAppName(
-                curAppName,
-                maxBytes,
-                pid, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                action, curUser, curSignature, curMessage);
-        attempt = encode(
-                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                action, curUser, curSignature, curMessage, true);
+        fitField(env, () -> env.appName, v -> env.appName = v, maxBytes);
+        attempt = encode(env);
         if (attempt.length <= maxBytes) {
             return attempt;
         }
 
-        String curAction = fitAction(
-                action,
-                maxBytes,
-                pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                curUser, curSignature, curMessage);
-        if (curAction != null && !curAction.isEmpty()) {
-            attempt = encode(
-                    pid, curAppName, timestamp, curBundleId, curRuleId, curQualifiedRuleId,
-                    curAction, curUser, curSignature, curMessage, true);
+        String originalAction = env.action;
+        fitField(env, () -> env.action, v -> env.action = v, maxBytes);
+        if (env.action != null && !env.action.isEmpty()) {
+            attempt = encode(env);
             if (attempt.length <= maxBytes) {
                 return attempt;
             }
         }
 
         // Last-resort fallback if bundleId/ruleId/qualifiedRuleId themselves exceed maxBytes
-        curQualifiedRuleId = null;
-        curRuleId = null;
-        curBundleId = null;
-        attempt = encode(
-                pid, curAppName, timestamp, null, null, null,
-                action, curUser, curSignature, curMessage, true);
+        env.qualifiedRuleId = null;
+        env.ruleId = null;
+        env.bundleId = null;
+        env.action = originalAction;
+        attempt = encode(env);
         if (attempt.length <= maxBytes) {
             return attempt;
         }
-        curAction = fitAction(
-                action,
-                maxBytes,
-                pid, curAppName, timestamp, null, null, null,
-                curUser, curSignature, curMessage);
-        return encode(
-                pid, curAppName, timestamp, null, null, null,
-                curAction, curUser, curSignature, curMessage, true);
+        fitField(env, () -> env.action, v -> env.action = v, maxBytes);
+        return encode(env);
     }
 
-    private static String fitField(
-            String value,
-            int maxBytes,
-            Long pid,
-            String appName,
-            String timestamp,
-            String bundleId,
-            String ruleId,
-            String qualifiedRuleId,
-            String action,
-            String user,
-            String signature,
-            String unusedEmpty) {
+    private static void fitField(
+            Envelope env,
+            Supplier<String> getter,
+            Consumer<String> setter,
+            int maxBytes) {
+        String value = getter.get();
         if (value == null || value.isEmpty()) {
-            return value;
+            return;
         }
-        int baseLen = encode(
-                pid, appName, timestamp, bundleId, ruleId, qualifiedRuleId,
-                action, user, signature, "", true).length;
+        setter.accept("");
+        int baseLen = encode(env).length;
         int budget = maxBytes - baseLen;
         if (budget <= 0) {
-            return "";
+            setter.accept("");
+        } else {
+            setter.accept(truncateStringToJsonUtf8Budget(value, budget));
         }
-        return truncateStringToJsonUtf8Budget(value, budget);
-    }
-
-    private static String fitSignature(
-            String value,
-            int maxBytes,
-            Long pid,
-            String appName,
-            String timestamp,
-            String bundleId,
-            String ruleId,
-            String qualifiedRuleId,
-            String action,
-            String user,
-            String message) {
-        if (value == null || value.isEmpty()) {
-            return value;
-        }
-        int baseLen = encode(
-                pid, appName, timestamp, bundleId, ruleId, qualifiedRuleId,
-                action, user, "", message, true).length;
-        int budget = maxBytes - baseLen;
-        if (budget <= 0) {
-            return "";
-        }
-        return truncateStringToJsonUtf8Budget(value, budget);
-    }
-
-    private static String fitUser(
-            String value,
-            int maxBytes,
-            Long pid,
-            String appName,
-            String timestamp,
-            String bundleId,
-            String ruleId,
-            String qualifiedRuleId,
-            String action,
-            String signature,
-            String message) {
-        if (value == null || value.isEmpty()) {
-            return value;
-        }
-        int baseLen = encode(
-                pid, appName, timestamp, bundleId, ruleId, qualifiedRuleId,
-                action, "", signature, message, true).length;
-        int budget = maxBytes - baseLen;
-        if (budget <= 0) {
-            return "";
-        }
-        return truncateStringToJsonUtf8Budget(value, budget);
-    }
-
-    private static String fitAppName(
-            String value,
-            int maxBytes,
-            Long pid,
-            String timestamp,
-            String bundleId,
-            String ruleId,
-            String qualifiedRuleId,
-            String action,
-            String user,
-            String signature,
-            String message) {
-        if (value == null || value.isEmpty()) {
-            return value;
-        }
-        int baseLen = encode(
-                pid, "", timestamp, bundleId, ruleId, qualifiedRuleId,
-                action, user, signature, message, true).length;
-        int budget = maxBytes - baseLen;
-        if (budget <= 0) {
-            return "";
-        }
-        return truncateStringToJsonUtf8Budget(value, budget);
-    }
-
-    private static String fitAction(
-            String value,
-            int maxBytes,
-            Long pid,
-            String appName,
-            String timestamp,
-            String bundleId,
-            String ruleId,
-            String qualifiedRuleId,
-            String user,
-            String signature,
-            String message) {
-        if (value == null || value.isEmpty()) {
-            return value;
-        }
-        int baseLen = encode(
-                pid, appName, timestamp, bundleId, ruleId, qualifiedRuleId,
-                "", user, signature, message, true).length;
-        int budget = maxBytes - baseLen;
-        if (budget <= 0) {
-            return "";
-        }
-        return truncateStringToJsonUtf8Budget(value, budget);
     }
 
     private static String truncateStringToJsonUtf8Budget(String value, int maxJsonContentBytes) {
@@ -310,54 +165,82 @@ public final class AuditEventJsonSerializer {
         return sb.toString().getBytes(StandardCharsets.UTF_8).length;
     }
 
-    private static byte[] encode(
-            Long pid,
-            String appName,
-            String timestamp,
-            String bundleId,
-            String ruleId,
-            String qualifiedRuleId,
-            String action,
-            String user,
-            String signature,
-            String message,
-            boolean truncated) {
+    private static byte[] encode(Envelope env) {
         StringBuilder sb = new StringBuilder(256);
         sb.append('{');
         appendKey(sb, "schemaVersion", true);
         sb.append(SCHEMA_VERSION);
         appendKey(sb, "pid", false);
-        if (pid == null) {
+        if (env.pid == null) {
             sb.append("null");
         } else {
-            sb.append(pid.longValue());
+            sb.append(env.pid.longValue());
         }
         appendKey(sb, "appName", false);
-        appendJsonString(sb, appName);
+        appendJsonString(sb, env.appName);
         appendKey(sb, "timestamp", false);
-        appendJsonString(sb, timestamp);
+        appendJsonString(sb, env.timestamp);
         appendKey(sb, "bundleId", false);
-        appendJsonString(sb, bundleId);
+        appendJsonString(sb, env.bundleId);
         appendKey(sb, "ruleId", false);
-        appendJsonString(sb, ruleId);
+        appendJsonString(sb, env.ruleId);
         appendKey(sb, "qualifiedRuleId", false);
-        appendJsonString(sb, qualifiedRuleId);
+        appendJsonString(sb, env.qualifiedRuleId);
         appendKey(sb, "action", false);
-        appendJsonString(sb, action);
+        appendJsonString(sb, env.action);
         appendKey(sb, "user", false);
-        appendJsonString(sb, user);
+        appendJsonString(sb, env.user);
         appendKey(sb, "signature", false);
-        appendJsonString(sb, signature);
+        appendJsonString(sb, env.signature);
         appendKey(sb, "message", false);
-        appendJsonString(sb, message);
+        appendJsonString(sb, env.message);
         appendKey(sb, "truncated", false);
-        if (truncated) {
+        if (env.truncated) {
             sb.append("true");
         } else {
             sb.append("false");
         }
         sb.append('}');
         return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static final class Envelope {
+        final Long pid;
+        String appName;
+        final String timestamp;
+        String bundleId;
+        String ruleId;
+        String qualifiedRuleId;
+        String action;
+        String user;
+        String signature;
+        String message;
+        boolean truncated;
+
+        Envelope(
+                Long pid,
+                String appName,
+                String timestamp,
+                String bundleId,
+                String ruleId,
+                String qualifiedRuleId,
+                String action,
+                String user,
+                String signature,
+                String message,
+                boolean truncated) {
+            this.pid = pid;
+            this.appName = appName;
+            this.timestamp = timestamp;
+            this.bundleId = bundleId;
+            this.ruleId = ruleId;
+            this.qualifiedRuleId = qualifiedRuleId;
+            this.action = action;
+            this.user = user;
+            this.signature = signature;
+            this.message = message;
+            this.truncated = truncated;
+        }
     }
 
     private static void appendKey(StringBuilder sb, String key, boolean first) {

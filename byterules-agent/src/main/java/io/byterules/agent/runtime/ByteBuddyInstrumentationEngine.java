@@ -63,6 +63,20 @@ final class ByteBuddyInstrumentationEngine {
             "$ByteBuddy$",
             "$$Lambda"));
 
+    private static final Advice METHOD_ENTRY_ADVICE = bindAdvice(MethodEntryAdvice.class);
+    private static final Advice VOID_EXIT_ADVICE = bindAdvice(VoidMethodExitAdvice.class);
+    private static final Advice NON_VOID_EXIT_ADVICE = bindAdvice(NonVoidMethodExitAdvice.class);
+    private static final Advice CTOR_EXIT_ADVICE = bindAdvice(ConstructorExitAdvice.class);
+    private static final Advice VOID_BOTH_ADVICE = bindAdvice(VoidMethodAdvice.class);
+    private static final Advice NON_VOID_BOTH_ADVICE = bindAdvice(NonVoidMethodAdvice.class);
+    private static final Advice CTOR_BOTH_ADVICE = bindAdvice(ConstructorAdvice.class);
+
+    private static Advice bindAdvice(Class<?> adviceClass) {
+        return Advice.withCustomMapping()
+                .bind(TargetKey.class, TargetKeyOffsetMapping.INSTANCE)
+                .to(adviceClass);
+    }
+
     private final Instrumentation instrumentation;
     private final AtomicLong retransformationCount = new AtomicLong(0L);
 
@@ -183,27 +197,6 @@ final class ByteBuddyInstrumentationEngine {
 
     private ResettableClassFileTransformer installTransformer(final Map<TargetMatcherSpec, RuleWhen> targetPhases) {
         ElementMatcher.Junction<TypeDescription> combinedTypeMatcher = buildCombinedTypeMatcher(targetPhases.keySet());
-        final Advice methodEntryAdvice = Advice.withCustomMapping()
-                .bind(TargetKey.class, TargetKeyOffsetMapping.INSTANCE)
-                .to(MethodEntryAdvice.class);
-        final Advice voidExitAdvice = Advice.withCustomMapping()
-                .bind(TargetKey.class, TargetKeyOffsetMapping.INSTANCE)
-                .to(VoidMethodExitAdvice.class);
-        final Advice nonVoidExitAdvice = Advice.withCustomMapping()
-                .bind(TargetKey.class, TargetKeyOffsetMapping.INSTANCE)
-                .to(NonVoidMethodExitAdvice.class);
-        final Advice ctorExitAdvice = Advice.withCustomMapping()
-                .bind(TargetKey.class, TargetKeyOffsetMapping.INSTANCE)
-                .to(ConstructorExitAdvice.class);
-        final Advice voidBothAdvice = Advice.withCustomMapping()
-                .bind(TargetKey.class, TargetKeyOffsetMapping.INSTANCE)
-                .to(VoidMethodAdvice.class);
-        final Advice nonVoidBothAdvice = Advice.withCustomMapping()
-                .bind(TargetKey.class, TargetKeyOffsetMapping.INSTANCE)
-                .to(NonVoidMethodAdvice.class);
-        final Advice ctorBothAdvice = Advice.withCustomMapping()
-                .bind(TargetKey.class, TargetKeyOffsetMapping.INSTANCE)
-                .to(ConstructorAdvice.class);
 
         return new AgentBuilder.Default()
                 .disableClassFormatChanges()
@@ -258,36 +251,36 @@ final class ByteBuddyInstrumentationEngine {
 
                     DynamicType.Builder<?> current = builder;
                     if (hasEntryOnly) {
-                        current = current.visit(methodEntryAdvice.on(eligible
+                        current = current.visit(METHOD_ENTRY_ADVICE.on(eligible
                                 .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.ENTRY)));
                     }
                     if (hasExitOnlyMethod) {
-                        current = current.visit(voidExitAdvice.on(eligible
+                        current = current.visit(VOID_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isMethod())
                                 .and(ElementMatchers.returns(void.class))
                                 .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.EXIT)));
-                        current = current.visit(nonVoidExitAdvice.on(eligible
+                        current = current.visit(NON_VOID_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isMethod())
                                 .and(ElementMatchers.not(ElementMatchers.returns(void.class)))
                                 .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.EXIT)));
                     }
                     if (hasExitOnlyCtor) {
-                        current = current.visit(ctorExitAdvice.on(eligible
+                        current = current.visit(CTOR_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isConstructor())
                                 .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.EXIT)));
                     }
                     if (hasBothMethod || (hasEntryOnly && hasExitOnlyMethod)) {
-                        current = current.visit(voidBothAdvice.on(eligible
+                        current = current.visit(VOID_BOTH_ADVICE.on(eligible
                                 .and(ElementMatchers.isMethod())
                                 .and(ElementMatchers.returns(void.class))
                                 .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.BOTH)));
-                        current = current.visit(nonVoidBothAdvice.on(eligible
+                        current = current.visit(NON_VOID_BOTH_ADVICE.on(eligible
                                 .and(ElementMatchers.isMethod())
                                 .and(ElementMatchers.not(ElementMatchers.returns(void.class)))
                                 .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.BOTH)));
                     }
                     if (hasBothCtor || (hasEntryOnly && hasExitOnlyCtor)) {
-                        current = current.visit(ctorBothAdvice.on(eligible
+                        current = current.visit(CTOR_BOTH_ADVICE.on(eligible
                                 .and(ElementMatchers.isConstructor())
                                 .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.BOTH)));
                     }

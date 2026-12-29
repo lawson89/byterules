@@ -114,17 +114,17 @@ public final class NewRuleDialog extends JDialog {
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
         int row = 0;
-        addRow(form, gbc, row++, "Target Bundle:", bundleCombo);
-        addRow(form, gbc, row++, "Rule ID:", ruleIdField);
-        addRow(form, gbc, row++, "Phase (when):", whenCombo);
-        addRow(form, gbc, row++, "Mode:", modeCombo);
-        addRow(form, gbc, row++, "Action:", actionCombo);
-        addRow(form, gbc, row++, "Message:", messageField);
-        addRow(form, gbc, row++, "Target Kind:", targetKindCombo);
-        addRow(form, gbc, row++, "Target Class(es) / Regex:", targetValuesField);
-        addRow(form, gbc, row++, "Method(s) (comma-sep):", methodsField);
-        addRow(form, gbc, row++, "Params (optional, comma-sep):", paramsField);
-        addRow(form, gbc, row++, "Handler Type:", handlerTypeCombo);
+        DialogFormHelper.addRow(form, gbc, row++, "Target Bundle:", bundleCombo);
+        DialogFormHelper.addRow(form, gbc, row++, "Rule ID:", ruleIdField);
+        DialogFormHelper.addRow(form, gbc, row++, "Phase (when):", whenCombo);
+        DialogFormHelper.addRow(form, gbc, row++, "Mode:", modeCombo);
+        DialogFormHelper.addRow(form, gbc, row++, "Action:", actionCombo);
+        DialogFormHelper.addRow(form, gbc, row++, "Message:", messageField);
+        DialogFormHelper.addRow(form, gbc, row++, "Target Kind:", targetKindCombo);
+        DialogFormHelper.addRow(form, gbc, row++, "Target Class(es) / Regex:", targetValuesField);
+        DialogFormHelper.addRow(form, gbc, row++, "Method(s) (comma-sep):", methodsField);
+        DialogFormHelper.addRow(form, gbc, row++, "Params (optional, comma-sep):", paramsField);
+        DialogFormHelper.addRow(form, gbc, row++, "Handler Type:", handlerTypeCombo);
 
         gbc.gridx = 0;
         gbc.gridy = row;
@@ -279,23 +279,6 @@ public final class NewRuleDialog extends JDialog {
             }
         }
         return list;
-    }
-
-    private static void addRow(
-            JPanel panel,
-            GridBagConstraints gbc,
-            int row,
-            String labelText,
-            java.awt.Component component) {
-        gbc.gridx = 0;
-        gbc.gridy = row;
-        gbc.weightx = 0.0;
-        gbc.gridwidth = 1;
-        panel.add(new JLabel(labelText), gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        panel.add(component, gbc);
     }
 
     public ScaffoldResult getResult() {

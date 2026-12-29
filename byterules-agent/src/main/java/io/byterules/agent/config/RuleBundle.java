@@ -18,14 +18,6 @@ public final class RuleBundle {
             Path baseDirectory,
             Path manifestFile,
             BundleMetadata metadata,
-            List<RuleDefinition> rules) {
-        this(baseDirectory, manifestFile, metadata, rules, Collections.emptyList());
-    }
-
-    public RuleBundle(
-            Path baseDirectory,
-            Path manifestFile,
-            BundleMetadata metadata,
             List<RuleDefinition> rules,
             List<RuleDefinition> skippedRules) {
         this.baseDirectory = baseDirectory;

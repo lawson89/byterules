@@ -43,43 +43,6 @@ public final class BundleMetadata {
             Path iconPath,
             boolean enabled,
             RuleMode defaultMode,
-            RuleAction defaultAction) {
-        this(
-                id,
-                name,
-                version,
-                description,
-                category,
-                tags,
-                author,
-                date,
-                license,
-                url,
-                repository,
-                icon,
-                iconPath,
-                enabled,
-                defaultMode,
-                defaultAction,
-                Collections.emptyList());
-    }
-
-    public BundleMetadata(
-            String id,
-            String name,
-            String version,
-            String description,
-            String category,
-            List<String> tags,
-            String author,
-            String date,
-            String license,
-            String url,
-            String repository,
-            String icon,
-            Path iconPath,
-            boolean enabled,
-            RuleMode defaultMode,
             RuleAction defaultAction,
             List<String> jexlAllow) {
         if (id == null || id.trim().isEmpty()) {

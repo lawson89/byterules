@@ -61,14 +61,6 @@ public final class DynamicRuleManager {
 
     public DynamicRuleManager(
             Instrumentation instrumentation,
-            List<Path> bundlePaths,
-            boolean testModeEnabled,
-            ClassLoader handlerParentClassLoader) {
-        this(instrumentation, new RuleSetCompiler(), bundlePaths, testModeEnabled, handlerParentClassLoader);
-    }
-
-    public DynamicRuleManager(
-            Instrumentation instrumentation,
             RuleSetCompiler compiler,
             List<Path> bundlePaths,
             boolean testModeEnabled,

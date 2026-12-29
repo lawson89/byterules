@@ -39,14 +39,6 @@ public final class RuleSetCompiler {
         this.jexlEngine = Objects.requireNonNull(jexlEngine, "jexlEngine must not be null");
     }
 
-    public CompiledRuleSet compile(Path bundlePath) {
-        return compile(bundlePath, null, BundleLoader.isTestModeEnabled());
-    }
-
-    public CompiledRuleSet compile(Path bundlePath, ClassLoader parentClassLoader) {
-        return compile(bundlePath, parentClassLoader, BundleLoader.isTestModeEnabled());
-    }
-
     public CompiledRuleSet compile(Path bundlePath, ClassLoader parentClassLoader, boolean testModeEnabled) {
         if (bundlePath == null) {
             throw new RuleCompilationException("bundlePath must not be null");
@@ -54,24 +46,9 @@ public final class RuleSetCompiler {
         return compile(Collections.singletonList(bundlePath), parentClassLoader, testModeEnabled);
     }
 
-    public CompiledRuleSet compile(List<Path> bundlePaths) {
-        return compile(bundlePaths, null, BundleLoader.isTestModeEnabled());
-    }
-
-    public CompiledRuleSet compile(List<Path> bundlePaths, ClassLoader parentClassLoader) {
-        return compile(bundlePaths, parentClassLoader, BundleLoader.isTestModeEnabled());
-    }
-
     public CompiledRuleSet compile(List<Path> bundlePaths, ClassLoader parentClassLoader, boolean testModeEnabled) {
         BundleSet bundleSet = bundleLoader.loadBundles(bundlePaths, testModeEnabled);
         return compile(bundleSet, parentClassLoader, testModeEnabled);
-    }
-
-    public CompiledRuleSet compile(BundleSet bundleSet, ClassLoader parentClassLoader) {
-        if (bundleSet == null) {
-            throw new RuleCompilationException("BundleSet must not be null");
-        }
-        return compile(bundleSet, parentClassLoader, bundleSet.isTestModeEnabled());
     }
 
     public CompiledRuleSet compile(BundleSet bundleSet, ClassLoader parentClassLoader, boolean testModeEnabled) {

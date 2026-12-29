@@ -26,7 +26,6 @@ public final class BundleScaffolder {
 
     private static final Pattern VALID_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]*$");
     private static final Pattern VALID_JAVA_CLASS_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
-    private static final Pattern VALID_SCRIPT_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]*$");
 
     private final BundleLoader bundleLoader;
 
@@ -210,7 +209,7 @@ public final class BundleScaffolder {
             if (!scriptName.endsWith(".jexl")) {
                 scriptName = scriptName + ".jexl";
             }
-            if (!VALID_SCRIPT_NAME_PATTERN.matcher(scriptName).matches() || scriptName.contains("..")) {
+            if (!VALID_ID_PATTERN.matcher(scriptName).matches() || scriptName.contains("..")) {
                 throw new IllegalArgumentException("Invalid JEXL script file name: " + scriptName);
             }
             Path scriptsDir = bundleDir.resolve("scripts").normalize();

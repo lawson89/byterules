@@ -92,40 +92,42 @@ public final class AuditEventJsonParser {
 
     public static String toPrettyJson(ReceivedAuditEvent event) {
         Objects.requireNonNull(event, "event must not be null");
-        return PRETTY_GSON.toJson(toEnvelopeObject(event));
+        return PRETTY_GSON.toJson(new AuditEventEnvelope(event));
     }
 
     public static String toCompactJsonLine(ReceivedAuditEvent event) {
         Objects.requireNonNull(event, "event must not be null");
-        return COMPACT_GSON.toJson(toEnvelopeObject(event));
+        return COMPACT_GSON.toJson(new AuditEventEnvelope(event));
     }
 
-    private static JsonObject toEnvelopeObject(ReceivedAuditEvent event) {
-        JsonObject obj = new JsonObject();
-        obj.addProperty("schemaVersion", event.getSchemaVersion());
-        if (event.getPid() == null) {
-            obj.add("pid", com.google.gson.JsonNull.INSTANCE);
-        } else {
-            obj.addProperty("pid", event.getPid());
-        }
-        addNullableString(obj, "appName", event.getAppName());
-        addNullableString(obj, "timestamp", event.getTimestamp());
-        addNullableString(obj, "bundleId", event.getBundleId());
-        addNullableString(obj, "ruleId", event.getRuleId());
-        addNullableString(obj, "qualifiedRuleId", event.getQualifiedRuleId());
-        addNullableString(obj, "action", event.getAction());
-        addNullableString(obj, "user", event.getUser());
-        addNullableString(obj, "signature", event.getSignature());
-        addNullableString(obj, "message", event.getMessage());
-        obj.addProperty("truncated", event.isTruncated());
-        return obj;
-    }
+    @SuppressWarnings("unused")
+    private static final class AuditEventEnvelope {
+        final int schemaVersion;
+        final Long pid;
+        final String appName;
+        final String timestamp;
+        final String bundleId;
+        final String ruleId;
+        final String qualifiedRuleId;
+        final String action;
+        final String user;
+        final String signature;
+        final String message;
+        final boolean truncated;
 
-    private static void addNullableString(JsonObject obj, String key, String value) {
-        if (value == null) {
-            obj.add(key, com.google.gson.JsonNull.INSTANCE);
-        } else {
-            obj.addProperty(key, value);
+        AuditEventEnvelope(ReceivedAuditEvent event) {
+            this.schemaVersion = event.getSchemaVersion();
+            this.pid = event.getPid();
+            this.appName = event.getAppName();
+            this.timestamp = event.getTimestamp();
+            this.bundleId = event.getBundleId();
+            this.ruleId = event.getRuleId();
+            this.qualifiedRuleId = event.getQualifiedRuleId();
+            this.action = event.getAction();
+            this.user = event.getUser();
+            this.signature = event.getSignature();
+            this.message = event.getMessage();
+            this.truncated = event.isTruncated();
         }
     }
 
