@@ -21,31 +21,48 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Headless-testable service for compiling and executing a single ByteRules rule in-process against synthetic inputs.
  */
 public final class RuleDryRunService {
 
+    private static final int MAX_DRY_RUN_THREADS = 4;
+    private static final int MAX_DRY_RUN_QUEUE_CAPACITY = 16;
     private static final Object DRY_RUN_LOCK = new Object();
-    private static final ExecutorService DRY_RUN_EXECUTOR = Executors.newCachedThreadPool(new ThreadFactory() {
-        private int count = 1;
+    private static final ExecutorService DRY_RUN_EXECUTOR = createDryRunExecutor();
 
-        @Override
-        public synchronized Thread newThread(Runnable r) {
-            Thread t = new Thread(r, "byterules-studio-dryrun-" + count++);
-            t.setDaemon(true);
-            return t;
-        }
-    });
+    private static ExecutorService createDryRunExecutor() {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                MAX_DRY_RUN_THREADS,
+                MAX_DRY_RUN_THREADS,
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<Runnable>(MAX_DRY_RUN_QUEUE_CAPACITY),
+                new ThreadFactory() {
+                    private int count = 1;
+
+                    @Override
+                    public synchronized Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, "byterules-studio-dryrun-" + count++);
+                        t.setDaemon(true);
+                        return t;
+                    }
+                });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
 
     private final RuleSetCompiler ruleSetCompiler;
 
@@ -107,17 +124,55 @@ public final class RuleDryRunService {
         }
 
         synchronized (DRY_RUN_LOCK) {
-            Future<DryRunResult> future = DRY_RUN_EXECUTOR.submit(new Callable<DryRunResult>() {
+            Map<String, Object> savedGlobal = RuleContext.global().snapshot();
+            RuleContext.global().clear();
+
+            final AtomicBoolean cancelled = new AtomicBoolean(false);
+            final List<AuditEvent> capturedEvents = Collections.synchronizedList(new ArrayList<AuditEvent>());
+            final AuditSink dispatcherSink = new AuditSink() {
                 @Override
-                public DryRunResult call() {
-                    return runIsolated(request, compiledRule.getHandler(), parsedArgs, parsedReturnValue,
-                            parsedAttributes, startNanos);
+                public void audit(String message) {
+                    // Direct InvocationContext sink already captures ctx.audit calls.
                 }
-            });
+
+                @Override
+                public void audit(AuditEvent event) {
+                    if (cancelled.get() || event == null) {
+                        return;
+                    }
+                    synchronized (capturedEvents) {
+                        if (!cancelled.get() && !capturedEvents.contains(event)) {
+                            capturedEvents.add(event);
+                        }
+                    }
+                }
+            };
+
+            RuleDispatcher.addAuditSink(dispatcherSink);
+            Future<DryRunResult> future = null;
             try {
+                future = DRY_RUN_EXECUTOR.submit(new Callable<DryRunResult>() {
+                    @Override
+                    public DryRunResult call() {
+                        return runIsolated(
+                                request,
+                                compiledRule.getHandler(),
+                                parsedArgs,
+                                parsedReturnValue,
+                                parsedAttributes,
+                                startNanos,
+                                cancelled,
+                                capturedEvents,
+                                dispatcherSink);
+                    }
+                });
                 return future.get(request.getTimeoutMillis(), TimeUnit.MILLISECONDS);
             } catch (TimeoutException ex) {
-                future.cancel(true);
+                cancelled.set(true);
+                if (future != null) {
+                    future.cancel(true);
+                }
+                RuleDispatcher.removeAuditSink(dispatcherSink);
                 long elapsedMillis = elapsedMillis(startNanos);
                 return new DryRunResult(
                         DryRunOutcome.TIMED_OUT,
@@ -133,7 +188,14 @@ public final class RuleDryRunService {
                         Collections.<AuditEvent>emptyList(),
                         Collections.<String, Object>emptyMap());
             } catch (InterruptedException ex) {
+                cancelled.set(true);
+                if (future != null) {
+                    future.cancel(true);
+                }
                 Thread.currentThread().interrupt();
+                return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, parsedReturnValue, ex);
+            } catch (RejectedExecutionException ex) {
+                cancelled.set(true);
                 return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, parsedReturnValue, ex);
             } catch (ExecutionException ex) {
                 Throwable cause = ex.getCause();
@@ -141,7 +203,19 @@ public final class RuleDryRunService {
                     cause = ex;
                 }
                 return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, parsedReturnValue, cause);
+            } finally {
+                cancelled.set(true);
+                RuleDispatcher.removeAuditSink(dispatcherSink);
+                restoreGlobalContext(savedGlobal);
             }
+        }
+    }
+
+    private static void restoreGlobalContext(Map<String, Object> savedGlobal) {
+        RuleContext.GlobalContext global = RuleContext.global();
+        global.clear();
+        for (Map.Entry<String, Object> entry : savedGlobal.entrySet()) {
+            global.put(entry.getKey(), entry.getValue());
         }
     }
 
@@ -151,11 +225,31 @@ public final class RuleDryRunService {
             Object[] parsedArgs,
             Object initialReturnValue,
             Map<String, Object> parsedAttributes,
-            long startNanos) {
-        final List<AuditEvent> capturedEvents = Collections.synchronizedList(new ArrayList<AuditEvent>());
+            long startNanos,
+            final AtomicBoolean cancelled,
+            final List<AuditEvent> capturedEvents,
+            AuditSink dispatcherSink) {
+        if (cancelled.get()) {
+            return new DryRunResult(
+                    DryRunOutcome.TIMED_OUT,
+                    elapsedMillis(startNanos),
+                    null,
+                    null,
+                    initialReturnValue,
+                    initialReturnValue,
+                    false,
+                    TimeoutException.class.getName(),
+                    "Dry-run cancelled before execution",
+                    null,
+                    Collections.<AuditEvent>emptyList(),
+                    Collections.<String, Object>emptyMap());
+        }
         AuditSink directSink = new AuditSink() {
             @Override
             public void audit(String message) {
+                if (cancelled.get()) {
+                    return;
+                }
                 capturedEvents.add(new AuditEvent(
                         Instant.now(),
                         "",
@@ -168,27 +262,13 @@ public final class RuleDryRunService {
 
             @Override
             public void audit(AuditEvent event) {
-                if (event != null) {
-                    capturedEvents.add(event);
+                if (cancelled.get() || event == null) {
+                    return;
                 }
+                capturedEvents.add(event);
             }
         };
 
-        AuditSink dispatcherSink = new AuditSink() {
-            @Override
-            public void audit(String message) {
-                // Direct InvocationContext sink already captures ctx.audit calls.
-            }
-
-            @Override
-            public void audit(AuditEvent event) {
-                if (event != null && !capturedEvents.contains(event)) {
-                    capturedEvents.add(event);
-                }
-            }
-        };
-
-        RuleDispatcher.addAuditSink(dispatcherSink);
         try (RuleContext rc = RuleContext.open()) {
             if (request.getUser() != null && !request.getUser().trim().isEmpty()) {
                 rc.setUser(request.getUser().trim());

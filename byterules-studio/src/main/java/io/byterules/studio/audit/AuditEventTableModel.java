@@ -71,8 +71,9 @@ public final class AuditEventTableModel extends AbstractTableModel {
     }
 
     private void appendToActiveModel(List<ReceivedAuditEvent> events) {
-        int evicted = 0;
-        List<ReceivedAuditEvent> newlyMatched = new ArrayList<>();
+        final int initialFilteredSize = filteredEvents.size();
+        int evictedFromExisting = 0;
+        ArrayDeque<ReceivedAuditEvent> newlyMatched = new ArrayDeque<>();
         for (ReceivedAuditEvent event : events) {
             if (event == null) {
                 continue;
@@ -80,20 +81,23 @@ public final class AuditEventTableModel extends AbstractTableModel {
             if (allEvents.size() >= capacity) {
                 ReceivedAuditEvent removed = allEvents.pollFirst();
                 if (removed != null && filter.matches(removed)) {
-                    evicted++;
+                    if (evictedFromExisting < initialFilteredSize) {
+                        evictedFromExisting++;
+                    } else {
+                        newlyMatched.pollFirst();
+                    }
                 }
             }
             allEvents.addLast(event);
             knownAppLabels.add(event.getAppDisplayLabel());
             if (filter.matches(event)) {
-                newlyMatched.add(event);
+                newlyMatched.addLast(event);
             }
         }
 
-        if (evicted > 0) {
-            rebuildFilteredEvents();
-            fireTableDataChanged();
-            return;
+        if (evictedFromExisting > 0) {
+            filteredEvents.subList(0, evictedFromExisting).clear();
+            fireTableRowsDeleted(0, evictedFromExisting - 1);
         }
 
         if (!newlyMatched.isEmpty()) {

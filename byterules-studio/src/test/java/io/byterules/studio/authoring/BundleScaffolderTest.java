@@ -8,11 +8,13 @@ import io.byterules.agent.config.RuleWhen;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -164,5 +166,95 @@ class BundleScaffolderTest {
                 null,
                 "../evil.jexl",
                 null)));
+    }
+
+    @Test
+    void jexlTemplateDocumentsExactBindingsAndQuotesControlCharacters() throws Exception {
+        BundleScaffolder scaffolder = new BundleScaffolder();
+        ScaffoldResult bundleResult = scaffolder.createBundle(new NewBundleRequest(
+                tempDir,
+                "io.example.jexldoc",
+                "JEXL Doc Bundle",
+                "1.0.0",
+                "Test",
+                RuleMode.SECURITY,
+                RuleAction.AUDIT,
+                false));
+
+        ScaffoldResult scriptRule = scaffolder.addRule(new NewRuleRequest(
+                bundleResult.getBundleDirectory(),
+                "inspect-sql",
+                RuleWhen.ENTRY,
+                RuleMode.SECURITY,
+                RuleAction.AUDIT,
+                "Audit SQL",
+                NewRuleRequest.TargetKind.CLASSES,
+                Collections.singletonList("java.sql.Statement"),
+                Collections.singletonList("execute"),
+                Collections.<String>emptyList(),
+                HandlerSourceType.JEXL_SCRIPT,
+                null,
+                null,
+                null));
+
+        String scriptText = new String(
+                Files.readAllBytes(scriptRule.getCreatedHandlerOrScriptFile()), StandardCharsets.UTF_8);
+        assertTrue(scriptText.contains("arg0..arg3"));
+        assertTrue(scriptText.contains("sql"));
+        assertTrue(scriptText.contains("self"));
+        assertTrue(scriptText.contains("signature"));
+        assertTrue(scriptText.contains("rule"));
+        assertTrue(scriptText.contains("globalContext"));
+        assertFalse(scriptText.contains("arg9"));
+        assertFalse(scriptText.contains("jdbc"));
+
+        String expected = "\"a\\b\\f\\n\\r\\t\\u0000\\u001F\\u007F\\\\\\\"\"";
+        assertEquals(expected, BundleScaffolder.quoteTomlString("a\b\f\n\r\t\u0000\u001F\u007F\\\""));
+        assertEquals("\"\"", BundleScaffolder.quoteTomlString(null));
+    }
+
+    @Test
+    void addRuleRollsBackCreatedFileWhenManifestWriteFails() throws Exception {
+        BundleScaffolder scaffolder = new BundleScaffolder();
+        ScaffoldResult bundleResult = scaffolder.createBundle(new NewBundleRequest(
+                tempDir,
+                "io.example.rollback",
+                "Rollback Bundle",
+                "1.0.0",
+                "Test",
+                RuleMode.SECURITY,
+                RuleAction.AUDIT,
+                false));
+
+        Path manifest = bundleResult.getManifestFile();
+        Path scriptsDir = bundleResult.getBundleDirectory().resolve("scripts");
+        Files.createDirectories(scriptsDir);
+        Path expectedScript = scriptsDir.resolve("rollback-rule.jexl");
+
+        // Replace manifest content with valid TOML, then make it read-only to force append failure.
+        boolean readOnlySet = manifest.toFile().setReadOnly();
+        if (!readOnlySet) {
+            return;
+        }
+        try {
+            assertThrows(IllegalStateException.class, () -> scaffolder.addRule(new NewRuleRequest(
+                    bundleResult.getBundleDirectory(),
+                    "rollback-rule",
+                    RuleWhen.ENTRY,
+                    RuleMode.SECURITY,
+                    RuleAction.AUDIT,
+                    "Rollback test",
+                    NewRuleRequest.TargetKind.CLASSES,
+                    Collections.singletonList("com.example.Target"),
+                    Collections.singletonList("run"),
+                    Collections.<String>emptyList(),
+                    HandlerSourceType.JEXL_SCRIPT,
+                    null,
+                    "rollback-rule.jexl",
+                    null)));
+            assertFalse(Files.exists(expectedScript));
+        } finally {
+            manifest.toFile().setWritable(true);
+        }
     }
 }

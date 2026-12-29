@@ -7,8 +7,10 @@ import org.tomlj.TomlTable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -21,7 +23,7 @@ import java.util.stream.Stream;
 public final class BundleManager {
 
     private static final Pattern ENABLED_LINE_PATTERN =
-            Pattern.compile("^(\\s*enabled\\s*=\\s*)(true|false)(.*)$");
+            Pattern.compile("^(\\s*enabled\\s*=\\s*)(true|false)(\\s*(?:#.*)?)$");
 
     private final Path bundlesDir;
 
@@ -53,21 +55,44 @@ public final class BundleManager {
         return Collections.unmodifiableList(descriptors);
     }
 
-    public BundleDescriptor toggleBundle(String directoryName) {
+    public synchronized BundleDescriptor toggleBundle(String directoryName) {
         Path manifest = resolveManifest(directoryName);
         BundleDescriptor current = parseDescriptor(directoryName, manifest);
         return setBundleEnabled(directoryName, !current.isEnabled());
     }
 
-    public BundleDescriptor setBundleEnabled(String directoryName, boolean enabled) {
+    public synchronized BundleDescriptor setBundleEnabled(String directoryName, boolean enabled) {
         Path manifest = resolveManifest(directoryName);
         try {
             List<String> lines = Files.readAllLines(manifest, StandardCharsets.UTF_8);
             List<String> updated = rewriteBundleEnabled(lines, enabled);
-            Files.write(manifest, updated, StandardCharsets.UTF_8);
+            writeAtomically(manifest, updated);
             return parseDescriptor(directoryName, manifest);
         } catch (IOException e) {
             throw new IllegalStateException("Failed to update bundle manifest: " + manifest, e);
+        }
+    }
+
+    private static void writeAtomically(Path manifest, List<String> lines) throws IOException {
+        Path parent = manifest.getParent();
+        Path tempFile = Files.createTempFile(parent, ".bundle.toml.", ".tmp");
+        boolean moved = false;
+        try {
+            Files.write(tempFile, lines, StandardCharsets.UTF_8);
+            try {
+                Files.move(tempFile, manifest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(tempFile, manifest, StandardCopyOption.REPLACE_EXISTING);
+            }
+            moved = true;
+        } finally {
+            if (!moved) {
+                try {
+                    Files.deleteIfExists(tempFile);
+                } catch (IOException ignored) {
+                    // Best-effort cleanup of temp file.
+                }
+            }
         }
     }
 
@@ -144,36 +169,45 @@ public final class BundleManager {
     static List<String> rewriteBundleEnabled(List<String> lines, boolean enabled) {
         String replacementValue = Boolean.toString(enabled);
         List<String> output = new ArrayList<>(lines.size() + 1);
+        TomlScanState state = new TomlScanState();
         boolean inBundleSection = false;
         boolean seenBundleSection = false;
         boolean updatedExisting = false;
 
         for (String line : lines) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("[")) {
-                if (inBundleSection && !updatedExisting) {
-                    output.add("enabled = " + replacementValue);
-                    updatedExisting = true;
-                }
-                if ("[bundle]".equals(trimmed)) {
-                    inBundleSection = true;
-                    seenBundleSection = true;
-                } else {
-                    inBundleSection = false;
-                }
-                output.add(line);
-                continue;
-            }
+            boolean topLevel = !state.inMultilineBasicString
+                    && !state.inMultilineLiteralString
+                    && state.arrayBracketDepth == 0;
 
-            if (inBundleSection && !updatedExisting) {
-                Matcher matcher = ENABLED_LINE_PATTERN.matcher(line);
-                if (matcher.matches()) {
-                    output.add(matcher.group(1) + replacementValue + matcher.group(3));
-                    updatedExisting = true;
+            if (topLevel) {
+                String header = stripTrailingComment(line).trim();
+                if (header.startsWith("[") && header.endsWith("]")) {
+                    if (inBundleSection && !updatedExisting) {
+                        output.add("enabled = " + replacementValue);
+                        updatedExisting = true;
+                    }
+                    if (isBundleSectionHeader(header)) {
+                        inBundleSection = true;
+                        seenBundleSection = true;
+                    } else {
+                        inBundleSection = false;
+                    }
+                    output.add(line);
                     continue;
                 }
+
+                if (inBundleSection && !updatedExisting) {
+                    Matcher matcher = ENABLED_LINE_PATTERN.matcher(line);
+                    if (matcher.matches()) {
+                        output.add(matcher.group(1) + replacementValue + matcher.group(3));
+                        updatedExisting = true;
+                        continue;
+                    }
+                }
             }
+
             output.add(line);
+            advanceScanState(line, state);
         }
 
         if (seenBundleSection && inBundleSection && !updatedExisting) {
@@ -182,5 +216,147 @@ public final class BundleManager {
             throw new IllegalStateException("Missing [bundle] section in bundle.toml");
         }
         return output;
+    }
+
+    private static boolean isBundleSectionHeader(String header) {
+        if (header.startsWith("[[") || header.endsWith("]]")) {
+            return false;
+        }
+        String inner = header.substring(1, header.length() - 1).trim();
+        return "bundle".equals(inner);
+    }
+
+    private static String stripTrailingComment(String line) {
+        boolean inBasic = false;
+        boolean inLiteral = false;
+        boolean escaped = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (inBasic) {
+                if (escaped) {
+                    escaped = false;
+                } else if (ch == '\\') {
+                    escaped = true;
+                } else if (ch == '"') {
+                    inBasic = false;
+                }
+            } else if (inLiteral) {
+                if (ch == '\'') {
+                    inLiteral = false;
+                }
+            } else if (ch == '#') {
+                return line.substring(0, i);
+            } else if (ch == '"') {
+                inBasic = true;
+            } else if (ch == '\'') {
+                inLiteral = true;
+            }
+        }
+        return line;
+    }
+
+    private static void advanceScanState(String line, TomlScanState state) {
+        int i = 0;
+        int len = line.length();
+        while (i < len) {
+            char ch = line.charAt(i);
+            if (state.inMultilineBasicString) {
+                if (ch == '\\') {
+                    i += 2;
+                    continue;
+                }
+                if (isTripleQuote(line, i, '"')) {
+                    int runEnd = i + 3;
+                    while (runEnd < len && line.charAt(runEnd) == '"' && runEnd < i + 5) {
+                        runEnd++;
+                    }
+                    state.inMultilineBasicString = false;
+                    i = runEnd;
+                    continue;
+                }
+                i++;
+                continue;
+            }
+            if (state.inMultilineLiteralString) {
+                if (isTripleQuote(line, i, '\'')) {
+                    int runEnd = i + 3;
+                    while (runEnd < len && line.charAt(runEnd) == '\'' && runEnd < i + 5) {
+                        runEnd++;
+                    }
+                    state.inMultilineLiteralString = false;
+                    i = runEnd;
+                    continue;
+                }
+                i++;
+                continue;
+            }
+            if (ch == '#') {
+                return;
+            }
+            if (isTripleQuote(line, i, '"')) {
+                state.inMultilineBasicString = true;
+                i += 3;
+                continue;
+            }
+            if (isTripleQuote(line, i, '\'')) {
+                state.inMultilineLiteralString = true;
+                i += 3;
+                continue;
+            }
+            if (ch == '"') {
+                i = skipBasicString(line, i + 1);
+                continue;
+            }
+            if (ch == '\'') {
+                i = skipLiteralString(line, i + 1);
+                continue;
+            }
+            if (ch == '[') {
+                state.arrayBracketDepth++;
+            } else if (ch == ']' && state.arrayBracketDepth > 0) {
+                state.arrayBracketDepth--;
+            }
+            i++;
+        }
+    }
+
+    private static boolean isTripleQuote(String line, int index, char quoteChar) {
+        return index + 2 < line.length()
+                && line.charAt(index) == quoteChar
+                && line.charAt(index + 1) == quoteChar
+                && line.charAt(index + 2) == quoteChar;
+    }
+
+    private static int skipBasicString(String line, int start) {
+        int i = start;
+        while (i < line.length()) {
+            char ch = line.charAt(i);
+            if (ch == '\\') {
+                i += 2;
+                continue;
+            }
+            if (ch == '"') {
+                return i + 1;
+            }
+            i++;
+        }
+        return line.length();
+    }
+
+    private static int skipLiteralString(String line, int start) {
+        int i = start;
+        while (i < line.length()) {
+            if (line.charAt(i) == '\'') {
+                return i + 1;
+            }
+            i++;
+        }
+        return line.length();
+    }
+
+    private static final class TomlScanState {
+        boolean inMultilineBasicString;
+        boolean inMultilineLiteralString;
+        int arrayBracketDepth;
     }
 }

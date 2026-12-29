@@ -1,5 +1,10 @@
 package io.byterules.studio.dryrun;
 
+import io.byterules.bootstrap.AuditEvent;
+import io.byterules.bootstrap.AuditSink;
+import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleContext;
+import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.studio.dryrun.TypedValueSpec.ValueType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -7,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -229,5 +235,134 @@ class RuleDryRunServiceTest {
                 Collections.<String, TypedValueSpec>emptyMap(),
                 5000L));
         assertEquals(DryRunOutcome.COMPILE_ERROR, missingRule.getOutcome());
+    }
+
+    @Test
+    void isolatesAndRestoresGlobalContextBetweenDryRuns() throws Exception {
+        Path bundleDir = tempDir.resolve("global-isolation-bundle");
+        Files.createDirectories(bundleDir.resolve("scripts"));
+
+        String manifest = ""
+                + "[bundle]\n"
+                + "id = 'test.isolation'\n"
+                + "name = 'Isolation Bundle'\n"
+                + "version = '1.0.0'\n"
+                + "enabled = true\n\n"
+                + "[[rules]]\n"
+                + "id = 'write-global'\n"
+                + "class = 'com.example.A'\n"
+                + "method = 'm'\n"
+                + "when = 'ENTRY'\n"
+                + "action = 'AUDIT'\n"
+                + "script = 'scripts/write-global.jexl'\n\n"
+                + "[[rules]]\n"
+                + "id = 'read-global'\n"
+                + "class = 'com.example.B'\n"
+                + "method = 'm'\n"
+                + "when = 'ENTRY'\n"
+                + "action = 'AUDIT'\n"
+                + "script = 'scripts/read-global.jexl'\n";
+        Files.write(bundleDir.resolve("bundle.toml"), manifest.getBytes(StandardCharsets.UTF_8));
+        Files.write(bundleDir.resolve("scripts/write-global.jexl"),
+                "globalContext.put('leaked', 'yes'); false;".getBytes(StandardCharsets.UTF_8));
+        Files.write(bundleDir.resolve("scripts/read-global.jexl"),
+                "ruleContext.put('sawLeaked', globalContext.containsKey('leaked')); ruleContext.put('sawPre', globalContext.containsKey('preExisting')); false;".getBytes(StandardCharsets.UTF_8));
+
+        RuleDryRunService service = new RuleDryRunService();
+        RuleContext.global().clear();
+        RuleContext.global().put("preExisting", "keep-me");
+        try {
+            DryRunResult first = service.execute(new DryRunRequest(
+                    bundleDir,
+                    "test.isolation:write-global",
+                    false,
+                    DryRunPhase.ENTRY,
+                    "com.example.A.m()",
+                    Collections.<TypedValueSpec>emptyList(),
+                    null,
+                    "u1",
+                    Collections.<String, TypedValueSpec>emptyMap(),
+                    2000L));
+            assertEquals(DryRunOutcome.ALLOWED, first.getOutcome());
+            assertEquals("keep-me", RuleContext.global().get("preExisting"));
+            assertFalse(RuleContext.global().containsKey("leaked"));
+
+            DryRunResult second = service.execute(new DryRunRequest(
+                    bundleDir,
+                    "test.isolation:read-global",
+                    false,
+                    DryRunPhase.ENTRY,
+                    "com.example.B.m()",
+                    Collections.<TypedValueSpec>emptyList(),
+                    null,
+                    "u2",
+                    Collections.<String, TypedValueSpec>emptyMap(),
+                    2000L));
+            assertEquals(DryRunOutcome.ALLOWED, second.getOutcome());
+            assertEquals(Boolean.FALSE, second.getContextSnapshot().get("sawLeaked"));
+            assertEquals(Boolean.FALSE, second.getContextSnapshot().get("sawPre"));
+            assertEquals("keep-me", RuleContext.global().get("preExisting"));
+        } finally {
+            RuleContext.global().clear();
+        }
+    }
+
+    @Test
+    void detachesAuditSinkImmediatelyOnTimeout() throws Exception {
+        Path bundleDir = tempDir.resolve("timeout-sink-bundle");
+        Files.createDirectories(bundleDir.resolve("handlers"));
+
+        String manifest = ""
+                + "[bundle]\n"
+                + "id = 'test.timeout'\n"
+                + "name = 'Timeout Bundle'\n"
+                + "version = '1.0.0'\n"
+                + "enabled = true\n\n"
+                + "[[rules]]\n"
+                + "id = 'spin-rule'\n"
+                + "class = 'com.example.Spin'\n"
+                + "method = 'loop'\n"
+                + "when = 'ENTRY'\n"
+                + "action = 'AUDIT'\n"
+                + "handler = 'handlers/SpinHandler.java'\n";
+        Files.write(bundleDir.resolve("bundle.toml"), manifest.getBytes(StandardCharsets.UTF_8));
+
+        String spinJava = ""
+                + "import io.byterules.bootstrap.AbstractRuleHandler;\n"
+                + "import io.byterules.bootstrap.InvocationContext;\n"
+                + "public final class SpinHandler extends AbstractRuleHandler {\n"
+                + "    @Override\n"
+                + "    public void onEnter(InvocationContext ctx) {\n"
+                + "        long deadline = System.currentTimeMillis() + 600L;\n"
+                + "        while (System.currentTimeMillis() < deadline) {\n"
+                + "            Thread.yield();\n"
+                + "        }\n"
+                + "    }\n"
+                + "}\n";
+        Files.write(bundleDir.resolve("handlers/SpinHandler.java"), spinJava.getBytes(StandardCharsets.UTF_8));
+
+        int baselineListeners = RuleDispatcher.getAuditListeners().size();
+        RuleDryRunService service = new RuleDryRunService();
+        DryRunResult result = service.execute(new DryRunRequest(
+                bundleDir,
+                "test.timeout:spin-rule",
+                false,
+                DryRunPhase.ENTRY,
+                "com.example.Spin.loop()",
+                Collections.<TypedValueSpec>emptyList(),
+                null,
+                "u",
+                Collections.<String, TypedValueSpec>emptyMap(),
+                100L));
+        assertEquals(DryRunOutcome.TIMED_OUT, result.getOutcome());
+        assertEquals(baselineListeners, RuleDispatcher.getAuditListeners().size());
+
+        AuditEvent afterTimeout = new AuditEvent(
+                Instant.now(), "b", "r", "AUDIT", "sig", "u", "after");
+        for (AuditSink listener : RuleDispatcher.getAuditListeners()) {
+            listener.audit(afterTimeout);
+        }
+        new InvocationContext("sig", null, new Object[0]).audit(afterTimeout);
+        assertTrue(result.getAuditEvents().isEmpty());
     }
 }

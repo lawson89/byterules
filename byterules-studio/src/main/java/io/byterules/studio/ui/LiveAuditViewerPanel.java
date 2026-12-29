@@ -186,6 +186,9 @@ public final class LiveAuditViewerPanel extends JPanel {
             @Override
             public void actionPerformed(ActionEvent e) {
                 tableModel.setPaused(pauseButton.isSelected());
+                if (!tableModel.isPaused()) {
+                    syncAppFilterOptions();
+                }
                 updatePauseButtonText();
                 updateCountLabel();
             }

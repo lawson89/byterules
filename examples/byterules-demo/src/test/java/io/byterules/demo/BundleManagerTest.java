@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -61,5 +62,51 @@ class BundleManagerTest {
         assertThrows(IllegalArgumentException.class, () -> manager.toggleBundle("../evil"));
         assertThrows(IllegalArgumentException.class, () -> manager.toggleBundle("a/b"));
         assertThrows(IllegalArgumentException.class, () -> manager.toggleBundle(""));
+    }
+
+    @Test
+    void handlesCommentedBundleHeaderMultilineStringsAndArraysAtomically() throws Exception {
+        Path bundleDir = tempDir.resolve("complex-bundle");
+        Files.createDirectories(bundleDir);
+        Path manifest = bundleDir.resolve("bundle.toml");
+        String toml = ""
+                + "[bundle] # inline header comment\n"
+                + "id = \"complex\"\n"
+                + "name = \"Complex\"\n"
+                + "version = \"1.0.0\"\n"
+                + "description = \"\"\"\n"
+                + "[other]\n"
+                + "enabled = true\n"
+                + "\"\"\"\n"
+                + "notes = '''\n"
+                + "[fake]\n"
+                + "enabled = true\n"
+                + "'''\n"
+                + "tags = [\n"
+                + "  \"alpha\",\n"
+                + "  \"beta\"\n"
+                + "]\n"
+                + "enabled = true\n\n"
+                + "[[rules]]\n"
+                + "id = \"r1\"\n"
+                + "class = \"com.example.Foo\"\n"
+                + "method = \"bar\"\n"
+                + "when = \"ENTRY\"\n"
+                + "action = \"AUDIT\"\n"
+                + "expr = \"false\"\n";
+        Files.write(manifest, toml.getBytes(StandardCharsets.UTF_8));
+
+        BundleManager manager = new BundleManager(tempDir);
+        BundleDescriptor toggled = manager.toggleBundle("complex-bundle");
+        assertFalse(toggled.isEnabled());
+
+        String updated = new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8);
+        assertTrue(updated.contains("[other]\nenabled = true\n"));
+        assertTrue(updated.contains("[fake]\nenabled = true\n"));
+        assertTrue(updated.contains("]\nenabled = false\n"));
+
+        try (Stream<Path> files = Files.list(bundleDir)) {
+            assertTrue(files.noneMatch(p -> p.getFileName().toString().endsWith(".tmp")));
+        }
     }
 }

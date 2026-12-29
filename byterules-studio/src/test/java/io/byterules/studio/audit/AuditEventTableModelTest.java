@@ -6,6 +6,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import javax.swing.event.TableModelEvent;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -87,6 +89,58 @@ class AuditEventTableModelTest {
         ReceivedAuditEvent reparsed = new AuditEventJsonParser().parse(jsonl.trim(), 1L);
         assertEquals("BLOCK", reparsed.getAction());
         assertTrue(reparsed.isTruncated());
+    }
+
+    @Test
+    void firesIncrementalDeleteAndInsertEventsOnRingBufferEviction() {
+        AuditEventTableModel model = new AuditEventTableModel(3);
+        model.appendBatch(Arrays.asList(
+                event(1L, "AUDIT", "appA", "r1", "m1"),
+                event(2L, "BLOCK", "appA", "r2", "m2"),
+                event(3L, "AUDIT", "appB", "r3", "m3")
+        ));
+
+        List<TableModelEvent> events = new ArrayList<>();
+        model.addTableModelListener(events::add);
+
+        // Single eviction + single insert
+        model.appendBatch(Collections.singletonList(event(4L, "AUDIT", "appB", "r4", "m4")));
+        assertEquals(2, events.size());
+        assertEquals(TableModelEvent.DELETE, events.get(0).getType());
+        assertEquals(0, events.get(0).getFirstRow());
+        assertEquals(0, events.get(0).getLastRow());
+        assertEquals(TableModelEvent.INSERT, events.get(1).getType());
+        assertEquals(2, events.get(1).getFirstRow());
+        assertEquals(2, events.get(1).getLastRow());
+        assertEquals(2L, model.getEventAt(0).getSequence());
+        assertEquals(4L, model.getEventAt(2).getSequence());
+
+        // Batch larger than capacity
+        events.clear();
+        model.appendBatch(Arrays.asList(
+                event(5L, "AUDIT", "appC", "r5", "m5"),
+                event(6L, "AUDIT", "appC", "r6", "m6"),
+                event(7L, "AUDIT", "appC", "r7", "m7"),
+                event(8L, "AUDIT", "appC", "r8", "m8")
+        ));
+        assertEquals(2, events.size());
+        assertEquals(TableModelEvent.DELETE, events.get(0).getType());
+        assertEquals(0, events.get(0).getFirstRow());
+        assertEquals(2, events.get(0).getLastRow());
+        assertEquals(TableModelEvent.INSERT, events.get(1).getType());
+        assertEquals(0, events.get(1).getFirstRow());
+        assertEquals(2, events.get(1).getLastRow());
+        assertEquals(6L, model.getEventAt(0).getSequence());
+        assertEquals(8L, model.getEventAt(2).getSequence());
+
+        // Filtered eviction: evicted row does not match filter, only insert fires
+        model.setFilter(new AuditEventFilter("BLOCK", null, null));
+        events.clear();
+        model.appendBatch(Collections.singletonList(event(9L, "BLOCK", "appD", "r9", "m9")));
+        assertEquals(1, events.size());
+        assertEquals(TableModelEvent.INSERT, events.get(0).getType());
+        assertEquals(0, events.get(0).getFirstRow());
+        assertEquals(0, events.get(0).getLastRow());
     }
 
     private static ReceivedAuditEvent event(long seq, String action, String app, String ruleId, String msg) {

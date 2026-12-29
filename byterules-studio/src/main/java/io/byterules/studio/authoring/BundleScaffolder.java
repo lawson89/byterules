@@ -234,19 +234,30 @@ public final class BundleScaffolder {
             handlerTomlValue = expr;
         }
 
-        appendRuleBlock(
-                manifestFile,
-                ruleId,
-                when,
-                mode,
-                action,
-                message,
-                targetKind,
-                targetValues,
-                methods,
-                params,
-                handlerTomlKey,
-                handlerTomlValue);
+        try {
+            appendRuleBlock(
+                    manifestFile,
+                    ruleId,
+                    when,
+                    mode,
+                    action,
+                    message,
+                    targetKind,
+                    targetValues,
+                    methods,
+                    params,
+                    handlerTomlKey,
+                    handlerTomlValue);
+        } catch (RuntimeException | Error ex) {
+            if (createdFile != null) {
+                try {
+                    Files.deleteIfExists(createdFile);
+                } catch (IOException suppressed) {
+                    ex.addSuppressed(suppressed);
+                }
+            }
+            throw ex;
+        }
 
         return new ScaffoldResult(bundleDir, manifestFile, createdFile);
     }
@@ -350,7 +361,7 @@ public final class BundleScaffolder {
         StringBuilder script = new StringBuilder();
         script.append("// JEXL rule script for '").append(ruleId).append("' (")
                 .append(when.name()).append(" / ").append(action.name()).append(")\n");
-        script.append("// Available: ctx, args, argCount, arg0..arg9, returnValue, thrown, user, ruleContext, text, net, jdbc, pii, http, proc\n");
+        script.append("// Available: ctx, self, args, argCount, arg0..arg3, signature, returnValue, thrown, user, rule, ruleContext, globalContext, text, sql, http, net, proc, pii\n");
         script.append("if (argCount > 0 && arg0 != null) {\n");
         script.append("    ctx.audit('Inspected arg0 for ").append(ruleId).append("');\n");
         script.append("}\n");
@@ -473,8 +484,10 @@ public final class BundleScaffolder {
         sb.append("]");
         return sb.toString();
     }
-
-    private static String quoteTomlString(String value) {
+    static String quoteTomlString(String value) {
+        if (value == null) {
+            return "\"\"";
+        }
         StringBuilder sb = new StringBuilder("\"");
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);
@@ -482,12 +495,18 @@ public final class BundleScaffolder {
                 sb.append("\\\\");
             } else if (ch == '\"') {
                 sb.append("\\\"");
+            } else if (ch == '\b') {
+                sb.append("\\b");
+            } else if (ch == '\f') {
+                sb.append("\\f");
             } else if (ch == '\n') {
                 sb.append("\\n");
             } else if (ch == '\r') {
                 sb.append("\\r");
             } else if (ch == '\t') {
                 sb.append("\\t");
+            } else if (ch < 0x20 || ch == 0x7F) {
+                sb.append(String.format(Locale.ROOT, "\\u%04X", Integer.valueOf((int) ch)));
             } else {
                 sb.append(ch);
             }

@@ -34,7 +34,7 @@ public final class UdpAuditReceiver implements AutoCloseable {
 
     private int configuredPort;
     private volatile boolean running;
-    private DatagramSocket socket;
+    private volatile DatagramSocket socket;
     private Thread receiverThread;
 
     public UdpAuditReceiver(int port) {
@@ -78,7 +78,7 @@ public final class UdpAuditReceiver implements AutoCloseable {
 
         this.socket = boundSocket;
         this.running = true;
-        Thread thread = new Thread(this::runReceiveLoop, "byterules-studio-udp-receiver");
+        Thread thread = new Thread(() -> runReceiveLoop(boundSocket), "byterules-studio-udp-receiver");
         thread.setDaemon(true);
         this.receiverThread = thread;
         thread.start();
@@ -146,15 +146,11 @@ public final class UdpAuditReceiver implements AutoCloseable {
         return malformedCount.get();
     }
 
-    private void runReceiveLoop() {
+    private void runReceiveLoop(DatagramSocket activeSocket) {
         byte[] buffer = new byte[RECEIVE_BUFFER_BYTES];
         DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
 
-        while (running) {
-            DatagramSocket activeSocket = this.socket;
-            if (activeSocket == null || activeSocket.isClosed()) {
-                break;
-            }
+        while (running && activeSocket != null && !activeSocket.isClosed()) {
             try {
                 packet.setData(buffer, 0, buffer.length);
                 activeSocket.receive(packet);
