@@ -2,6 +2,7 @@ package io.byterules.studio.ui;
 
 import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLaf;
+import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.FlatLightLaf;
 import io.byterules.studio.StudioPreferences;
 import io.byterules.studio.authoring.BundleScaffolder;
@@ -20,12 +21,14 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JSeparator;
 import javax.swing.JTabbedPane;
-import javax.swing.JToolBar;
+import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.WindowAdapter;
@@ -52,6 +55,12 @@ public final class StudioMainFrame extends JFrame {
     private final DryRunTesterPanel dryRunTesterPanel;
     private final LiveAuditViewerPanel liveAuditViewerPanel;
     private final JTabbedPane tabbedPane = new JTabbedPane();
+    private final JPanel actionBar = new JPanel(new BorderLayout(12, 0));
+    private final JButton newBundleButton = new JButton("New Bundle...");
+    private final JButton newRuleButton = new JButton("New Rule...");
+    private final JButton openBundleButton = new JButton("Open Directory...");
+    private final JButton saveAllButton = new JButton("Save All");
+    private final JButton revalidateButton = new JButton("Revalidate");
     private final JPanel statusBar = new JPanel(new BorderLayout(12, 0));
     private final JLabel bundleStatusLabel = new JLabel("No bundles loaded");
     private final JLabel udpStatusLabel = new JLabel();
@@ -96,7 +105,8 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
-        updateThemeButtonText();
+        refreshActionBarAppearance();
+        refreshAllIcons();
         updateUdpStatusLabel();
         pack();
         setLocationRelativeTo(null);
@@ -230,10 +240,16 @@ public final class StudioMainFrame extends JFrame {
     }
 
     private void initToolBar() {
-        JToolBar toolBar = new JToolBar();
-        toolBar.setFloatable(false);
-
-        JButton newBundleButton = new JButton("New Bundle...");
+        configureActionButton(newBundleButton, "Create a new rule bundle scaffold");
+        newBundleButton.putClientProperty(FlatClientProperties.STYLE,
+                "background: $Button.default.background;"
+                        + " foreground: $Button.default.foreground;"
+                        + " borderColor: $Button.default.borderColor;"
+                        + " hoverBackground: $Button.default.hoverBackground;"
+                        + " hoverBorderColor: $Button.default.hoverBorderColor;"
+                        + " focusedBorderColor: $Button.default.focusedBorderColor;"
+                        + " pressedBackground: $Button.default.pressedBackground;"
+                        + " font: bold");
         newBundleButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -241,7 +257,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
-        JButton newRuleButton = new JButton("New Rule...");
+        configureActionButton(newRuleButton, "Add a new rule to an existing bundle");
         newRuleButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -249,7 +265,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
-        JButton openBundleButton = new JButton("Open Bundle Directory");
+        configureActionButton(openBundleButton, "Open a directory containing rule bundles");
         openBundleButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -257,7 +273,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
-        JButton saveAllButton = new JButton("Save All");
+        configureActionButton(saveAllButton, "Save all modified authoring tabs");
         saveAllButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -265,7 +281,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
-        JButton revalidateButton = new JButton("Revalidate Bundles");
+        configureActionButton(revalidateButton, "Reload and revalidate all configured bundles");
         revalidateButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -273,6 +289,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
+        configureActionButton(themeToggleButton, "Switch between Light and Dark theme");
         themeToggleButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -280,16 +297,52 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
-        toolBar.add(newBundleButton);
-        toolBar.add(newRuleButton);
-        toolBar.addSeparator();
-        toolBar.add(openBundleButton);
-        toolBar.add(saveAllButton);
-        toolBar.add(revalidateButton);
-        toolBar.addSeparator();
-        toolBar.add(themeToggleButton);
+        JPanel leftActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        leftActions.setOpaque(false);
+        leftActions.add(newBundleButton);
+        leftActions.add(newRuleButton);
 
-        add(toolBar, BorderLayout.NORTH);
+        JSeparator groupSeparator = new JSeparator(SwingConstants.VERTICAL);
+        groupSeparator.setPreferredSize(new Dimension(2, 22));
+        leftActions.add(groupSeparator);
+
+        leftActions.add(openBundleButton);
+        leftActions.add(saveAllButton);
+        leftActions.add(revalidateButton);
+
+        JPanel rightActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        rightActions.setOpaque(false);
+        rightActions.add(themeToggleButton);
+
+        actionBar.setOpaque(true);
+        actionBar.add(leftActions, BorderLayout.WEST);
+        actionBar.add(rightActions, BorderLayout.EAST);
+
+        refreshActionBarAppearance();
+        add(actionBar, BorderLayout.NORTH);
+    }
+
+    private static void configureActionButton(JButton button, String tooltip) {
+        button.setFocusable(false);
+        button.setIconTextGap(6);
+        button.setToolTipText(tooltip);
+    }
+
+    private void refreshActionBarAppearance() {
+        Color border = UIManager.getColor("Separator.foreground");
+        if (border == null) {
+            border = new Color(180, 180, 180);
+        }
+        Color barBackground;
+        if (darkTheme) {
+            barBackground = new Color(0x2B, 0x2D, 0x31);
+        } else {
+            barBackground = new Color(0xF6, 0xF8, 0xFA);
+        }
+        actionBar.setBackground(barBackground);
+        actionBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 1, 0, border),
+                BorderFactory.createEmptyBorder(6, 10, 6, 10)));
     }
 
     private void initTabs() {
@@ -518,17 +571,48 @@ public final class StudioMainFrame extends JFrame {
         FlatLaf.updateUI();
         bundleExplorerPanel.applyTheme(darkTheme);
         ruleAuthoringPanel.applyTheme(darkTheme);
+        refreshActionBarAppearance();
         refreshStatusBarBorder();
+        refreshAllIcons();
         updateBundleStatusLabel(bundleExplorerPanel.getLatestSnapshot());
         preferences.setDarkTheme(darkTheme);
-        updateThemeButtonText();
     }
 
-    private void updateThemeButtonText() {
+    private void refreshAllIcons() {
+        Color accentForeground = UIManager.getColor("Button.default.foreground");
+        if (accentForeground == null) {
+            accentForeground = Color.WHITE;
+        }
+        newBundleButton.setIcon(StudioUiIcons.loadTinted(
+                StudioUiIcons.UiIcon.NEW_BUNDLE, StudioUiIcons.ACTION_ICON_SIZE, accentForeground));
+        newRuleButton.setIcon(StudioUiIcons.load(
+                StudioUiIcons.UiIcon.NEW_RULE, StudioUiIcons.ACTION_ICON_SIZE, darkTheme));
+        openBundleButton.setIcon(StudioUiIcons.load(
+                StudioUiIcons.UiIcon.OPEN_DIRECTORY, StudioUiIcons.ACTION_ICON_SIZE, darkTheme));
+        saveAllButton.setIcon(StudioUiIcons.load(
+                StudioUiIcons.UiIcon.SAVE_ALL, StudioUiIcons.ACTION_ICON_SIZE, darkTheme));
+        revalidateButton.setIcon(StudioUiIcons.load(
+                StudioUiIcons.UiIcon.REVALIDATE, StudioUiIcons.ACTION_ICON_SIZE, darkTheme));
+
         if (darkTheme) {
-            themeToggleButton.setText("Switch to Light Theme");
+            themeToggleButton.setText("Light Mode");
+            themeToggleButton.setIcon(StudioUiIcons.load(
+                    StudioUiIcons.UiIcon.LIGHT_MODE, StudioUiIcons.ACTION_ICON_SIZE, true));
         } else {
-            themeToggleButton.setText("Switch to Dark Theme");
+            themeToggleButton.setText("Dark Mode");
+            themeToggleButton.setIcon(StudioUiIcons.load(
+                    StudioUiIcons.UiIcon.DARK_MODE, StudioUiIcons.ACTION_ICON_SIZE, false));
+        }
+
+        if (tabbedPane.getTabCount() >= 4) {
+            tabbedPane.setIconAt(0, StudioUiIcons.load(
+                    StudioUiIcons.UiIcon.TAB_EXPLORER, StudioUiIcons.TAB_ICON_SIZE, darkTheme));
+            tabbedPane.setIconAt(1, StudioUiIcons.load(
+                    StudioUiIcons.UiIcon.TAB_AUTHORING, StudioUiIcons.TAB_ICON_SIZE, darkTheme));
+            tabbedPane.setIconAt(2, StudioUiIcons.load(
+                    StudioUiIcons.UiIcon.TAB_DRY_RUN, StudioUiIcons.TAB_ICON_SIZE, darkTheme));
+            tabbedPane.setIconAt(3, StudioUiIcons.load(
+                    StudioUiIcons.UiIcon.TAB_AUDIT, StudioUiIcons.TAB_ICON_SIZE, darkTheme));
         }
     }
 
