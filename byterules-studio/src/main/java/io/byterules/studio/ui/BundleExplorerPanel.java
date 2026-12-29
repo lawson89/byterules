@@ -18,6 +18,7 @@ import org.fife.ui.rtextarea.RTextScrollPane;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -25,6 +26,7 @@ import javax.swing.JComboBox;
 import javax.swing.JEditorPane;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
@@ -51,6 +53,9 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
@@ -150,12 +155,39 @@ public final class BundleExplorerPanel extends JPanel {
     }
 
     private void initLayout() {
-        JPanel controlBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-        controlBar.add(new JLabel("Bundle Roots:"));
+        JPanel controlBar = new JPanel(new GridBagLayout());
+        controlBar.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridy = 0;
+        gbc.anchor = GridBagConstraints.WEST;
+
+        gbc.gridx = 0;
+        gbc.weightx = 0.0;
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.insets = new Insets(0, 0, 0, 6);
+        controlBar.add(new JLabel("Bundle Roots:"), gbc);
+
         rootPathsCombo.setPrototypeDisplayValue(new File("/path/to/byterules-bundles-directory").toPath());
-        controlBar.add(rootPathsCombo);
-        controlBar.add(removeDirButton);
-        controlBar.add(testModeCheckbox);
+        rootPathsCombo.setRenderer(new RootPathComboRenderer());
+        gbc.gridx = 1;
+        gbc.weightx = 1.0;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.insets = new Insets(0, 0, 0, 6);
+        controlBar.add(rootPathsCombo, gbc);
+
+        gbc.gridx = 2;
+        gbc.weightx = 0.0;
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.insets = new Insets(0, 0, 0, 8);
+        controlBar.add(removeDirButton, gbc);
+
+        gbc.gridx = 3;
+        gbc.weightx = 0.0;
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        controlBar.add(testModeCheckbox, gbc);
+
         add(controlBar, BorderLayout.NORTH);
 
         JPanel treePanel = new JPanel(new BorderLayout(0, 4));
@@ -237,6 +269,13 @@ public final class BundleExplorerPanel extends JPanel {
     }
 
     private void wireEvents() {
+        rootPathsCombo.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                updateRootPathTooltip();
+            }
+        });
+
         removeDirButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -427,6 +466,16 @@ public final class BundleExplorerPanel extends JPanel {
 
     private void refreshDirectoryControls() {
         removeDirButton.setEnabled(rootPathsModel.getSize() > 0);
+        updateRootPathTooltip();
+    }
+
+    private void updateRootPathTooltip() {
+        Object selected = rootPathsCombo.getSelectedItem();
+        if (selected != null) {
+            rootPathsCombo.setToolTipText(selected.toString());
+        } else {
+            rootPathsCombo.setToolTipText(null);
+        }
     }
 
     public void revalidateBundles() {
@@ -1151,6 +1200,24 @@ public final class BundleExplorerPanel extends JPanel {
                 return Integer.valueOf(d.getLine());
             }
             return d.getMessage();
+        }
+    }
+
+    private static final class RootPathComboRenderer extends DefaultListCellRenderer {
+        @Override
+        public Component getListCellRendererComponent(
+                JList<?> list,
+                Object value,
+                int index,
+                boolean isSelected,
+                boolean cellHasFocus) {
+            Component comp = super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            if (value != null) {
+                setToolTipText(value.toString());
+            } else {
+                setToolTipText(null);
+            }
+            return comp;
         }
     }
 }
