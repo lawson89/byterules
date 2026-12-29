@@ -73,8 +73,21 @@
                         </goals>
                         <configuration>
                             <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <artifactSet>
+                                <excludes>
+                                    <exclude>net.bytebuddy:byte-buddy</exclude>
+                                    <exclude>org.codehaus.janino:janino</exclude>
+                                    <exclude>org.codehaus.janino:commons-compiler</exclude>
+                                    <exclude>org.apache.commons:commons-jexl3</exclude>
+                                    <exclude>commons-logging:commons-logging</exclude>
+                                    <exclude>org.tomlj:tomlj</exclude>
+                                    <exclude>org.antlr:*</exclude>
+                                </excludes>
+                            </artifactSet>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ApacheLicenseResourceTransformer"/>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ApacheNoticeResourceTransformer"/>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <mainClass>io.byterules.studio.ByteRulesStudioApp</mainClass>
                                     <manifestEntries>
