@@ -2,8 +2,8 @@ package io.byterules.studio.ui;
 
 import io.byterules.studio.authoring.DiagnosticParser;
 import io.byterules.studio.authoring.ValidationDiagnostic;
-import io.byterules.studio.bundles.BundleEntry;
 import io.byterules.studio.bundles.BundleExplorerService;
+import io.byterules.studio.bundles.BundleTreeModelHelper;
 import io.byterules.studio.bundles.BundleWorkspaceSnapshot;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
@@ -25,6 +25,7 @@ import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 import javax.swing.JToolBar;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
@@ -37,11 +38,14 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.text.BadLocationException;
 import java.awt.BorderLayout;
-import java.awt.Color;
+import java.awt.CardLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -57,14 +61,21 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
- * Multi-tab RSyntaxTextArea Rule Authoring Workbench with inline Find Bar and click-to-jump Problems table.
+ * Multi-tab RSyntaxTextArea Rule Authoring Workbench with inline Find Bar,
+ * empty-state quick actions, toggleable Quick Reference panel, and click-to-jump Problems table.
  */
 public final class RuleAuthoringPanel extends JPanel {
 
+    private static final String CARD_EMPTY = "EMPTY";
+    private static final String CARD_EDITOR = "EDITOR";
+
     private final BundleExplorerService explorerService;
     private final Map<Path, EditorTab> openTabs = new LinkedHashMap<>();
+    private final CardLayout editorCardLayout = new CardLayout();
+    private final JPanel editorCardPanel = new JPanel(editorCardLayout);
     private final JTabbedPane editorTabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
 
     private final JPanel findBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
@@ -77,15 +88,16 @@ public final class RuleAuthoringPanel extends JPanel {
     private final JLabel problemsSummaryLabel = new JLabel("Problems (0)");
 
     private final JButton saveButton = new JButton("Save");
-    private final JButton saveAllButton = new JButton("Save All");
     private final JButton revertButton = new JButton("Revert");
-    private final JButton validateButton = new JButton("Validate");
     private final JButton testRuleButton = new JButton("Test Rule...");
+    private final JToggleButton referenceToggleButton = new JToggleButton("Reference");
+    private final QuickReferencePanel quickReferencePanel;
 
     private List<Path> workspaceRoots = Collections.emptyList();
     private boolean testModeEnabled = false;
     private boolean darkTheme = false;
 
+    private Runnable openDirectoryCallback;
     private Runnable newBundleCallback;
     private Runnable newRuleCallback;
     private Runnable validationRequestedCallback;
@@ -97,8 +109,15 @@ public final class RuleAuthoringPanel extends JPanel {
 
     public RuleAuthoringPanel(BundleExplorerService explorerService) {
         this.explorerService = explorerService;
+        this.quickReferencePanel = new QuickReferencePanel(new Consumer<String>() {
+            @Override
+            public void accept(String snippet) {
+                insertSnippetAtCaret(snippet);
+            }
+        });
         initLayout();
         wireEvents();
+        updateEditorCard();
         updateToolbarButtons();
     }
 
@@ -109,24 +128,6 @@ public final class RuleAuthoringPanel extends JPanel {
         JToolBar toolbar = new JToolBar();
         toolbar.setFloatable(false);
 
-        JButton newBundleButton = new JButton("New Bundle...");
-        newBundleButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if (newBundleCallback != null) {
-                    newBundleCallback.run();
-                }
-            }
-        });
-        JButton newRuleButton = new JButton("New Rule...");
-        newRuleButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if (newRuleCallback != null) {
-                    newRuleCallback.run();
-                }
-            }
-        });
         JButton findButton = new JButton("Find");
         findButton.addActionListener(new ActionListener() {
             @Override
@@ -135,23 +136,21 @@ public final class RuleAuthoringPanel extends JPanel {
             }
         });
 
-        toolbar.add(newBundleButton);
-        toolbar.add(newRuleButton);
-        toolbar.addSeparator();
         toolbar.add(saveButton);
-        toolbar.add(saveAllButton);
         toolbar.add(revertButton);
         toolbar.addSeparator();
-        toolbar.add(validateButton);
+        toolbar.add(findButton);
         toolbar.add(testRuleButton);
         toolbar.addSeparator();
-        toolbar.add(findButton);
+        toolbar.add(referenceToggleButton);
 
         topArea.add(toolbar, BorderLayout.NORTH);
 
         findBar.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
         findBar.setVisible(false);
         findBar.add(new JLabel("Find:"));
+        DialogFormHelper.setPlaceholder(findField, "Search active file...");
+        DialogFormHelper.setClearButtonEnabled(findField, true);
         findBar.add(findField);
         JButton nextButton = new JButton("Next");
         nextButton.addActionListener(new ActionListener() {
@@ -183,6 +182,9 @@ public final class RuleAuthoringPanel extends JPanel {
 
         add(topArea, BorderLayout.NORTH);
 
+        editorCardPanel.add(buildEmptyStatePanel(), CARD_EMPTY);
+        editorCardPanel.add(editorTabs, CARD_EDITOR);
+
         JPanel problemsPanel = new JPanel(new BorderLayout(4, 4));
         problemsPanel.setBorder(BorderFactory.createEmptyBorder(4, 6, 6, 6));
         problemsSummaryLabel.setFont(problemsSummaryLabel.getFont().deriveFont(Font.BOLD));
@@ -200,10 +202,73 @@ public final class RuleAuthoringPanel extends JPanel {
         problemsScroll.setPreferredSize(new Dimension(400, 150));
         problemsPanel.add(problemsScroll, BorderLayout.CENTER);
 
-        JSplitPane splitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editorTabs, problemsPanel);
+        JSplitPane splitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editorCardPanel, problemsPanel);
         splitPane.setResizeWeight(0.76);
         splitPane.setOneTouchExpandable(true);
         add(splitPane, BorderLayout.CENTER);
+
+        quickReferencePanel.setVisible(false);
+        add(quickReferencePanel, BorderLayout.EAST);
+    }
+
+    private JPanel buildEmptyStatePanel() {
+        JPanel container = new JPanel(new GridBagLayout());
+        JPanel content = new JPanel();
+        content.setLayout(new javax.swing.BoxLayout(content, javax.swing.BoxLayout.Y_AXIS));
+
+        JLabel title = new JLabel("No files open in Rule Authoring");
+        title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + 3.0f));
+        title.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel subtitle = DialogFormHelper.createHintLabel(
+                "Double-click a bundle or rule in Bundle Explorer, or use a quick action below.");
+        subtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 10));
+        buttonRow.setOpaque(false);
+
+        JButton openDirBtn = new JButton("Open Bundle Directory");
+        openDirBtn.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (openDirectoryCallback != null) {
+                    openDirectoryCallback.run();
+                }
+            }
+        });
+        JButton newBundleBtn = new JButton("New Bundle...");
+        newBundleBtn.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (newBundleCallback != null) {
+                    newBundleCallback.run();
+                }
+            }
+        });
+        JButton newRuleBtn = new JButton("New Rule...");
+        newRuleBtn.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (newRuleCallback != null) {
+                    newRuleCallback.run();
+                }
+            }
+        });
+
+        buttonRow.add(openDirBtn);
+        buttonRow.add(newBundleBtn);
+        buttonRow.add(newRuleBtn);
+
+        content.add(title);
+        content.add(javax.swing.Box.createVerticalStrut(6));
+        content.add(subtitle);
+        content.add(javax.swing.Box.createVerticalStrut(8));
+        content.add(buttonRow);
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(12, 12, 12, 12);
+        container.add(content, gbc);
+        return container;
     }
 
     private void wireEvents() {
@@ -213,22 +278,10 @@ public final class RuleAuthoringPanel extends JPanel {
                 saveActiveTab();
             }
         });
-        saveAllButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                saveAllTabs();
-            }
-        });
         revertButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 revertActiveTab();
-            }
-        });
-        validateButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                triggerValidation();
             }
         });
         testRuleButton.addActionListener(new ActionListener() {
@@ -237,6 +290,12 @@ public final class RuleAuthoringPanel extends JPanel {
                 if (testRuleCallback != null) {
                     testRuleCallback.run();
                 }
+            }
+        });
+        referenceToggleButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                setReferenceVisible(referenceToggleButton.isSelected());
             }
         });
 
@@ -295,6 +354,34 @@ public final class RuleAuthoringPanel extends JPanel {
         });
     }
 
+    public void setReferenceVisible(boolean visible) {
+        referenceToggleButton.setSelected(visible);
+        quickReferencePanel.setVisible(visible);
+        revalidate();
+        repaint();
+    }
+
+    public boolean isReferenceVisible() {
+        return quickReferencePanel.isVisible();
+    }
+
+    private void insertSnippetAtCaret(String snippet) {
+        EditorTab active = getActiveTab();
+        if (active == null || snippet == null || snippet.isEmpty()) {
+            return;
+        }
+        active.textArea.replaceSelection(snippet);
+        active.textArea.requestFocusInWindow();
+    }
+
+    private void updateEditorCard() {
+        if (openTabs.isEmpty()) {
+            editorCardLayout.show(editorCardPanel, CARD_EMPTY);
+        } else {
+            editorCardLayout.show(editorCardPanel, CARD_EDITOR);
+        }
+    }
+
     public void setWorkspaceState(List<Path> roots, boolean testModeEnabled) {
         if (roots == null) {
             this.workspaceRoots = Collections.emptyList();
@@ -305,21 +392,7 @@ public final class RuleAuthoringPanel extends JPanel {
     }
 
     public void updateDiagnosticsFromSnapshot(BundleWorkspaceSnapshot snapshot) {
-        List<ValidationDiagnostic> collected = new ArrayList<>();
-        if (snapshot != null) {
-            for (BundleEntry entry : snapshot.getEntries()) {
-                if (!entry.isValid() && entry.getErrorMessage() != null) {
-                    Path manifest = entry.getManifestPath();
-                    if (manifest == null && entry.getSourcePath() != null) {
-                        manifest = entry.getSourcePath().resolve("bundle.toml");
-                    }
-                    collected.addAll(DiagnosticParser.parse(entry.getErrorMessage(), manifest));
-                }
-            }
-            if (collected.isEmpty() && !snapshot.isOverallValid() && snapshot.getOverallErrorMessage() != null) {
-                collected.addAll(DiagnosticParser.parse(snapshot.getOverallErrorMessage(), null));
-            }
-        }
+        List<ValidationDiagnostic> collected = BundleTreeModelHelper.collectDiagnostics(snapshot);
         problemsModel.setDiagnostics(collected);
         problemsSummaryLabel.setText("Problems (" + collected.size() + ")");
     }
@@ -332,6 +405,7 @@ public final class RuleAuthoringPanel extends JPanel {
         EditorTab existing = openTabs.get(normalized);
         if (existing != null) {
             editorTabs.setSelectedComponent(existing.scrollPane);
+            updateEditorCard();
             existing.textArea.requestFocusInWindow();
             return;
         }
@@ -367,6 +441,7 @@ public final class RuleAuthoringPanel extends JPanel {
         int tabIndex = editorTabs.indexOfComponent(scrollPane);
         editorTabs.setTabComponentAt(tabIndex, createTabHeader(tab));
         editorTabs.setSelectedComponent(scrollPane);
+        updateEditorCard();
         textArea.requestFocusInWindow();
         updateToolbarButtons();
     }
@@ -467,7 +542,7 @@ public final class RuleAuthoringPanel extends JPanel {
         header.add(tab.titleLabel);
 
         JButton closeBtn = new JButton("x");
-        closeBtn.setMargin(new java.awt.Insets(0, 4, 0, 4));
+        closeBtn.setMargin(new Insets(0, 4, 0, 4));
         closeBtn.setBorderPainted(false);
         closeBtn.setContentAreaFilled(false);
         closeBtn.setFocusable(false);
@@ -507,6 +582,7 @@ public final class RuleAuthoringPanel extends JPanel {
         }
         editorTabs.remove(tab.scrollPane);
         openTabs.remove(tab.filePath);
+        updateEditorCard();
         updateToolbarButtons();
         return true;
     }
@@ -598,7 +674,6 @@ public final class RuleAuthoringPanel extends JPanel {
         }
         final List<Path> rootsSnapshot = new ArrayList<>(workspaceRoots);
         final boolean testModeSnapshot = testModeEnabled;
-        validateButton.setEnabled(false);
         new SwingWorker<BundleWorkspaceSnapshot, Void>() {
             @Override
             protected BundleWorkspaceSnapshot doInBackground() {
@@ -607,7 +682,6 @@ public final class RuleAuthoringPanel extends JPanel {
 
             @Override
             protected void done() {
-                validateButton.setEnabled(true);
                 try {
                     updateDiagnosticsFromSnapshot(get());
                 } catch (Exception ex) {
@@ -623,6 +697,7 @@ public final class RuleAuthoringPanel extends JPanel {
         for (EditorTab tab : openTabs.values()) {
             EditorThemeSupport.applyTheme(tab.textArea, darkTheme);
         }
+        quickReferencePanel.applyTheme(darkTheme);
     }
 
     public boolean isFileDirty(Path filePath) {
@@ -754,7 +829,10 @@ public final class RuleAuthoringPanel extends JPanel {
         boolean hasActive = active != null;
         saveButton.setEnabled(hasActive && active.dirty);
         revertButton.setEnabled(hasActive);
-        saveAllButton.setEnabled(hasUnsavedChanges());
+    }
+
+    public void setOpenDirectoryCallback(Runnable openDirectoryCallback) {
+        this.openDirectoryCallback = openDirectoryCallback;
     }
 
     public void setNewBundleCallback(Runnable newBundleCallback) {

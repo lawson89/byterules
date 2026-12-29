@@ -11,6 +11,7 @@ import io.byterules.studio.dryrun.DryRunOutcome;
 import io.byterules.studio.dryrun.DryRunPhase;
 import io.byterules.studio.dryrun.DryRunRequest;
 import io.byterules.studio.dryrun.DryRunResult;
+import io.byterules.studio.dryrun.ParameterTypeMapper;
 import io.byterules.studio.dryrun.RuleDryRunService;
 import io.byterules.studio.dryrun.TypedValueSpec;
 
@@ -76,6 +77,7 @@ public final class DryRunTesterPanel extends JPanel {
     private final JTable snapshotTable = new JTable(snapshotModel);
 
     private boolean testModeEnabled = false;
+    private String lastSelectedRuleId;
 
     public DryRunTesterPanel() {
         this(new RuleDryRunService());
@@ -84,6 +86,9 @@ public final class DryRunTesterPanel extends JPanel {
     public DryRunTesterPanel(RuleDryRunService dryRunService) {
         this.dryRunService = dryRunService;
         returnTypeCombo.setSelectedItem(TypedValueSpec.ValueType.NULL);
+        DialogFormHelper.setPlaceholder(signatureField, "com.example.Service.execute(java.lang.String)");
+        DialogFormHelper.setPlaceholder(returnValueField, "Optional return value (used in EXIT phase)");
+        DialogFormHelper.setPlaceholder(userField, "alice (optional RuleContext user)");
         initLayout();
         wireEvents();
     }
@@ -337,6 +342,7 @@ public final class DryRunTesterPanel extends JPanel {
         if (selected == null) {
             ruleMetaLabel.setText("No rules available. Load or scaffold a bundle first.");
             runButton.setEnabled(false);
+            lastSelectedRuleId = null;
             return;
         }
         runButton.setEnabled(true);
@@ -356,6 +362,15 @@ public final class DryRunTesterPanel extends JPanel {
         }
 
         signatureField.setText(suggestSignature(rule.getTarget()));
+
+        String qualifiedId = rule.getQualifiedId();
+        boolean ruleChanged = lastSelectedRuleId == null || !lastSelectedRuleId.equals(qualifiedId);
+        if (ruleChanged) {
+            lastSelectedRuleId = qualifiedId;
+            if (rule.getTarget() != null && rule.getTarget().hasParams()) {
+                argsModel.setRows(ParameterTypeMapper.suggestArguments(rule.getTarget()));
+            }
+        }
     }
 
     private static String suggestSignature(TargetMatcherSpec target) {
@@ -514,6 +529,18 @@ public final class DryRunTesterPanel extends JPanel {
     private static final class ArgsTableModel extends AbstractTableModel {
         private static final String[] COLUMNS = {"#", "Type", "Value"};
         private final List<ArgRow> rows = new ArrayList<>();
+
+        public void setRows(List<TypedValueSpec> specs) {
+            rows.clear();
+            if (specs != null) {
+                for (TypedValueSpec spec : specs) {
+                    if (spec != null) {
+                        rows.add(new ArgRow(spec.getType(), spec.getRawValue()));
+                    }
+                }
+            }
+            fireTableDataChanged();
+        }
 
         public void addRow(TypedValueSpec.ValueType type, String value) {
             rows.add(new ArgRow(type, value));

@@ -6,11 +6,12 @@ import com.formdev.flatlaf.FlatLightLaf;
 import io.byterules.studio.StudioPreferences;
 import io.byterules.studio.authoring.BundleScaffolder;
 import io.byterules.studio.authoring.ScaffoldResult;
+import io.byterules.studio.authoring.ValidationDiagnostic;
 import io.byterules.studio.bundles.BundleEntry;
+import io.byterules.studio.bundles.BundleTreeModelHelper;
 import io.byterules.studio.bundles.BundleWorkspaceSnapshot;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -18,9 +19,12 @@ import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.JToolBar;
+import javax.swing.UIManager;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -38,6 +42,9 @@ import java.util.function.Consumer;
  */
 public final class StudioMainFrame extends JFrame {
 
+    private static final Color STATUS_PASS_COLOR = new Color(46, 155, 86);
+    private static final Color STATUS_ERROR_COLOR = new Color(210, 70, 70);
+
     private final StudioPreferences preferences;
     private final BundleScaffolder scaffolder = new BundleScaffolder();
     private final BundleExplorerPanel bundleExplorerPanel;
@@ -45,6 +52,8 @@ public final class StudioMainFrame extends JFrame {
     private final DryRunTesterPanel dryRunTesterPanel;
     private final LiveAuditViewerPanel liveAuditViewerPanel;
     private final JTabbedPane tabbedPane = new JTabbedPane();
+    private final JPanel statusBar = new JPanel(new BorderLayout(12, 0));
+    private final JLabel bundleStatusLabel = new JLabel("No bundles loaded");
     private final JLabel udpStatusLabel = new JLabel();
     private final JButton themeToggleButton = new JButton();
 
@@ -65,6 +74,7 @@ public final class StudioMainFrame extends JFrame {
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
 
         this.bundleExplorerPanel = new BundleExplorerPanel(initialBundlePaths, initialTestMode);
+        this.bundleExplorerPanel.applyTheme(darkTheme);
         this.ruleAuthoringPanel = new RuleAuthoringPanel();
         this.ruleAuthoringPanel.setWorkspaceState(
                 bundleExplorerPanel.getRootPaths(),
@@ -76,6 +86,7 @@ public final class StudioMainFrame extends JFrame {
         initMenuBar();
         initToolBar();
         initTabs();
+        initStatusBar();
         wireCallbacks();
 
         addWindowListener(new WindowAdapter() {
@@ -200,9 +211,21 @@ public final class StudioMainFrame extends JFrame {
         auditMenu.add(exportCsvItem);
         auditMenu.add(exportJsonlItem);
 
+        JMenu helpMenu = new JMenu("Help");
+        JMenuItem quickRefItem = new JMenuItem("ByteRules Quick Reference");
+        quickRefItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                tabbedPane.setSelectedComponent(ruleAuthoringPanel);
+                ruleAuthoringPanel.setReferenceVisible(true);
+            }
+        });
+        helpMenu.add(quickRefItem);
+
         menuBar.add(fileMenu);
         menuBar.add(viewMenu);
         menuBar.add(auditMenu);
+        menuBar.add(helpMenu);
         setJMenuBar(menuBar);
     }
 
@@ -257,8 +280,6 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
-        udpStatusLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
-
         toolBar.add(newBundleButton);
         toolBar.add(newRuleButton);
         toolBar.addSeparator();
@@ -267,8 +288,6 @@ public final class StudioMainFrame extends JFrame {
         toolBar.add(revalidateButton);
         toolBar.addSeparator();
         toolBar.add(themeToggleButton);
-        toolBar.add(Box.createHorizontalGlue());
-        toolBar.add(udpStatusLabel);
 
         add(toolBar, BorderLayout.NORTH);
     }
@@ -279,6 +298,24 @@ public final class StudioMainFrame extends JFrame {
         tabbedPane.addTab("Dry-Run Tester", dryRunTesterPanel);
         tabbedPane.addTab("Live Audit Viewer", liveAuditViewerPanel);
         add(tabbedPane, BorderLayout.CENTER);
+    }
+
+    private void initStatusBar() {
+        refreshStatusBarBorder();
+        bundleStatusLabel.setForeground(DialogFormHelper.resolveMutedForeground());
+        statusBar.add(bundleStatusLabel, BorderLayout.WEST);
+        statusBar.add(udpStatusLabel, BorderLayout.EAST);
+        add(statusBar, BorderLayout.SOUTH);
+    }
+
+    private void refreshStatusBarBorder() {
+        Color border = UIManager.getColor("Separator.foreground");
+        if (border == null) {
+            border = new Color(180, 180, 180);
+        }
+        statusBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, border),
+                BorderFactory.createEmptyBorder(3, 10, 3, 10)));
     }
 
     private void wireCallbacks() {
@@ -303,6 +340,7 @@ public final class StudioMainFrame extends JFrame {
             public void accept(BundleWorkspaceSnapshot snapshot) {
                 ruleAuthoringPanel.updateDiagnosticsFromSnapshot(snapshot);
                 dryRunTesterPanel.updateWorkspaceSnapshot(snapshot);
+                updateBundleStatusLabel(snapshot);
             }
         });
         bundleExplorerPanel.setOpenFileListener(new Consumer<Path>() {
@@ -310,6 +348,18 @@ public final class StudioMainFrame extends JFrame {
             public void accept(Path file) {
                 ruleAuthoringPanel.openFile(file);
                 tabbedPane.setSelectedComponent(ruleAuthoringPanel);
+            }
+        });
+        bundleExplorerPanel.setOpenDiagnosticListener(new Consumer<ValidationDiagnostic>() {
+            @Override
+            public void accept(ValidationDiagnostic diagnostic) {
+                if (diagnostic != null && diagnostic.getFilePath() != null) {
+                    ruleAuthoringPanel.openFileAt(
+                            diagnostic.getFilePath(),
+                            diagnostic.getLine(),
+                            diagnostic.getColumn());
+                    tabbedPane.setSelectedComponent(ruleAuthoringPanel);
+                }
             }
         });
         bundleExplorerPanel.setTestRuleListener(new BiConsumer<Path, String>() {
@@ -332,6 +382,12 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
+        ruleAuthoringPanel.setOpenDirectoryCallback(new Runnable() {
+            @Override
+            public void run() {
+                bundleExplorerPanel.addDirectoryViaChooser();
+            }
+        });
         ruleAuthoringPanel.setNewBundleCallback(new Runnable() {
             @Override
             public void run() {
@@ -356,6 +412,17 @@ public final class StudioMainFrame extends JFrame {
                 tabbedPane.setSelectedComponent(dryRunTesterPanel);
             }
         });
+    }
+
+    private void updateBundleStatusLabel(BundleWorkspaceSnapshot snapshot) {
+        bundleStatusLabel.setText(BundleTreeModelHelper.formatWorkspaceStatusSummary(snapshot));
+        if (snapshot == null || snapshot.getRootPaths().isEmpty()) {
+            bundleStatusLabel.setForeground(DialogFormHelper.resolveMutedForeground());
+        } else if (snapshot.isOverallValid()) {
+            bundleStatusLabel.setForeground(STATUS_PASS_COLOR);
+        } else {
+            bundleStatusLabel.setForeground(STATUS_ERROR_COLOR);
+        }
     }
 
     private void openNewBundleWizard() {
@@ -449,7 +516,10 @@ public final class StudioMainFrame extends JFrame {
             FlatLightLaf.setup();
         }
         FlatLaf.updateUI();
+        bundleExplorerPanel.applyTheme(darkTheme);
         ruleAuthoringPanel.applyTheme(darkTheme);
+        refreshStatusBarBorder();
+        updateBundleStatusLabel(bundleExplorerPanel.getLatestSnapshot());
         preferences.setDarkTheme(darkTheme);
         updateThemeButtonText();
     }

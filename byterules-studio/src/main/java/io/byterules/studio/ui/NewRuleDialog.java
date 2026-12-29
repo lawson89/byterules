@@ -49,7 +49,7 @@ public final class NewRuleDialog extends JDialog {
 
     private final JComboBox<NewRuleRequest.TargetKind> targetKindCombo =
             new JComboBox<>(NewRuleRequest.TargetKind.values());
-    private final JTextField targetValuesField = new JTextField("com.example.SampleService", 28);
+    private final JTextField targetValuesField = new JTextField(28);
     private final JTextField methodsField = new JTextField("execute", 24);
     private final JTextField paramsField = new JTextField(24);
 
@@ -59,6 +59,8 @@ public final class NewRuleDialog extends JDialog {
     private final JTextField inlineExprField = new JTextField("true", 28);
     private final JLabel handlerDetailLabel = new JLabel("Java Handler Class:");
     private final JPanel handlerDetailHolder = new JPanel(new BorderLayout());
+    private final JLabel targetKindHintLabel = DialogFormHelper.createHintLabel(" ");
+    private final JLabel handlerTypeHintLabel = DialogFormHelper.createHintLabel(" ");
     private final JLabel errorLabel = new JLabel(" ");
 
     private boolean classEditedManually = false;
@@ -95,8 +97,17 @@ public final class NewRuleDialog extends JDialog {
         actionCombo.setSelectedItem(RuleAction.BLOCK);
         handlerTypeCombo.setSelectedItem(HandlerSourceType.JAVA_FILE);
 
+        DialogFormHelper.setPlaceholder(ruleIdField, "block-shell-exec");
+        DialogFormHelper.setPlaceholder(messageField, "Human-readable message emitted on violation or audit");
+        DialogFormHelper.setPlaceholder(methodsField, "execute, start, <init>");
+        DialogFormHelper.setPlaceholder(paramsField, "java.lang.String, int");
+        DialogFormHelper.setPlaceholder(handlerClassField, "BlockShellExecHandler");
+        DialogFormHelper.setPlaceholder(scriptFileField, "block-shell-exec.jexl");
+        DialogFormHelper.setPlaceholder(inlineExprField, "arg0 != null && proc.isShell(arg0)");
+
         initLayout();
         wireEvents();
+        updateTargetKindHints();
         updateHandlerDetailField();
         pack();
         setResizable(true);
@@ -115,16 +126,96 @@ public final class NewRuleDialog extends JDialog {
 
         int row = 0;
         DialogFormHelper.addRow(form, gbc, row++, "Target Bundle:", bundleCombo);
-        DialogFormHelper.addRow(form, gbc, row++, "Rule ID:", ruleIdField);
-        DialogFormHelper.addRow(form, gbc, row++, "Phase (when):", whenCombo);
-        DialogFormHelper.addRow(form, gbc, row++, "Mode:", modeCombo);
-        DialogFormHelper.addRow(form, gbc, row++, "Action:", actionCombo);
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Rule ID:",
+                ruleIdField,
+                "Unique within this bundle; combined with Bundle ID as bundleId:ruleId.",
+                "<html>Allowed characters: letters, digits, <code>.</code>, <code>_</code>, <code>-</code>.<br>"
+                        + "Example: <code>block-shell-exec</code></html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Phase (when):",
+                whenCombo,
+                "ENTRY: before call (inspect args/block). EXIT: after call (inspect/override return). BOTH: both.",
+                "<html><b>ENTRY</b>: Runs before method body executes; ideal for blocking or auditing arguments.<br>"
+                        + "<b>EXIT</b>: Runs after method returns; can inspect or override <code>returnValue</code>.<br>"
+                        + "<b>BOTH</b>: Runs on entry and on exit.</html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Mode:",
+                modeCombo,
+                "SECURITY is always active; TEST only runs when Test Mode is enabled.",
+                "<html><b>SECURITY</b>: Always active in production and Studio.<br>"
+                        + "<b>TEST</b>: Only compiled when <code>-Dbyterules.test.enabled=true</code> or Test Mode is checked.</html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Action:",
+                actionCombo,
+                "AUDIT logs events, BLOCK throws RuleBlockedException, INJECT overrides/simulates faults.",
+                "<html><b>AUDIT</b>: Record an audit event only.<br>"
+                        + "<b>BLOCK</b>: Enforce policy and block execution.<br>"
+                        + "<b>INJECT</b>: Fault-injection or return override rule.</html>");
         DialogFormHelper.addRow(form, gbc, row++, "Message:", messageField);
-        DialogFormHelper.addRow(form, gbc, row++, "Target Kind:", targetKindCombo);
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Target Kind:",
+                targetKindCombo,
+                null,
+                "<html>Choose how ByteRules selects target classes:<br>"
+                        + "<b>CLASSES</b>: Exact class name(s).<br>"
+                        + "<b>SUPERTYPE</b>: Subtypes/implementations of a base class or interface.<br>"
+                        + "<b>CLASS_REGEX</b>: Regular expression matching FQCN.</html>");
         DialogFormHelper.addRow(form, gbc, row++, "Target Class(es) / Regex:", targetValuesField);
-        DialogFormHelper.addRow(form, gbc, row++, "Method(s) (comma-sep):", methodsField);
-        DialogFormHelper.addRow(form, gbc, row++, "Params (optional, comma-sep):", paramsField);
-        DialogFormHelper.addRow(form, gbc, row++, "Handler Type:", handlerTypeCombo);
+        gbc.gridx = 1;
+        gbc.gridy = row++;
+        gbc.weightx = 1.0;
+        gbc.insets = new Insets(0, 5, 6, 4);
+        form.add(targetKindHintLabel, gbc);
+        gbc.insets = new Insets(4, 4, 4, 4);
+
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Method(s) (comma-sep):",
+                methodsField,
+                "Comma-separated method names (use <init> for constructors).",
+                null);
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Params (optional, comma-sep):",
+                paramsField,
+                "Optional exact parameter type list for overload matching (e.g. java.lang.String, int).",
+                "<html>When provided, Dry-Run Tester can auto-populate matching typed argument rows.</html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Handler Type:",
+                handlerTypeCombo,
+                null,
+                "<html><b>JEXL_EXPR</b>: Inline expression directly in <code>bundle.toml</code>.<br>"
+                        + "<b>JEXL_SCRIPT</b>: External <code>.jexl</code> script file under <code>scripts/</code>.<br>"
+                        + "<b>JAVA_FILE</b>: Janino-compiled <code>.java</code> handler class under <code>handlers/</code>.</html>");
+        gbc.gridx = 1;
+        gbc.gridy = row++;
+        gbc.weightx = 1.0;
+        gbc.insets = new Insets(0, 5, 6, 4);
+        form.add(handlerTypeHintLabel, gbc);
+        gbc.insets = new Insets(4, 4, 4, 4);
 
         gbc.gridx = 0;
         gbc.gridy = row;
@@ -202,6 +293,13 @@ public final class NewRuleDialog extends JDialog {
             }
         });
 
+        targetKindCombo.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                updateTargetKindHints();
+            }
+        });
+
         handlerTypeCombo.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -220,8 +318,15 @@ public final class NewRuleDialog extends JDialog {
         }
     }
 
+    private void updateTargetKindHints() {
+        NewRuleRequest.TargetKind kind = (NewRuleRequest.TargetKind) targetKindCombo.getSelectedItem();
+        DialogFormHelper.setPlaceholder(targetValuesField, targetPlaceholderForKind(kind));
+        targetKindHintLabel.setText(targetHintForKind(kind));
+    }
+
     private void updateHandlerDetailField() {
         HandlerSourceType type = (HandlerSourceType) handlerTypeCombo.getSelectedItem();
+        handlerTypeHintLabel.setText(handlerHintForType(type));
         handlerDetailHolder.removeAll();
         if (type == HandlerSourceType.JAVA_FILE) {
             handlerDetailLabel.setText("Java Handler Class:");
@@ -235,6 +340,36 @@ public final class NewRuleDialog extends JDialog {
         }
         handlerDetailHolder.revalidate();
         handlerDetailHolder.repaint();
+    }
+
+    static String targetPlaceholderForKind(NewRuleRequest.TargetKind kind) {
+        if (kind == NewRuleRequest.TargetKind.SUPERTYPE) {
+            return "java.sql.Statement";
+        }
+        if (kind == NewRuleRequest.TargetKind.CLASS_REGEX) {
+            return "com\\.acme\\..*Service";
+        }
+        return "java.lang.ProcessBuilder, com.acme.SampleService";
+    }
+
+    static String targetHintForKind(NewRuleRequest.TargetKind kind) {
+        if (kind == NewRuleRequest.TargetKind.SUPERTYPE) {
+            return "Matches any class extending or implementing this interface/base class.";
+        }
+        if (kind == NewRuleRequest.TargetKind.CLASS_REGEX) {
+            return "Java regex matched against the fully qualified class name (FQCN).";
+        }
+        return "Comma-separated exact fully qualified class names.";
+    }
+
+    static String handlerHintForType(HandlerSourceType type) {
+        if (type == HandlerSourceType.JEXL_SCRIPT) {
+            return "External .jexl script file under scripts/ compiled by Apache Commons JEXL 3.";
+        }
+        if (type == HandlerSourceType.JAVA_FILE) {
+            return "Janino-compiled .java RuleHandler class under handlers/.";
+        }
+        return "Inline JEXL expression embedded directly in bundle.toml.";
     }
 
     private void onAddRule() {

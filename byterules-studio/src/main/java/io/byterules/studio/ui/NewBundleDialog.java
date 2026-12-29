@@ -17,6 +17,8 @@ import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.FlowLayout;
@@ -27,6 +29,7 @@ import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.io.File;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -44,6 +47,7 @@ public final class NewBundleDialog extends JDialog {
     private final JComboBox<RuleMode> defaultModeCombo = new JComboBox<>(RuleMode.values());
     private final JComboBox<RuleAction> defaultActionCombo = new JComboBox<>(RuleAction.values());
     private final JCheckBox includeStarterRuleCheck = new JCheckBox("Include starter audit rule", true);
+    private final JLabel outputPathPreviewLabel = DialogFormHelper.createHintLabel(" ");
     private final JLabel errorLabel = new JLabel(" ");
 
     private ScaffoldResult result;
@@ -56,7 +60,16 @@ public final class NewBundleDialog extends JDialog {
         }
         defaultModeCombo.setSelectedItem(RuleMode.SECURITY);
         defaultActionCombo.setSelectedItem(RuleAction.BLOCK);
+
+        DialogFormHelper.setPlaceholder(parentDirField, "/path/to/bundles");
+        DialogFormHelper.setPlaceholder(bundleIdField, "com.acme.security.guards");
+        DialogFormHelper.setPlaceholder(nameField, "Acme Security Guards");
+        DialogFormHelper.setPlaceholder(versionField, "1.0.0");
+        DialogFormHelper.setPlaceholder(descriptionField, "Optional summary of what this bundle enforces");
+
         initLayout();
+        wirePreviewListeners();
+        updateOutputPathPreview();
         pack();
         setResizable(true);
         setLocationRelativeTo(owner);
@@ -84,18 +97,79 @@ public final class NewBundleDialog extends JDialog {
         });
         parentRow.add(browseButton, BorderLayout.EAST);
 
-        DialogFormHelper.addRow(form, gbc, row++, "Parent Directory:", parentRow);
-        DialogFormHelper.addRow(form, gbc, row++, "Bundle ID:", bundleIdField);
-        DialogFormHelper.addRow(form, gbc, row++, "Bundle Name:", nameField);
-        DialogFormHelper.addRow(form, gbc, row++, "Version:", versionField);
-        DialogFormHelper.addRow(form, gbc, row++, "Description:", descriptionField);
-        DialogFormHelper.addRow(form, gbc, row++, "Default Mode:", defaultModeCombo);
-        DialogFormHelper.addRow(form, gbc, row++, "Default Action:", defaultActionCombo);
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Parent Directory:",
+                parentRow,
+                null,
+                "<html>Directory where the new bundle folder will be created.</html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Bundle ID:",
+                bundleIdField,
+                "Unique machine ID used in bundle.toml, rule IDs (bundleId:ruleId), audit logs, and folder name.",
+                "<html><b>Bundle ID</b> is the stable machine identifier.<br>"
+                        + "Allowed characters: letters, digits, <code>.</code>, <code>_</code>, <code>-</code>.<br>"
+                        + "Example: <code>com.acme.security.guards</code></html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Bundle Name:",
+                nameField,
+                "Human-friendly display title shown in Studio and dashboards (optional; defaults to Bundle ID).",
+                "<html><b>Bundle Name</b> is purely for display.<br>"
+                        + "If left blank, ByteRules Studio displays the Bundle ID instead.</html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Version:",
+                versionField,
+                "Bundle version string, typically SemVer (e.g. 1.0.0).",
+                "<html>Recorded in <code>bundle.toml</code> and surfaced in Studio and JMX status.</html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Description:",
+                descriptionField,
+                null,
+                "<html>Optional summary describing the policies included in this bundle.</html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Default Mode:",
+                defaultModeCombo,
+                "SECURITY rules are always active; TEST rules only run when Test Mode is enabled.",
+                "<html><b>SECURITY</b>: Always compiled and enforced.<br>"
+                        + "<b>TEST</b>: Skipped unless <code>-Dbyterules.test.enabled=true</code> (or Studio Test Mode) is enabled.</html>");
+        row = DialogFormHelper.addRowWithHelp(
+                form,
+                gbc,
+                row,
+                "Default Action:",
+                defaultActionCombo,
+                "AUDIT logs matches, BLOCK throws RuleBlockedException, INJECT simulates faults/overrides.",
+                "<html><b>AUDIT</b>: Emit an audit event without interrupting execution.<br>"
+                        + "<b>BLOCK</b>: Enforce policy by throwing <code>RuleBlockedException</code>.<br>"
+                        + "<b>INJECT</b>: Fault-injection or return-value override rule.</html>");
 
         gbc.gridx = 1;
         gbc.gridy = row++;
         gbc.weightx = 1.0;
         form.add(includeStarterRuleCheck, gbc);
+
+        gbc.gridx = 0;
+        gbc.gridy = row++;
+        gbc.gridwidth = 2;
+        gbc.insets = new Insets(8, 4, 2, 4);
+        form.add(outputPathPreviewLabel, gbc);
 
         Color errColor = UIManager.getColor("Component.error.focusedBorderColor");
         if (errColor == null) {
@@ -105,6 +179,7 @@ public final class NewBundleDialog extends JDialog {
         gbc.gridx = 0;
         gbc.gridy = row;
         gbc.gridwidth = 2;
+        gbc.insets = new Insets(2, 4, 4, 4);
         form.add(errorLabel, gbc);
 
         add(form, BorderLayout.CENTER);
@@ -129,6 +204,55 @@ public final class NewBundleDialog extends JDialog {
         buttons.add(createButton);
         add(buttons, BorderLayout.SOUTH);
         getRootPane().setDefaultButton(createButton);
+    }
+
+    private void wirePreviewListeners() {
+        DocumentListener listener = new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                updateOutputPathPreview();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                updateOutputPathPreview();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                updateOutputPathPreview();
+            }
+        };
+        parentDirField.getDocument().addDocumentListener(listener);
+        bundleIdField.getDocument().addDocumentListener(listener);
+    }
+
+    private void updateOutputPathPreview() {
+        outputPathPreviewLabel.setText(
+                formatOutputPathPreview(parentDirField.getText(), bundleIdField.getText()));
+    }
+
+    static String formatOutputPathPreview(String parentDirText, String bundleIdText) {
+        String parent = "";
+        if (parentDirText != null) {
+            parent = parentDirText.trim();
+        }
+        String bundleId = "";
+        if (bundleIdText != null) {
+            bundleId = bundleIdText.trim();
+        }
+        if (parent.isEmpty()) {
+            parent = "<parentDir>";
+        }
+        if (bundleId.isEmpty()) {
+            bundleId = "<bundleId>";
+        }
+        try {
+            Path resolved = Paths.get(parent).resolve(bundleId).resolve("bundle.toml").normalize();
+            return "Will create: " + resolved.toString();
+        } catch (InvalidPathException ex) {
+            return "Will create: " + parent + File.separator + bundleId + File.separator + "bundle.toml";
+        }
     }
 
     private void browseParentDirectory() {
