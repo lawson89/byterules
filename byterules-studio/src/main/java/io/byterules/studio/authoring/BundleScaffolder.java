@@ -8,7 +8,9 @@ import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleMode;
 import io.byterules.agent.config.RuleWhen;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -72,6 +74,46 @@ public final class BundleScaffolder {
             defaultAction = RuleAction.AUDIT;
         }
 
+        StarterBundleIcon starterIcon = request.getStarterIcon();
+        Path customIconPath = request.getCustomIconPath();
+        if (starterIcon != null && customIconPath != null) {
+            throw new IllegalArgumentException("Specify either a starter icon or a custom icon file, not both.");
+        }
+
+        String iconFileName = null;
+        byte[] iconBytes = null;
+        if (customIconPath != null) {
+            Path normalizedIcon = customIconPath.toAbsolutePath().normalize();
+            if (!Files.isRegularFile(normalizedIcon) || !Files.isReadable(normalizedIcon)) {
+                throw new IllegalArgumentException("Custom icon file does not exist or is not readable: " + normalizedIcon);
+            }
+            Path namePath = normalizedIcon.getFileName();
+            if (namePath == null || !StarterBundleIcon.isSupportedIconExtension(namePath.toString())) {
+                throw new IllegalArgumentException("Custom icon must be a .svg or .png file: " + normalizedIcon);
+            }
+            String lowerName = namePath.toString().toLowerCase(Locale.ROOT);
+            if (lowerName.endsWith(".svg")) {
+                iconFileName = "icon.svg";
+            } else {
+                iconFileName = "icon.png";
+            }
+            try {
+                long iconSize = Files.size(normalizedIcon);
+                if (iconSize <= 0L) {
+                    throw new IllegalArgumentException("Custom icon file is empty: " + normalizedIcon);
+                }
+                if (iconSize > StarterBundleIcon.MAX_ICON_FILE_BYTES) {
+                    throw new IllegalArgumentException("Custom icon file exceeds maximum size of 256 KB: " + normalizedIcon);
+                }
+                iconBytes = Files.readAllBytes(normalizedIcon);
+            } catch (IOException ex) {
+                throw new IllegalStateException("Failed to read custom icon file " + normalizedIcon + ": " + ex.getMessage(), ex);
+            }
+        } else if (starterIcon != null) {
+            iconFileName = "icon.svg";
+            iconBytes = readStarterIconBytes(starterIcon);
+        }
+
         Path manifestFile = bundleDir.resolve("bundle.toml");
         Path handlersDir = bundleDir.resolve("handlers");
         Path scriptsDir = bundleDir.resolve("scripts");
@@ -79,6 +121,9 @@ public final class BundleScaffolder {
         try {
             Files.createDirectories(handlersDir);
             Files.createDirectories(scriptsDir);
+            if (iconFileName != null && iconBytes != null) {
+                Files.write(bundleDir.resolve(iconFileName), iconBytes);
+            }
             StringBuilder toml = new StringBuilder();
             toml.append("[bundle]\n");
             toml.append("id = ").append(quoteTomlString(bundleId)).append("\n");
@@ -86,6 +131,9 @@ public final class BundleScaffolder {
             toml.append("version = ").append(quoteTomlString(version)).append("\n");
             if (!description.isEmpty()) {
                 toml.append("description = ").append(quoteTomlString(description)).append("\n");
+            }
+            if (iconFileName != null) {
+                toml.append("icon = ").append(quoteTomlString(iconFileName)).append("\n");
             }
             toml.append("enabled = true\n");
             toml.append("default_mode = ").append(quoteTomlString(defaultMode.name())).append("\n");
@@ -117,7 +165,27 @@ public final class BundleScaffolder {
             createdStarterFile = ruleResult.getCreatedHandlerOrScriptFile();
         }
 
+        bundleLoader.loadBundle(bundleDir, true);
         return new ScaffoldResult(bundleDir, manifestFile, createdStarterFile);
+    }
+
+    private static byte[] readStarterIconBytes(StarterBundleIcon starterIcon) {
+        try (InputStream in = starterIcon.openStream()) {
+            if (in == null) {
+                throw new IllegalStateException("Starter icon resource not found: " + starterIcon.getResourcePath());
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new IllegalStateException(
+                    "Failed to read starter icon resource " + starterIcon.getResourcePath() + ": " + ex.getMessage(),
+                    ex);
+        }
     }
 
     public ScaffoldResult addRule(NewRuleRequest request) {

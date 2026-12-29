@@ -1,8 +1,10 @@
 package io.byterules.studio.authoring;
 
 import io.byterules.agent.cli.BundleValidator;
+import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleAction;
+import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleMode;
 import io.byterules.agent.config.RuleWhen;
 import org.junit.jupiter.api.Test;
@@ -256,5 +258,94 @@ class BundleScaffolderTest {
         } finally {
             manifest.toFile().setWritable(true);
         }
+    }
+
+    @Test
+    void scaffoldsBundlesWithOptionalStarterAndCustomIconsAndRejectsInvalidIcons() throws Exception {
+        BundleScaffolder scaffolder = new BundleScaffolder();
+        BundleLoader loader = new BundleLoader();
+
+        // 1. No icon
+        ScaffoldResult noIcon = scaffolder.createBundle(new NewBundleRequest(
+                tempDir,
+                "io.example.noicon",
+                "No Icon Bundle",
+                "1.0.0",
+                "",
+                RuleMode.SECURITY,
+                RuleAction.AUDIT,
+                false,
+                null,
+                null));
+        RuleBundle loadedNoIcon = loader.loadBundle(noIcon.getBundleDirectory(), true);
+        assertFalse(loadedNoIcon.getMetadata().findIconPath().isPresent());
+
+        // 2. Curated starter icon
+        ScaffoldResult withStarter = scaffolder.createBundle(new NewBundleRequest(
+                tempDir,
+                "io.example.startericon",
+                "Starter Icon Bundle",
+                "1.0.0",
+                "",
+                RuleMode.SECURITY,
+                RuleAction.BLOCK,
+                false,
+                StarterBundleIcon.SHIELD,
+                null));
+        Path copiedStarter = withStarter.getBundleDirectory().resolve("icon.svg");
+        assertTrue(Files.isRegularFile(copiedStarter));
+        String starterToml = new String(Files.readAllBytes(withStarter.getManifestFile()), StandardCharsets.UTF_8);
+        assertTrue(starterToml.contains("icon = \"icon.svg\""));
+        RuleBundle loadedStarter = loader.loadBundle(withStarter.getBundleDirectory(), true);
+        assertTrue(loadedStarter.getMetadata().findIconPath().isPresent());
+        assertEquals(copiedStarter.toRealPath(), loadedStarter.getMetadata().findIconPath().get().toRealPath());
+
+        // 3. Custom PNG icon
+        Path sourcePng = tempDir.resolve("custom-source.png");
+        byte[] pngBytes = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        Files.write(sourcePng, pngBytes);
+        ScaffoldResult withCustomPng = scaffolder.createBundle(new NewBundleRequest(
+                tempDir,
+                "io.example.custompng",
+                "Custom PNG Bundle",
+                "1.0.0",
+                "",
+                RuleMode.TEST,
+                RuleAction.AUDIT,
+                false,
+                null,
+                sourcePng));
+        Path copiedPng = withCustomPng.getBundleDirectory().resolve("icon.png");
+        assertTrue(Files.isRegularFile(copiedPng));
+        String pngToml = new String(Files.readAllBytes(withCustomPng.getManifestFile()), StandardCharsets.UTF_8);
+        assertTrue(pngToml.contains("icon = \"icon.png\""));
+        RuleBundle loadedPng = loader.loadBundle(withCustomPng.getBundleDirectory(), true);
+        assertTrue(loadedPng.getMetadata().findIconPath().isPresent());
+        assertEquals(copiedPng.toRealPath(), loadedPng.getMetadata().findIconPath().get().toRealPath());
+
+        // 4. Reject invalid extension, missing file, oversized file, and both starter+custom
+        Path invalidExt = tempDir.resolve("bad.txt");
+        Files.write(invalidExt, "not an icon".getBytes(StandardCharsets.UTF_8));
+        assertThrows(IllegalArgumentException.class, () -> scaffolder.createBundle(new NewBundleRequest(
+                tempDir, "io.example.badext", "Bad Ext", "1.0.0", "", RuleMode.SECURITY, RuleAction.AUDIT,
+                false, null, invalidExt)));
+        assertFalse(Files.exists(tempDir.resolve("io.example.badext")));
+
+        assertThrows(IllegalArgumentException.class, () -> scaffolder.createBundle(new NewBundleRequest(
+                tempDir, "io.example.missingicon", "Missing", "1.0.0", "", RuleMode.SECURITY, RuleAction.AUDIT,
+                false, null, tempDir.resolve("missing.svg"))));
+        assertFalse(Files.exists(tempDir.resolve("io.example.missingicon")));
+
+        Path oversizedPng = tempDir.resolve("huge.png");
+        Files.write(oversizedPng, new byte[(int) StarterBundleIcon.MAX_ICON_FILE_BYTES + 1]);
+        assertThrows(IllegalArgumentException.class, () -> scaffolder.createBundle(new NewBundleRequest(
+                tempDir, "io.example.hugeicon", "Huge", "1.0.0", "", RuleMode.SECURITY, RuleAction.AUDIT,
+                false, null, oversizedPng)));
+        assertFalse(Files.exists(tempDir.resolve("io.example.hugeicon")));
+
+        assertThrows(IllegalArgumentException.class, () -> scaffolder.createBundle(new NewBundleRequest(
+                tempDir, "io.example.bothicons", "Both", "1.0.0", "", RuleMode.SECURITY, RuleAction.AUDIT,
+                false, StarterBundleIcon.LOCK, sourcePng)));
+        assertFalse(Files.exists(tempDir.resolve("io.example.bothicons")));
     }
 }

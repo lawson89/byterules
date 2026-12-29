@@ -436,7 +436,7 @@ public final class StudioMainFrame extends JFrame {
                 initialParent = first;
             }
         }
-        ScaffoldResult result = NewBundleDialog.showDialog(this, initialParent, scaffolder);
+        ScaffoldResult result = NewBundleDialog.showDialog(this, initialParent, scaffolder, darkTheme);
         if (result == null) {
             return;
         }

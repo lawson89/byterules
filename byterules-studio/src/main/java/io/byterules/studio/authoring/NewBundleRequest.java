@@ -18,6 +18,8 @@ public final class NewBundleRequest {
     private final RuleMode defaultMode;
     private final RuleAction defaultAction;
     private final boolean includeStarterRule;
+    private final StarterBundleIcon starterIcon;
+    private final Path customIconPath;
 
     public NewBundleRequest(
             Path parentDirectory,
@@ -28,6 +30,30 @@ public final class NewBundleRequest {
             RuleMode defaultMode,
             RuleAction defaultAction,
             boolean includeStarterRule) {
+        this(
+                parentDirectory,
+                bundleId,
+                name,
+                version,
+                description,
+                defaultMode,
+                defaultAction,
+                includeStarterRule,
+                null,
+                null);
+    }
+
+    public NewBundleRequest(
+            Path parentDirectory,
+            String bundleId,
+            String name,
+            String version,
+            String description,
+            RuleMode defaultMode,
+            RuleAction defaultAction,
+            boolean includeStarterRule,
+            StarterBundleIcon starterIcon,
+            Path customIconPath) {
         this.parentDirectory = parentDirectory;
         this.bundleId = bundleId;
         this.name = name;
@@ -36,6 +62,8 @@ public final class NewBundleRequest {
         this.defaultMode = defaultMode;
         this.defaultAction = defaultAction;
         this.includeStarterRule = includeStarterRule;
+        this.starterIcon = starterIcon;
+        this.customIconPath = customIconPath;
     }
 
     public Path getParentDirectory() {
@@ -68,5 +96,13 @@ public final class NewBundleRequest {
 
     public boolean isIncludeStarterRule() {
         return includeStarterRule;
+    }
+
+    public StarterBundleIcon getStarterIcon() {
+        return starterIcon;
+    }
+
+    public Path getCustomIconPath() {
+        return customIconPath;
     }
 }

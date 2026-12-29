@@ -18,6 +18,7 @@ import org.fife.ui.rtextarea.RTextScrollPane;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -85,6 +86,9 @@ public final class BundleExplorerPanel extends JPanel {
     private final DefaultTreeModel treeModel = new DefaultTreeModel(rootNode);
     private final JTree bundleTree = new JTree(treeModel);
 
+    private final BundleIconLoader iconLoader = new BundleIconLoader();
+    private final JLabel inspectorIconLabel = new JLabel();
+    private final JLabel inspectorTitleLabel = new JLabel("Summary");
     private final JButton editInAuthoringButton = new JButton("Edit in Authoring");
     private final JButton testRuleButton = new JButton("Test Rule...");
     private final JEditorPane detailsPane = new JEditorPane();
@@ -173,9 +177,13 @@ public final class BundleExplorerPanel extends JPanel {
 
         JPanel detailsHeader = new JPanel(new BorderLayout(6, 0));
         detailsHeader.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
-        JLabel summaryTitle = new JLabel("Summary");
-        summaryTitle.setFont(summaryTitle.getFont().deriveFont(Font.BOLD));
-        detailsHeader.add(summaryTitle, BorderLayout.WEST);
+        JPanel titlePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        titlePanel.setOpaque(false);
+        inspectorIconLabel.setVisible(false);
+        inspectorTitleLabel.setFont(inspectorTitleLabel.getFont().deriveFont(Font.BOLD));
+        titlePanel.add(inspectorIconLabel);
+        titlePanel.add(inspectorTitleLabel);
+        detailsHeader.add(titlePanel, BorderLayout.WEST);
 
         JPanel quickActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         quickActions.setOpaque(false);
@@ -466,6 +474,7 @@ public final class BundleExplorerPanel extends JPanel {
 
     private void applySnapshot(BundleWorkspaceSnapshot snapshot) {
         this.latestSnapshot = snapshot;
+        iconLoader.clearCache();
         rebuildTreeFromSnapshot();
 
         List<ValidationDiagnostic> diagnostics = BundleTreeModelHelper.collectDiagnostics(snapshot);
@@ -531,6 +540,9 @@ public final class BundleExplorerPanel extends JPanel {
     private void updateInspectorFromSelection() {
         Object selected = bundleTree.getLastSelectedPathComponent();
         if (!(selected instanceof DefaultMutableTreeNode)) {
+            inspectorIconLabel.setIcon(null);
+            inspectorIconLabel.setVisible(false);
+            inspectorTitleLabel.setText("Summary");
             detailsPane.setText(wrapHtmlBody(
                     "<p style='color:" + mutedHex() + ";margin:8px;'>Select a bundle or rule in the tree to inspect its metadata and source.</p>"));
             sourcePreviewArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_NONE);
@@ -541,6 +553,19 @@ public final class BundleExplorerPanel extends JPanel {
         Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
         if (userObject instanceof BundleTreeNode) {
             BundleEntry entry = ((BundleTreeNode) userObject).entry;
+            Icon bundleIcon = iconLoader.loadBundleIcon(entry, BundleIconLoader.INSPECTOR_ICON_SIZE, darkTheme);
+            inspectorIconLabel.setIcon(bundleIcon);
+            inspectorIconLabel.setVisible(bundleIcon != null);
+            String title = entry.getDisplayName();
+            if (entry.getBundle() != null && entry.getBundle().getMetadata() != null) {
+                BundleMetadata meta = entry.getBundle().getMetadata();
+                if (meta.getName() != null && !meta.getName().trim().isEmpty()) {
+                    title = meta.getName();
+                } else if (meta.getId() != null && !meta.getId().trim().isEmpty()) {
+                    title = meta.getId();
+                }
+            }
+            inspectorTitleLabel.setText(title);
             detailsPane.setText(formatBundleHtml(entry));
             detailsPane.setCaretPosition(0);
             Path manifest = entry.getManifestPath();
@@ -553,6 +578,9 @@ public final class BundleExplorerPanel extends JPanel {
             sourcePreviewArea.setCaretPosition(0);
         } else if (userObject instanceof RuleTreeNode) {
             RuleTreeNode ruleNode = (RuleTreeNode) userObject;
+            inspectorIconLabel.setIcon(null);
+            inspectorIconLabel.setVisible(false);
+            inspectorTitleLabel.setText(ruleNode.rule.getId());
             detailsPane.setText(formatRuleHtml(ruleNode.rule));
             detailsPane.setCaretPosition(0);
             HandlerSource hs = ruleNode.rule.getHandlerSource();
@@ -566,6 +594,9 @@ public final class BundleExplorerPanel extends JPanel {
             sourcePreviewArea.setText(BundleExplorerService.readSourcePreview(hs));
             sourcePreviewArea.setCaretPosition(0);
         } else {
+            inspectorIconLabel.setIcon(null);
+            inspectorIconLabel.setVisible(false);
+            inspectorTitleLabel.setText("Summary");
             detailsPane.setText(wrapHtmlBody(
                     "<p style='margin:8px;'>Configured Bundle Roots: <b>" + rootPathsModel.getSize() + "</b></p>"));
             sourcePreviewArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_NONE);
@@ -632,6 +663,9 @@ public final class BundleExplorerPanel extends JPanel {
             }
             appendKvRow(body, "Author", m.getAuthor());
             appendKvRow(body, "License", m.getLicense());
+            if (m.getIcon() != null && !m.getIcon().trim().isEmpty()) {
+                appendKvRow(body, "Icon", m.getIcon());
+            }
             if (m.getJexlAllow() != null && !m.getJexlAllow().isEmpty()) {
                 appendKvRow(body, "JEXL Allow", joinStrings(m.getJexlAllow()));
             }
@@ -791,6 +825,7 @@ public final class BundleExplorerPanel extends JPanel {
 
     public void applyTheme(boolean darkTheme) {
         this.darkTheme = darkTheme;
+        iconLoader.clearCache();
         EditorThemeSupport.applyTheme(sourcePreviewArea, darkTheme);
         diagnosticsPanel.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, resolveSeparatorColor()),
@@ -978,7 +1013,7 @@ public final class BundleExplorerPanel extends JPanel {
         }
     }
 
-    private static final class BundleTreeCellRenderer extends DefaultTreeCellRenderer {
+    private final class BundleTreeCellRenderer extends DefaultTreeCellRenderer {
         @Override
         public Component getTreeCellRendererComponent(
                 JTree tree,
@@ -996,6 +1031,7 @@ public final class BundleExplorerPanel extends JPanel {
             String muted = DialogFormHelper.toHexColor(DialogFormHelper.resolveMutedForeground(), "#787878");
             if (userObject instanceof BundleTreeNode) {
                 BundleEntry entry = ((BundleTreeNode) userObject).entry;
+                setIcon(iconLoader.loadBundleIcon(entry, BundleIconLoader.TREE_ICON_SIZE, darkTheme));
                 RuleBundle bundle = entry.getBundle();
                 if (bundle == null || bundle.getMetadata() == null) {
                     if (sel) {
@@ -1032,6 +1068,7 @@ public final class BundleExplorerPanel extends JPanel {
                             + "</span> &middot; " + statusHtml + "</html>");
                 }
             } else if (userObject instanceof RuleTreeNode) {
+                setIcon(null);
                 RuleTreeNode ruleNode = (RuleTreeNode) userObject;
                 RuleDefinition rule = ruleNode.rule;
                 String actionName = "AUDIT";
