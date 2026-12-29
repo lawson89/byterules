@@ -1,20 +1,25 @@
 package io.byterules.studio.ui;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
+import javax.swing.Scrollable;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.text.DefaultCaret;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
@@ -28,23 +33,24 @@ import java.util.function.Consumer;
 public final class QuickReferencePanel extends JPanel {
 
     private final Consumer<String> snippetConsumer;
-    private final List<JLabel> descriptionLabels = new ArrayList<>();
+    private final List<JTextArea> descriptionAreas = new ArrayList<>();
     private final List<JTextArea> snippetAreas = new ArrayList<>();
     private final List<JPanel> entryCards = new ArrayList<>();
-    private final JLabel subtitleLabel;
+    private final JTextArea subtitleArea;
 
     public QuickReferencePanel(Consumer<String> snippetConsumer) {
         this.snippetConsumer = snippetConsumer;
         setLayout(new BorderLayout(4, 4));
-        setPreferredSize(new Dimension(340, 400));
+        setPreferredSize(new Dimension(360, 400));
+        setMinimumSize(new Dimension(260, 200));
         setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
 
         JPanel header = new JPanel(new BorderLayout(0, 2));
         JLabel title = new JLabel("ByteRules Quick Reference");
         title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + 0.5f));
-        subtitleLabel = DialogFormHelper.createHintLabel("Click Insert to paste a snippet at the editor caret.");
+        subtitleArea = WrappingTextArea.createHintTextArea("Click Insert to paste a snippet at the editor caret.");
         header.add(title, BorderLayout.NORTH);
-        header.add(subtitleLabel, BorderLayout.SOUTH);
+        header.add(subtitleArea, BorderLayout.SOUTH);
         add(header, BorderLayout.NORTH);
 
         JTabbedPane tabs = new JTabbedPane();
@@ -57,17 +63,16 @@ public final class QuickReferencePanel extends JPanel {
     }
 
     private JScrollPane buildScrollableList(List<RefEntry> entries) {
-        JPanel listPanel = new JPanel();
-        listPanel.setLayout(new BoxLayout(listPanel, BoxLayout.Y_AXIS));
-        listPanel.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        ScrollableListPanel listPanel = new ScrollableListPanel();
+        listPanel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
 
-        for (final RefEntry entry : entries) {
+        int row = 0;
+        for (int i = 0; i < entries.size(); i++) {
+            final RefEntry entry = entries.get(i);
             JPanel card = new JPanel(new BorderLayout(4, 3));
-            card.setAlignmentX(LEFT_ALIGNMENT);
-            card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 180));
             card.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(resolveBorderColor(), 1),
-                    BorderFactory.createEmptyBorder(6, 6, 6, 6)));
+                    BorderFactory.createEmptyBorder(6, 8, 6, 8)));
 
             JPanel topRow = new JPanel(new BorderLayout(4, 0));
             topRow.setOpaque(false);
@@ -87,15 +92,10 @@ public final class QuickReferencePanel extends JPanel {
             });
             topRow.add(insertButton, BorderLayout.EAST);
 
-            JLabel desc = DialogFormHelper.createHintLabel(entry.description);
-            descriptionLabels.add(desc);
+            JTextArea desc = WrappingTextArea.createHintTextArea(entry.description);
+            descriptionAreas.add(desc);
 
-            JTextArea code = new JTextArea(entry.snippet);
-            code.setEditable(false);
-            code.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-            code.setLineWrap(true);
-            code.setWrapStyleWord(true);
-            code.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
+            JTextArea code = WrappingTextArea.createCodeTextArea(entry.snippet);
             snippetAreas.add(code);
 
             JPanel headerStack = new JPanel(new BorderLayout(0, 2));
@@ -107,13 +107,36 @@ public final class QuickReferencePanel extends JPanel {
             card.add(code, BorderLayout.CENTER);
             entryCards.add(card);
 
-            listPanel.add(card);
-            listPanel.add(Box.createVerticalStrut(6));
+            int bottomGap;
+            if (i < entries.size() - 1) {
+                bottomGap = 6;
+            } else {
+                bottomGap = 0;
+            }
+            GridBagConstraints gbc = new GridBagConstraints();
+            gbc.gridx = 0;
+            gbc.gridy = row;
+            gbc.weightx = 1.0;
+            gbc.weighty = 0.0;
+            gbc.fill = GridBagConstraints.HORIZONTAL;
+            gbc.anchor = GridBagConstraints.NORTHWEST;
+            gbc.insets = new Insets(0, 0, bottomGap, 0);
+            listPanel.add(card, gbc);
+            row++;
         }
 
-        listPanel.add(Box.createVerticalGlue());
+        JPanel filler = new JPanel();
+        filler.setOpaque(false);
+        GridBagConstraints fillerGbc = new GridBagConstraints();
+        fillerGbc.gridx = 0;
+        fillerGbc.gridy = row;
+        fillerGbc.weightx = 1.0;
+        fillerGbc.weighty = 1.0;
+        fillerGbc.fill = GridBagConstraints.BOTH;
+        listPanel.add(filler, fillerGbc);
+
         JScrollPane scroll = new JScrollPane(listPanel);
-        scroll.getVerticalScrollBar().setUnitIncrement(14);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         return scroll;
     }
@@ -130,9 +153,9 @@ public final class QuickReferencePanel extends JPanel {
             codeBg = new Color(245, 246, 248);
             codeFg = new Color(36, 41, 46);
         }
-        subtitleLabel.setForeground(muted);
-        for (JLabel label : descriptionLabels) {
-            label.setForeground(muted);
+        subtitleArea.setForeground(muted);
+        for (JTextArea area : descriptionAreas) {
+            area.setForeground(muted);
         }
         for (JTextArea area : snippetAreas) {
             area.setBackground(codeBg);
@@ -141,9 +164,99 @@ public final class QuickReferencePanel extends JPanel {
         for (JPanel card : entryCards) {
             card.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(border, 1),
-                    BorderFactory.createEmptyBorder(6, 6, 6, 6)));
+                    BorderFactory.createEmptyBorder(6, 8, 6, 8)));
         }
         repaint();
+    }
+
+    private static final class WrappingTextArea extends JTextArea {
+
+        private WrappingTextArea(String text) {
+            super(text);
+            setEditable(false);
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setCaretPosition(0);
+            if (getCaret() instanceof DefaultCaret) {
+                ((DefaultCaret) getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+            }
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return new Dimension(0, super.getMinimumSize().height);
+        }
+
+        private static JTextArea createHintTextArea(String text) {
+            WrappingTextArea area = new WrappingTextArea(text);
+            area.setFocusable(false);
+            area.setOpaque(false);
+            area.setBorder(BorderFactory.createEmptyBorder());
+            area.setForeground(DialogFormHelper.resolveMutedForeground());
+            Font base = area.getFont();
+            if (base != null) {
+                area.setFont(base.deriveFont(Math.max(10.0f, base.getSize2D() - 1.5f)));
+            }
+            return area;
+        }
+
+        private static JTextArea createCodeTextArea(String snippet) {
+            WrappingTextArea area = new WrappingTextArea(snippet);
+            area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+            area.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
+            return area;
+        }
+    }
+
+    private static final class ScrollableListPanel extends JPanel implements Scrollable {
+
+        private int lastLaidOutWidth = -1;
+
+        private ScrollableListPanel() {
+            super(new GridBagLayout());
+        }
+
+        @Override
+        public void setBounds(int x, int y, int width, int height) {
+            super.setBounds(x, y, width, height);
+            if (width > 0 && width != lastLaidOutWidth) {
+                lastLaidOutWidth = width;
+                SwingUtilities.invokeLater(new Runnable() {
+                    @Override
+                    public void run() {
+                        revalidate();
+                    }
+                });
+            }
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            if (orientation == SwingConstants.VERTICAL) {
+                return Math.max(32, visibleRect.height - 24);
+            }
+            return 16;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
     }
 
     private static Color resolveBorderColor() {

@@ -71,6 +71,8 @@ public final class RuleAuthoringPanel extends JPanel {
 
     private static final String CARD_EMPTY = "EMPTY";
     private static final String CARD_EDITOR = "EDITOR";
+    private static final int DEFAULT_REFERENCE_WIDTH = 360;
+    private static final int MIN_REFERENCE_WIDTH = 260;
 
     private final BundleExplorerService explorerService;
     private final Map<Path, EditorTab> openTabs = new LinkedHashMap<>();
@@ -92,6 +94,9 @@ public final class RuleAuthoringPanel extends JPanel {
     private final JButton testRuleButton = new JButton("Test Rule...");
     private final JToggleButton referenceToggleButton = new JToggleButton("Reference");
     private final QuickReferencePanel quickReferencePanel;
+    private JSplitPane contentSplitPane;
+    private int defaultContentDividerSize;
+    private int savedReferenceWidth = DEFAULT_REFERENCE_WIDTH;
 
     private List<Path> workspaceRoots = Collections.emptyList();
     private boolean testModeEnabled = false;
@@ -202,13 +207,19 @@ public final class RuleAuthoringPanel extends JPanel {
         problemsScroll.setPreferredSize(new Dimension(400, 150));
         problemsPanel.add(problemsScroll, BorderLayout.CENTER);
 
-        JSplitPane splitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editorCardPanel, problemsPanel);
-        splitPane.setResizeWeight(0.76);
-        splitPane.setOneTouchExpandable(true);
-        add(splitPane, BorderLayout.CENTER);
+        JSplitPane editorProblemsSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editorCardPanel, problemsPanel);
+        editorProblemsSplitPane.setResizeWeight(0.76);
+        editorProblemsSplitPane.setOneTouchExpandable(true);
+
+        contentSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, editorProblemsSplitPane, null);
+        contentSplitPane.setResizeWeight(1.0);
+        contentSplitPane.setContinuousLayout(true);
+        contentSplitPane.setBorder(BorderFactory.createEmptyBorder());
+        defaultContentDividerSize = contentSplitPane.getDividerSize();
+        contentSplitPane.setDividerSize(0);
+        add(contentSplitPane, BorderLayout.CENTER);
 
         quickReferencePanel.setVisible(false);
-        add(quickReferencePanel, BorderLayout.EAST);
     }
 
     private JPanel buildEmptyStatePanel() {
@@ -356,13 +367,30 @@ public final class RuleAuthoringPanel extends JPanel {
 
     public void setReferenceVisible(boolean visible) {
         referenceToggleButton.setSelected(visible);
-        quickReferencePanel.setVisible(visible);
+        if (visible) {
+            quickReferencePanel.setVisible(true);
+            contentSplitPane.setRightComponent(quickReferencePanel);
+            contentSplitPane.setDividerSize(defaultContentDividerSize);
+            if (contentSplitPane.getWidth() > 0) {
+                int dividerLocation = contentSplitPane.getWidth() - savedReferenceWidth - defaultContentDividerSize;
+                contentSplitPane.setDividerLocation(Math.max(200, dividerLocation));
+            }
+        } else {
+            if (quickReferencePanel.isVisible() && quickReferencePanel.getWidth() >= MIN_REFERENCE_WIDTH) {
+                savedReferenceWidth = quickReferencePanel.getWidth();
+            }
+            quickReferencePanel.setVisible(false);
+            contentSplitPane.setRightComponent(null);
+            contentSplitPane.setDividerSize(0);
+        }
+        contentSplitPane.revalidate();
+        contentSplitPane.repaint();
         revalidate();
         repaint();
     }
 
     public boolean isReferenceVisible() {
-        return quickReferencePanel.isVisible();
+        return quickReferencePanel.isVisible() && contentSplitPane.getRightComponent() == quickReferencePanel;
     }
 
     private void insertSnippetAtCaret(String snippet) {
