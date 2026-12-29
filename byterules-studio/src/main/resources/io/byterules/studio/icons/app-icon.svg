@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="52%" stop-color="#1e1b4b"/>
+      <stop offset="100%" stop-color="#312e81"/>
+    </linearGradient>
+    <linearGradient id="bgSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.48"/>
+      <stop offset="50%" stop-color="#6366f1" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="shieldInner" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="glyphGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#bae6fd"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="48" y="48" width="416" height="416" rx="92" fill="url(#bgGrad)"/>
+  <rect x="48" y="48" width="416" height="416" rx="92" fill="url(#bgSheen)"/>
+  <rect x="52" y="52" width="408" height="408" rx="88" fill="none" stroke="url(#borderGrad)" stroke-width="6"/>
+
+  <path d="M256 106 L378 152 L378 258 C378 336 326 392 256 416 C186 392 134 336 134 258 L134 152 Z"
+        fill="url(#shieldGrad)" opacity="0.22"/>
+  <path d="M256 116 L368 158 L368 254 C368 326 320 378 256 402 C192 378 144 326 144 254 L144 158 Z"
+        fill="url(#shieldInner)" stroke="url(#shieldGrad)" stroke-width="18" stroke-linejoin="round"/>
+
+  <polyline points="214,208 168,256 214,304" fill="none" stroke="url(#glyphGrad)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="274" y1="196" x2="238" y2="316" stroke="#38bdf8" stroke-width="22" stroke-linecap="round"/>
+  <polyline points="298,208 344,256 298,304" fill="none" stroke="url(#glyphGrad)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

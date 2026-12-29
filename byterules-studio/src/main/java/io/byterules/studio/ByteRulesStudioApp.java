@@ -1,12 +1,13 @@
 package io.byterules.studio;
 
-import com.formdev.flatlaf.FlatDarkLaf;
-import com.formdev.flatlaf.FlatLightLaf;
+import io.byterules.studio.ui.StudioAppIcon;
 import io.byterules.studio.ui.StudioMainFrame;
+import io.byterules.studio.ui.StudioPlatformSupport;
 
 import javax.swing.SwingUtilities;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /**
  * Main entry point for ByteRules Studio desktop companion.
@@ -48,20 +49,31 @@ public final class ByteRulesStudioApp {
         final boolean darkTheme = preferences.isDarkTheme();
         final boolean testModeEnabled = preferences.isTestModeEnabled();
 
+        StudioPlatformSupport.configureEarlyMacProperties(darkTheme);
+
         SwingUtilities.invokeLater(new Runnable() {
             @Override
             public void run() {
-                if (darkTheme) {
-                    FlatDarkLaf.setup();
-                } else {
-                    FlatLightLaf.setup();
-                }
-                StudioMainFrame frame = new StudioMainFrame(
+                StudioPlatformSupport.setupLookAndFeel(darkTheme);
+                StudioPlatformSupport.installDockIcon(StudioAppIcon.loadDockIcon());
+                final StudioMainFrame frame = new StudioMainFrame(
                         preferences,
                         initialBundlePaths,
                         initialPort,
                         testModeEnabled,
                         darkTheme);
+                StudioPlatformSupport.registerQuitHandler(new BooleanSupplier() {
+                    @Override
+                    public boolean getAsBoolean() {
+                        return frame.requestShutdown();
+                    }
+                });
+                StudioPlatformSupport.registerAboutHandler(new Runnable() {
+                    @Override
+                    public void run() {
+                        frame.showAboutDialog();
+                    }
+                });
                 frame.setVisible(true);
             }
         });

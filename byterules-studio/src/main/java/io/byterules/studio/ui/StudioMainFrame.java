@@ -1,9 +1,7 @@
 package io.byterules.studio.ui;
 
-import com.formdev.flatlaf.FlatDarkLaf;
-import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatClientProperties;
-import com.formdev.flatlaf.FlatLightLaf;
+import com.formdev.flatlaf.FlatLaf;
 import io.byterules.studio.StudioPreferences;
 import io.byterules.studio.authoring.BundleScaffolder;
 import io.byterules.studio.authoring.ScaffoldResult;
@@ -23,6 +21,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSeparator;
 import javax.swing.JTabbedPane;
+import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import java.awt.BorderLayout;
@@ -31,6 +30,8 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.file.Path;
@@ -78,6 +79,7 @@ public final class StudioMainFrame extends JFrame {
         this.preferences = Objects.requireNonNull(preferences, "preferences must not be null");
         this.darkTheme = initialDarkTheme;
 
+        setIconImages(StudioAppIcon.loadWindowIcons());
         setPreferredSize(new Dimension(1320, 840));
         setMinimumSize(new Dimension(980, 620));
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -116,8 +118,12 @@ public final class StudioMainFrame extends JFrame {
     private void initMenuBar() {
         JMenuBar menuBar = new JMenuBar();
 
+        int menuMask = StudioPlatformSupport.getMenuShortcutKeyMaskEx();
+        int menuShiftMask = menuMask | InputEvent.SHIFT_DOWN_MASK;
+
         JMenu fileMenu = new JMenu("File");
         JMenuItem newBundleItem = new JMenuItem("New Bundle...");
+        newBundleItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, menuShiftMask));
         newBundleItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -125,6 +131,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
         JMenuItem newRuleItem = new JMenuItem("New Rule...");
+        newRuleItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, menuMask));
         newRuleItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -132,6 +139,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
         JMenuItem openDirItem = new JMenuItem("Open Bundle Directory...");
+        openDirItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuMask));
         openDirItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -139,6 +147,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
         JMenuItem saveItem = new JMenuItem("Save");
+        saveItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask));
         saveItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -146,6 +155,7 @@ public final class StudioMainFrame extends JFrame {
             }
         });
         JMenuItem saveAllItem = new JMenuItem("Save All");
+        saveAllItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuShiftMask));
         saveAllItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -153,17 +163,11 @@ public final class StudioMainFrame extends JFrame {
             }
         });
         JMenuItem revalidateItem = new JMenuItem("Refresh / Revalidate Bundles");
+        revalidateItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, menuMask));
         revalidateItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 bundleExplorerPanel.revalidateBundles();
-            }
-        });
-        JMenuItem exitItem = new JMenuItem("Exit");
-        exitItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                shutdown();
             }
         });
         fileMenu.add(newBundleItem);
@@ -173,11 +177,21 @@ public final class StudioMainFrame extends JFrame {
         fileMenu.add(saveItem);
         fileMenu.add(saveAllItem);
         fileMenu.add(revalidateItem);
-        fileMenu.addSeparator();
-        fileMenu.add(exitItem);
+        if (!StudioPlatformSupport.isMacOS()) {
+            JMenuItem exitItem = new JMenuItem("Exit");
+            exitItem.addActionListener(new ActionListener() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    shutdown();
+                }
+            });
+            fileMenu.addSeparator();
+            fileMenu.add(exitItem);
+        }
 
         JMenu viewMenu = new JMenu("View");
         JMenuItem toggleThemeItem = new JMenuItem("Toggle Light/Dark Theme");
+        toggleThemeItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, menuShiftMask));
         toggleThemeItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -231,6 +245,17 @@ public final class StudioMainFrame extends JFrame {
             }
         });
         helpMenu.add(quickRefItem);
+        if (!StudioPlatformSupport.isMacOS()) {
+            JMenuItem aboutItem = new JMenuItem("About ByteRules Studio");
+            aboutItem.addActionListener(new ActionListener() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    showAboutDialog();
+                }
+            });
+            helpMenu.addSeparator();
+            helpMenu.add(aboutItem);
+        }
 
         menuBar.add(fileMenu);
         menuBar.add(viewMenu);
@@ -563,11 +588,7 @@ public final class StudioMainFrame extends JFrame {
 
     private void toggleTheme() {
         darkTheme = !darkTheme;
-        if (darkTheme) {
-            FlatDarkLaf.setup();
-        } else {
-            FlatLightLaf.setup();
-        }
+        StudioPlatformSupport.setupLookAndFeel(darkTheme);
         FlatLaf.updateUI();
         bundleExplorerPanel.applyTheme(darkTheme);
         ruleAuthoringPanel.applyTheme(darkTheme);
@@ -620,9 +641,9 @@ public final class StudioMainFrame extends JFrame {
         udpStatusLabel.setText(liveAuditViewerPanel.getStatusSummary());
     }
 
-    public void shutdown() {
+    public boolean requestShutdown() {
         if (!ruleAuthoringPanel.confirmCloseAllDirtyTabs(this)) {
-            return;
+            return false;
         }
         liveAuditViewerPanel.stopListeningAndTimer();
         preferences.setDarkTheme(darkTheme);
@@ -630,5 +651,36 @@ public final class StudioMainFrame extends JFrame {
         preferences.setTestModeEnabled(bundleExplorerPanel.isTestModeEnabled());
         preferences.setUdpPort(liveAuditViewerPanel.getConfiguredPortOrDefault(preferences.getUdpPort()));
         dispose();
+        return true;
+    }
+
+    public void shutdown() {
+        requestShutdown();
+    }
+
+    public void showAboutDialog() {
+        String version = resolveStudioVersion();
+        String message = "<html><div style='width:280px;'>"
+                + "<b style='font-size:13px;'>ByteRules Studio</b><br>"
+                + "Version " + DialogFormHelper.escapeHtml(version) + "<br><br>"
+                + "Desktop companion for exploring, authoring, dry-running, and monitoring ByteRules bundles."
+                + "</div></html>";
+        JOptionPane.showMessageDialog(
+                this,
+                message,
+                "About ByteRules Studio",
+                JOptionPane.INFORMATION_MESSAGE,
+                StudioAppIcon.loadAboutIcon(64));
+    }
+
+    private static String resolveStudioVersion() {
+        Package pkg = StudioMainFrame.class.getPackage();
+        if (pkg != null) {
+            String implVersion = pkg.getImplementationVersion();
+            if (implVersion != null && !implVersion.trim().isEmpty()) {
+                return implVersion.trim();
+            }
+        }
+        return "dev";
     }
 }
