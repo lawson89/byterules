@@ -1,0 +1,69 @@
+#:schema ../../schemas/bundle.schema.json
+
+[bundle]
+id = "io.byterules.packs.spring-boot-4-jdbc"
+name = "Spring Boot 4 JDBC & Principal Audit"
+version = "1.0.0"
+description = "Captures Spring Security 7 and Jakarta Servlet 6.1 user principals into RuleContext and audits all JDBC statement executions and transaction boundaries with proxy-wrapper deduplication."
+category = "audit"
+tags = ["spring-boot-4", "spring-security", "jdbc", "principal", "audit"]
+author = "ByteRules"
+date = "2026-12-29"
+license = "Apache-2.0"
+enabled = true
+default_mode = "SECURITY"
+default_action = "AUDIT"
+
+[[rules]]
+id = "capture-spring-security-principal"
+supertype = "org.springframework.security.core.context.SecurityContext"
+method = "setAuthentication"
+when = "ENTRY"
+action = "AUDIT"
+message = "Captured Spring Security authentication principal into RuleContext"
+handler = "handlers/SpringSecurityPrincipalHandler.java"
+
+[[rules]]
+id = "clear-spring-security-principal"
+supertype = "org.springframework.security.core.context.SecurityContextHolderStrategy"
+method = "clearContext"
+when = "ENTRY"
+action = "AUDIT"
+message = "Cleared Spring Security authentication principal from RuleContext"
+handler = "handlers/SpringSecurityPrincipalHandler.java"
+
+[[rules]]
+id = "capture-servlet-request-context"
+supertype = "org.springframework.web.servlet.FrameworkServlet"
+method = "processRequest"
+when = "BOTH"
+action = "AUDIT"
+message = "Captured Jakarta Servlet request metadata and fallback principal into RuleContext"
+handler = "handlers/ServletRequestPrincipalHandler.java"
+
+[[rules]]
+id = "capture-prepared-sql"
+supertype = "java.sql.Connection"
+methods = ["prepareStatement", "prepareCall"]
+when = "EXIT"
+action = "AUDIT"
+message = "Captured prepared/callable statement SQL template for audit correlation"
+handler = "handlers/CapturePreparedSqlHandler.java"
+
+[[rules]]
+id = "audit-jdbc-execution"
+supertype = "java.sql.Statement"
+methods = ["execute", "executeQuery", "executeUpdate", "executeBatch", "executeLargeBatch", "executeLargeUpdate", "addBatch"]
+when = "BOTH"
+action = "AUDIT"
+message = "Audited JDBC statement execution"
+handler = "handlers/AuditJdbcExecutionHandler.java"
+
+[[rules]]
+id = "audit-jdbc-transactions"
+supertype = "java.sql.Connection"
+methods = ["commit", "rollback"]
+when = "BOTH"
+action = "AUDIT"
+message = "Audited JDBC transaction boundary"
+handler = "handlers/AuditJdbcTransactionHandler.java"

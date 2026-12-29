@@ -1,19 +1,24 @@
 package io.byterules.bootstrap.helpers;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
  * Stateless, null-tolerant JDBC and SQL inspection helpers shared between JEXL rules ({@code sql.*})
  * and Java handlers.
+ *
+ * <p>Uses interface-name checks and reflection instead of direct {@code java.sql.*} imports so this
+ * class works safely when {@code byterules-bootstrap} is appended to the bootstrap classloader on
+ * Java 9+ (where {@code java.sql} lives on the platform classloader rather than {@code java.base}).
  */
 public final class JdbcHelpers {
 
     public static final JdbcHelpers INSTANCE = new JdbcHelpers();
 
+    private static final String PREPARED_STATEMENT_CLASS = "java.sql.PreparedStatement";
+    private static final String CONNECTION_CLASS = "java.sql.Connection";
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern LINE_COMMENT = Pattern.compile("--[^\\r\\n]*");
     private static final Pattern WHITESPACE_COLLAPSE = Pattern.compile("\\s+");
@@ -27,7 +32,6 @@ public final class JdbcHelpers {
                     + "|;\\s*drop\\s+table\\b"
                     + "|\\bxp_cmdshell\\b"
                     + "|\\bwaitfor\\s+delay\\b)");
-
     private JdbcHelpers() {
     }
 
@@ -35,7 +39,7 @@ public final class JdbcHelpers {
         if (args != null && args.length > 0 && args[0] != null) {
             return String.valueOf(args[0]);
         }
-        if (self instanceof PreparedStatement) {
+        if (isPrepared(self)) {
             return String.valueOf(self);
         }
         return null;
@@ -64,30 +68,83 @@ public final class JdbcHelpers {
         String collapsed = WHITESPACE_COLLAPSE.matcher(stripped).replaceAll(" ");
         return INJECTION_PATTERN.matcher(collapsed).find();
     }
+
     public static boolean isPrepared(Object self) {
-        return self instanceof PreparedStatement;
+        if (self == null) {
+            return false;
+        }
+        return isInstanceOfNamedType(self.getClass(), PREPARED_STATEMENT_CLASS);
     }
 
     public static String schema(Object connection) {
-        if (!(connection instanceof Connection)) {
+        return invokeConnectionStringMethod(connection, "getSchema");
+    }
+
+    public static String catalog(Object connection) {
+        return invokeConnectionStringMethod(connection, "getCatalog");
+    }
+
+    private static String invokeConnectionStringMethod(Object connection, String methodName) {
+        if (connection == null || !isInstanceOfNamedType(connection.getClass(), CONNECTION_CLASS)) {
+            return null;
+        }
+        Method method = findPublicNoArgMethod(connection.getClass(), methodName);
+        if (method == null) {
             return null;
         }
         try {
-            return ((Connection) connection).getSchema();
-        } catch (SQLException | AbstractMethodError ignored) {
+            Object value = method.invoke(connection);
+            if (value instanceof String) {
+                return (String) value;
+            }
+            return null;
+        } catch (Throwable ignored) {
             return null;
         }
     }
 
-    public static String catalog(Object connection) {
-        if (!(connection instanceof Connection)) {
+    private static boolean isInstanceOfNamedType(Class<?> type, String targetName) {
+        if (type == null) {
+            return false;
+        }
+        if (targetName.equals(type.getName())) {
+            return true;
+        }
+        Class<?>[] interfaces = type.getInterfaces();
+        for (int i = 0; i < interfaces.length; i++) {
+            if (isInstanceOfNamedType(interfaces[i], targetName)) {
+                return true;
+            }
+        }
+        return isInstanceOfNamedType(type.getSuperclass(), targetName);
+    }
+
+    private static Method findPublicNoArgMethod(Class<?> type, String methodName) {
+        if (type == null) {
             return null;
         }
-        try {
-            return ((Connection) connection).getCatalog();
-        } catch (SQLException | AbstractMethodError ignored) {
-            return null;
+        if (Modifier.isPublic(type.getModifiers())) {
+            try {
+                Method method = type.getMethod(methodName);
+                if (Modifier.isPublic(method.getModifiers())) {
+                    return method;
+                }
+            } catch (NoSuchMethodException ignored) {
+                // Fall through to supertype/interface search.
+            }
         }
+        Method fromSuper = findPublicNoArgMethod(type.getSuperclass(), methodName);
+        if (fromSuper != null) {
+            return fromSuper;
+        }
+        Class<?>[] interfaces = type.getInterfaces();
+        for (int i = 0; i < interfaces.length; i++) {
+            Method fromInterface = findPublicNoArgMethod(interfaces[i], methodName);
+            if (fromInterface != null) {
+                return fromInterface;
+            }
+        }
+        return null;
     }
 
     private static String stripComments(String sql) {
