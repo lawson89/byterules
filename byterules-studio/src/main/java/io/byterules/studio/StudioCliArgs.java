@@ -125,6 +125,14 @@ public final class StudioCliArgs {
     }
 
     static void addSplitPaths(String rawValue, List<Path> target) {
+        List<String> tokens = new ArrayList<>();
+        addSplitPaths(rawValue, File.pathSeparatorChar, tokens);
+        for (String token : tokens) {
+            target.add(Paths.get(token));
+        }
+    }
+
+    static void addSplitPaths(String rawValue, char pathSeparatorChar, List<String> targetTokens) {
         if (rawValue == null || rawValue.trim().isEmpty()) {
             return;
         }
@@ -134,27 +142,27 @@ public final class StudioCliArgs {
             if (trimmedComma.isEmpty()) {
                 continue;
             }
-            if (File.pathSeparatorChar == ';') {
+            if (pathSeparatorChar == ';') {
                 String[] semiParts = trimmedComma.split(";");
                 for (String part : semiParts) {
-                    addIfNonBlank(part, target);
+                    addIfNonBlank(part, targetTokens);
                 }
             } else {
                 String[] colonParts = trimmedComma.split(":");
                 for (String part : colonParts) {
-                    addIfNonBlank(part, target);
+                    addIfNonBlank(part, targetTokens);
                 }
             }
         }
     }
 
-    private static void addIfNonBlank(String rawPath, List<Path> target) {
+    private static void addIfNonBlank(String rawPath, List<String> targetTokens) {
         if (rawPath == null) {
             return;
         }
         String trimmed = rawPath.trim();
         if (!trimmed.isEmpty()) {
-            target.add(Paths.get(trimmed));
+            targetTokens.add(trimmed);
         }
     }
 

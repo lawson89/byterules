@@ -310,6 +310,50 @@ class BundleLoaderTest {
         assertTrue(parentEx.getMessage().contains("symbolic link"), parentEx.getMessage());
     }
 
+    @Test
+    void allowsBundleInsideSymlinkedParentDirectoryWhileRejectingEscapingSymlinks(@TempDir Path tempDir) throws Exception {
+        Path realRoot = Files.createDirectories(tempDir.resolve("real-root"));
+        Path realBundleDir = Files.createDirectories(realRoot.resolve("bundle"));
+        Path handlersDir = Files.createDirectories(realBundleDir.resolve("handlers"));
+        Files.write(handlersDir.resolve("Ok.java"), "class Ok {}".getBytes(StandardCharsets.UTF_8));
+        Files.write(realBundleDir.resolve("bundle.toml"), String.join("\n",
+                "[bundle]",
+                "id = 'sym-parent'",
+                "name = 'SymParent'",
+                "version = '1.0.0'",
+                "[[rules]]",
+                "id = 'r1'",
+                "classes = ['A']",
+                "method = 'm'",
+                "handler = 'handlers/Ok.java'"
+        ).getBytes(StandardCharsets.UTF_8));
+
+        Path outsideDir = Files.createDirectories(tempDir.resolve("outside"));
+        Path outsideHandler = outsideDir.resolve("Escape.java");
+        Files.write(outsideHandler, "class Escape {}".getBytes(StandardCharsets.UTF_8));
+
+        Path linkedRoot = tempDir.resolve("linked-root");
+        boolean symlinksSupported = true;
+        try {
+            Files.createSymbolicLink(linkedRoot, realRoot);
+            Files.createSymbolicLink(handlersDir.resolve("Escape.java"), outsideHandler);
+        } catch (UnsupportedOperationException | SecurityException | java.io.IOException ex) {
+            symlinksSupported = false;
+        }
+        Assumptions.assumeTrue(symlinksSupported, "OS does not allow creating symbolic links in test environment");
+
+        Path symlinkedBundleDir = linkedRoot.resolve("bundle");
+        RuleBundle loaded = loader.loadBundle(symlinkedBundleDir, false);
+        assertEquals("sym-parent", loaded.getMetadata().getId());
+        assertEquals(1, loaded.getRules().size());
+
+        RuleConfigException escapeEx = assertThrows(RuleConfigException.class, () -> loader.parseBundle(String.join("\n",
+                "[bundle]", "id = 'sym-parent'", "name = 'SymParent'", "version = '1.0.0'",
+                "[[rules]]", "id = 'r2'", "classes = ['A']", "method = 'm'", "handler = 'handlers/Escape.java'"
+        ), symlinkedBundleDir, false));
+        assertTrue(escapeEx.getMessage().contains("symbolic link"), escapeEx.getMessage());
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidBundleCases")
     void rejectsValidationErrors(String caseName, String toml, String expectedMessagePart, @TempDir Path tempDir) {

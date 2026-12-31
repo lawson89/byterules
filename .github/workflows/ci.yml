@@ -16,12 +16,26 @@ concurrency:
 
 jobs:
   build-and-verify:
-    name: Build & Verify (JDK ${{ matrix.java }})
-    runs-on: ubuntu-latest
+    name: Build & Verify (${{ matrix.os }}, JDK ${{ matrix.java }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        java: ['8', '11', '17', '21']
+        include:
+          - os: ubuntu-latest
+            java: '8'
+          - os: ubuntu-latest
+            java: '11'
+          - os: ubuntu-latest
+            java: '17'
+          - os: ubuntu-latest
+            java: '21'
+          - os: ubuntu-latest
+            java: '25'
+          - os: windows-latest
+            java: '21'
+          - os: macos-latest
+            java: '21'
 
     steps:
       - name: Checkout repository
@@ -50,7 +64,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-reports-jdk-${{ matrix.java }}
+          name: test-reports-${{ matrix.os }}-jdk-${{ matrix.java }}
           path: |
             **/target/surefire-reports/**
             **/target/failsafe-reports/**

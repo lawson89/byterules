@@ -3,7 +3,9 @@ package io.byterules.studio;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -40,5 +42,20 @@ class StudioCliArgsTest {
 
         StudioCliArgs unknown = StudioCliArgs.parse(new String[]{"--bogus"});
         assertNotNull(unknown.getErrorMessage());
+    }
+
+    @Test
+    void addSplitPathsPreservesWindowsDriveLettersAndSplitsUnixSeparators() {
+        List<String> windowsSemi = new ArrayList<>();
+        StudioCliArgs.addSplitPaths("C:\\rules\\bundle-a;D:\\rules\\bundle-b", ';', windowsSemi);
+        assertEquals(Arrays.asList("C:\\rules\\bundle-a", "D:\\rules\\bundle-b"), windowsSemi);
+
+        List<String> windowsComma = new ArrayList<>();
+        StudioCliArgs.addSplitPaths("C:\\rules\\bundle-a,D:\\rules\\bundle-b", ';', windowsComma);
+        assertEquals(Arrays.asList("C:\\rules\\bundle-a", "D:\\rules\\bundle-b"), windowsComma);
+
+        List<String> unixColon = new ArrayList<>();
+        StudioCliArgs.addSplitPaths("/opt/rules/a:/opt/rules/b,/var/rules/c", ':', unixColon);
+        assertEquals(Arrays.asList("/opt/rules/a", "/opt/rules/b", "/var/rules/c"), unixColon);
     }
 }

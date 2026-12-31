@@ -158,6 +158,27 @@ class ReloadTriggerWatcherTest {
         assertFalse(watcher.isRunning());
     }
 
+    @Test
+    void sameTimestampSizeChangeTriggersReload() throws Exception {
+        Path bundleDir = tempDir.resolve("bundle-size-change");
+        Files.createDirectories(bundleDir);
+        Path trigger = bundleDir.resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME);
+        FileTime fixedTime = FileTime.fromMillis(1_700_000_000_000L);
+        Files.write(trigger, "1\n".getBytes(StandardCharsets.UTF_8));
+        Files.setLastModifiedTime(trigger, fixedTime);
+
+        AtomicInteger reloads = new AtomicInteger();
+        try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, reloads::incrementAndGet)) {
+            watcher.pollOnce();
+            assertEquals(0, reloads.get());
+
+            Files.write(trigger, "12345\n".getBytes(StandardCharsets.UTF_8));
+            Files.setLastModifiedTime(trigger, fixedTime);
+            watcher.pollOnce();
+            assertEquals(1, reloads.get());
+        }
+    }
+
     private static void touchTrigger(Path trigger, String content) throws Exception {
         long previousMillis = 0L;
         if (Files.exists(trigger)) {

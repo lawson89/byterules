@@ -35,7 +35,7 @@ class BundleManagerTest {
 
         BundleDescriptor disabled = manager.toggleBundle("sample-bundle");
         assertFalse(disabled.isEnabled());
-        String afterDisable = new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8);
+        String afterDisable = normalizeLineEndings(new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8));
         assertTrue(afterDisable.contains("# Header comment"));
         assertTrue(afterDisable.contains("enabled = false # keep comment"));
         assertTrue(afterDisable.contains("[[rules]]\nid = \"r1\"\nenabled = true"));
@@ -45,10 +45,19 @@ class BundleManagerTest {
 
         BundleDescriptor reEnabled = manager.toggleBundle("sample-bundle");
         assertTrue(reEnabled.isEnabled());
-        String afterEnable = new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8);
+        String afterEnable = normalizeLineEndings(new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8));
         assertTrue(afterEnable.contains("enabled = true # keep comment"));
         long secondTouchMillis = Files.getLastModifiedTime(triggerFile).toMillis();
         assertTrue(secondTouchMillis > firstTouchMillis);
+
+        // Rapid back-to-back toggle preserves monotonic .reload timestamps and leaves no temp files
+        BundleDescriptor toggledAgain = manager.toggleBundle("sample-bundle");
+        assertFalse(toggledAgain.isEnabled());
+        long thirdTouchMillis = Files.getLastModifiedTime(triggerFile).toMillis();
+        assertTrue(thirdTouchMillis > secondTouchMillis);
+        try (Stream<Path> files = Files.list(tempDir.resolve("sample-bundle"))) {
+            assertTrue(files.noneMatch(p -> p.getFileName().toString().endsWith(".tmp")));
+        }
     }
 
     @Test
@@ -105,7 +114,7 @@ class BundleManagerTest {
         BundleDescriptor toggled = manager.toggleBundle("complex-bundle");
         assertFalse(toggled.isEnabled());
 
-        String updated = new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8);
+        String updated = normalizeLineEndings(new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8));
         assertTrue(updated.contains("[other]\nenabled = true\n"));
         assertTrue(updated.contains("[fake]\nenabled = true\n"));
         assertTrue(updated.contains("]\nenabled = false\n"));
@@ -113,5 +122,9 @@ class BundleManagerTest {
         try (Stream<Path> files = Files.list(bundleDir)) {
             assertTrue(files.noneMatch(p -> p.getFileName().toString().endsWith(".tmp")));
         }
+    }
+
+    private static String normalizeLineEndings(String text) {
+        return text.replace("\r\n", "\n");
     }
 }

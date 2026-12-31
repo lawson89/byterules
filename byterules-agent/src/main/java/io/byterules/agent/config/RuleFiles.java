@@ -33,10 +33,14 @@ public final class RuleFiles {
     }
 
     public static List<String> splitPathTokens(String rawValue) {
+        return splitPathTokens(rawValue, File.pathSeparatorChar);
+    }
+
+    public static List<String> splitPathTokens(String rawValue, char pathSeparatorChar) {
         if (rawValue == null || rawValue.trim().isEmpty()) {
             return Collections.emptyList();
         }
-        String[] segments = rawValue.split(Pattern.quote(File.pathSeparator));
+        String[] segments = rawValue.split(Pattern.quote(String.valueOf(pathSeparatorChar)));
         List<String> tokens = new ArrayList<>(segments.length);
         for (String segment : segments) {
             String trimmed = segment.trim();
