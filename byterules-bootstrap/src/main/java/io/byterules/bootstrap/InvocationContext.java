@@ -125,7 +125,7 @@ public final class InvocationContext {
         this.returnValueOverrideCount = 0;
         this.thrown = thrown;
         if (auditSink == null) {
-            this.auditSink = RuleDispatcher.DISPATCHING_AUDIT_SINK;
+            this.auditSink = DispatchingAuditSink.INSTANCE;
         } else {
             this.auditSink = auditSink;
         }

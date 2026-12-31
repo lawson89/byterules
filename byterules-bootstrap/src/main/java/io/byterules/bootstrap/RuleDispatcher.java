@@ -1,9 +1,6 @@
 package io.byterules.bootstrap;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Static runtime bridge residing on the bootstrap classpath and invoked by instrumented bytecode
@@ -24,65 +21,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class RuleDispatcher {
 
     private static final ThreadLocal<Boolean> IN_AGENT = new ThreadLocal<>();
-    private static final CopyOnWriteArrayList<AuditSink> AUDIT_LISTENERS = new CopyOnWriteArrayList<>();
-    private static final AuditSink DEFAULT_AUDIT_SINK = System.err::println;
     private static volatile RuleRegistry registry = RuleRegistry.empty();
-    private static volatile AuditSink auditSink = DEFAULT_AUDIT_SINK;
-
-    static final AuditSink DISPATCHING_AUDIT_SINK = new AuditSink() {
-        @Override
-        public void audit(String message) {
-            dispatchMessageToAuditSinks(message);
-        }
-
-        @Override
-        public void audit(AuditEvent event) {
-            if (event == null) {
-                return;
-            }
-            dispatchEventToAuditSinks(event);
-        }
-    };
-
-    private static void dispatchMessageToAuditSinks(String message) {
-        try {
-            auditSink.audit(message);
-        } catch (RuntimeException ex) {
-            reportAuditSinkFailure(ex, message);
-        }
-        for (AuditSink listener : AUDIT_LISTENERS) {
-            try {
-                listener.audit(message);
-            } catch (RuntimeException ignored) {
-                // Secondary listener failures must not disrupt primary sink or rule enforcement.
-            }
-        }
-    }
-
-    private static void dispatchEventToAuditSinks(AuditEvent event) {
-        try {
-            auditSink.audit(event);
-        } catch (RuntimeException ex) {
-            reportAuditSinkFailure(ex, event.format());
-        }
-        for (AuditSink listener : AUDIT_LISTENERS) {
-            try {
-                listener.audit(event);
-            } catch (RuntimeException ignored) {
-                // Secondary listener failures must not disrupt primary sink or rule enforcement.
-            }
-        }
-    }
-
-    private static void reportAuditSinkFailure(RuntimeException ex, String fallbackMessage) {
-        try {
-            System.err.println(
-                    "[ByteRules] AuditSink failure (" + ex.getClass().getName() + "): "
-                            + ex.getMessage() + " | event=" + fallbackMessage);
-        } catch (RuntimeException ignored) {
-            // Never let best-effort diagnostic logging escape into application code.
-        }
-    }
 
     private RuleDispatcher() {
     }
@@ -129,11 +68,7 @@ public final class RuleDispatcher {
      *     {@code System.err::println} sink
      */
     public static void setAuditSink(AuditSink newAuditSink) {
-        if (newAuditSink == null) {
-            auditSink = DEFAULT_AUDIT_SINK;
-        } else {
-            auditSink = newAuditSink;
-        }
+        DispatchingAuditSink.INSTANCE.setPrimarySink(newAuditSink);
     }
 
     /**
@@ -144,7 +79,7 @@ public final class RuleDispatcher {
      * @return the active primary {@link AuditSink}; never {@code null}
      */
     public static AuditSink getAuditSink() {
-        return auditSink;
+        return DispatchingAuditSink.INSTANCE.getPrimarySink();
     }
 
     /**
@@ -152,16 +87,14 @@ public final class RuleDispatcher {
      * audit messages and {@link AuditEvent}s.
      *
      * <p>Called by embedded tooling, dry-run harnesses, or host integrations (such as in-memory
-     * audit buffers or UDP audit senders). Backed by a {@link CopyOnWriteArrayList} using
+     * audit buffers or UDP audit senders). Backed by a copy-on-write list using
      * {@code addIfAbsent}, so duplicate registrations are ignored. {@link RuntimeException}s
      * thrown by secondary listeners are swallowed silently.
      *
      * @param sink the secondary listener to attach; {@code null} is ignored
      */
     public static void addAuditSink(AuditSink sink) {
-        if (sink != null) {
-            AUDIT_LISTENERS.addIfAbsent(sink);
-        }
+        DispatchingAuditSink.INSTANCE.addListener(sink);
     }
 
     /**
@@ -174,10 +107,7 @@ public final class RuleDispatcher {
      *     was {@code null} or not registered
      */
     public static boolean removeAuditSink(AuditSink sink) {
-        if (sink == null) {
-            return false;
-        }
-        return AUDIT_LISTENERS.remove(sink);
+        return DispatchingAuditSink.INSTANCE.removeListener(sink);
     }
 
     /**
@@ -190,7 +120,7 @@ public final class RuleDispatcher {
      *     {@code null})
      */
     public static List<AuditSink> getAuditListeners() {
-        return Collections.unmodifiableList(new ArrayList<>(AUDIT_LISTENERS));
+        return DispatchingAuditSink.INSTANCE.getListeners();
     }
 
     /**
@@ -200,7 +130,7 @@ public final class RuleDispatcher {
      * via {@link #setAuditSink(AuditSink)}.
      */
     public static void clearAuditListeners() {
-        AUDIT_LISTENERS.clear();
+        DispatchingAuditSink.INSTANCE.clearListeners();
     }
 
     /**
@@ -399,7 +329,7 @@ public final class RuleDispatcher {
                 return returnValue;
             }
             InvocationContext ctx = new InvocationContext(
-                    signature, targetClass, self, args, returnValue, thrown, DISPATCHING_AUDIT_SINK);
+                    signature, targetClass, self, args, returnValue, thrown, DispatchingAuditSink.INSTANCE);
             for (RuleHandler handler : handlers) {
                 if (handler == null) {
                     continue;

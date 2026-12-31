@@ -588,8 +588,8 @@ class RuleDispatcherTest {
             }
         });
 
-        RuleDispatcher.DISPATCHING_AUDIT_SINK.audit("plain-msg");
-        RuleDispatcher.DISPATCHING_AUDIT_SINK.audit((AuditEvent) null);
+        DispatchingAuditSink.INSTANCE.audit("plain-msg");
+        DispatchingAuditSink.INSTANCE.audit((AuditEvent) null);
 
         assertEquals(Collections.singletonList("plain-msg"), primaryMessages);
         assertEquals(Collections.singletonList("plain-msg"), listenerMessages);
