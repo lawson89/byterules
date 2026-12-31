@@ -49,14 +49,14 @@ class ByteRulesAgentTest {
         assertEquals(Collections.singletonList(bundleA), bare.getBundlePaths());
         assertEquals(ReloadPolicy.WATCH, bare.getReloadPolicy());
         assertTrue(bare.isWatchEnabled());
-        assertEquals(150L, bare.getDebounceMillis());
+        assertEquals(1000L, bare.getPollMillis());
 
         String multiPath = bundleA + File.pathSeparator + bundleB;
-        AgentConfig kv = AgentConfig.parse("bundles=" + multiPath + ",watch=false,debounceMs=250");
+        AgentConfig kv = AgentConfig.parse("bundles=" + multiPath + ",watch=false,pollMs=250");
         assertEquals(Arrays.asList(bundleA, bundleB), kv.getBundlePaths());
         assertEquals(ReloadPolicy.MANUAL, kv.getReloadPolicy());
         assertFalse(kv.isWatchEnabled());
-        assertEquals(250L, kv.getDebounceMillis());
+        assertEquals(250L, kv.getPollMillis());
 
         AgentConfig watchTrue = AgentConfig.parse("bundles=" + bundleA + ",watch=TRUE");
         assertEquals(ReloadPolicy.WATCH, watchTrue.getReloadPolicy());
@@ -93,7 +93,13 @@ class ByteRulesAgentTest {
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=false"));
         assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",debounceMs=0"));
+                () -> AgentConfig.parse("bundles=" + bundleA + ",pollMs=0"));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",pollMs=-5"));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",pollMs=abc"));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",debounceMs=150"));
 
         AgentConfig udpEnabled = AgentConfig.parse(
                 "bundles=" + bundleA + ",auditUdpPort=41234,auditAppName=payments-api");
@@ -374,5 +380,37 @@ class ByteRulesAgentTest {
             assertEquals(1, RuleDispatcher.getAuditListeners().size());
             assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
         }
+    }
+
+    @Test
+    void reloadWatchOnlyReloadsWhenReloadTriggerFileIsTouched(@TempDir Path tempDir) throws Exception {
+        Instrumentation inst = ByteBuddyAgent.install();
+        Path bundleDir = tempDir.resolve("watch-trigger-bundle");
+        Files.createDirectories(bundleDir);
+        Path manifest = TestResources.copyTo(
+                "fixtures/agent/attach-v1.toml",
+                bundleDir.resolve("bundle.toml"));
+
+        TestTargets.AgentAttachTarget target = new TestTargets.AgentAttachTarget();
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,pollMs=30", inst);
+        assertTrue(ByteRulesAgent.isWatchActive());
+        assertEquals("attached-v1", target.value());
+
+        // Modifying bundle.toml alone must NOT trigger a reload until .reload is touched
+        TestResources.copyTo("fixtures/agent/attach-v2.toml", manifest);
+        Thread.sleep(150L);
+        assertEquals("attached-v1", target.value());
+        assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
+
+        // Touching .reload triggers hot-reload automatically
+        Path trigger = bundleDir.resolve(".reload");
+        Files.write(trigger, "1\n".getBytes(StandardCharsets.UTF_8));
+        long deadline = System.currentTimeMillis() + 3000L;
+        while (System.currentTimeMillis() < deadline && !"attached-v2".equals(target.value())) {
+            Thread.sleep(25L);
+        }
+        assertEquals("attached-v2", target.value());
+        assertEquals("1.0.1", ByteRulesStatus.current().getBundles().get(0).getVersion());
+        assertTrue(Files.exists(trigger));
     }
 }

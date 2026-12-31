@@ -1,0 +1,233 @@
+package io.byterules.agent.watch;
+
+import io.byterules.agent.config.RuleFiles;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+public final class ReloadTriggerWatcher implements AutoCloseable {
+
+    public static final String RELOAD_TRIGGER_FILENAME = ".reload";
+    public static final long DEFAULT_POLL_MS = 1000L;
+
+    private static final Logger LOGGER = Logger.getLogger(ReloadTriggerWatcher.class.getName());
+    private static final long SHUTDOWN_AWAIT_MILLIS = 1500L;
+
+    private final List<Path> triggerFiles;
+    private final long pollMillis;
+    private final Runnable onReload;
+    private final Object lifecycleLock = new Object();
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private final Map<Path, TriggerSnapshot> baselineSnapshots = new HashMap<>();
+
+    private ScheduledExecutorService executor;
+
+    public ReloadTriggerWatcher(Path bundlePath, long pollMillis, Runnable onReload) {
+        this(
+                Collections.singletonList(Objects.requireNonNull(bundlePath, "bundlePath must not be null")),
+                pollMillis,
+                onReload);
+    }
+
+    public ReloadTriggerWatcher(List<Path> bundlePaths, long pollMillis, Runnable onReload) {
+        List<Path> normalized = RuleFiles.normalizeBundlePaths(bundlePaths);
+        this.triggerFiles = resolveTriggerFiles(normalized);
+        if (pollMillis <= 0L) {
+            this.pollMillis = DEFAULT_POLL_MS;
+        } else {
+            this.pollMillis = pollMillis;
+        }
+        this.onReload = Objects.requireNonNull(onReload, "onReload must not be null");
+    }
+
+    public static List<Path> resolveTriggerFiles(Collection<Path> bundlePaths) {
+        if (bundlePaths == null || bundlePaths.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<Path> unique = new LinkedHashSet<>();
+        for (Path bundlePath : bundlePaths) {
+            if (bundlePath == null) {
+                continue;
+            }
+            Path trigger = resolveTriggerFile(bundlePath);
+            if (trigger != null) {
+                unique.add(trigger);
+            }
+        }
+        return Collections.unmodifiableList(new ArrayList<>(unique));
+    }
+
+    public static Path resolveTriggerFile(Path bundlePath) {
+        Objects.requireNonNull(bundlePath, "bundlePath must not be null");
+        Path normalized = bundlePath.toAbsolutePath().normalize();
+        Path fileName = normalized.getFileName();
+        boolean isManifestFile = Files.isRegularFile(normalized);
+        if (!isManifestFile && fileName != null) {
+            String lowerName = fileName.toString().toLowerCase(Locale.ROOT);
+            if (lowerName.endsWith(".toml")) {
+                isManifestFile = true;
+            }
+        }
+        if (isManifestFile) {
+            Path parent = normalized.getParent();
+            if (parent != null) {
+                return parent.resolve(RELOAD_TRIGGER_FILENAME).normalize();
+            }
+        }
+        return normalized.resolve(RELOAD_TRIGGER_FILENAME).normalize();
+    }
+
+    public List<Path> getTriggerFiles() {
+        return triggerFiles;
+    }
+
+    public long getPollMillis() {
+        return pollMillis;
+    }
+
+    public void start() {
+        synchronized (lifecycleLock) {
+            if (running.get()) {
+                return;
+            }
+            baselineSnapshots.clear();
+            for (Path triggerFile : triggerFiles) {
+                baselineSnapshots.put(triggerFile, TriggerSnapshot.capture(triggerFile));
+            }
+            ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable runnable) {
+                    Thread thread = new Thread(runnable, "byterules-reload-trigger-watcher");
+                    thread.setDaemon(true);
+                    return thread;
+                }
+            });
+            this.executor = scheduler;
+            running.set(true);
+            scheduler.scheduleWithFixedDelay(new Runnable() {
+                @Override
+                public void run() {
+                    pollOnce();
+                }
+            }, pollMillis, pollMillis, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    void pollOnce() {
+        if (!running.get()) {
+            return;
+        }
+        boolean shouldReload = false;
+        synchronized (lifecycleLock) {
+            if (!running.get()) {
+                return;
+            }
+            for (Path triggerFile : triggerFiles) {
+                TriggerSnapshot previous = baselineSnapshots.get(triggerFile);
+                if (previous == null) {
+                    previous = TriggerSnapshot.ABSENT;
+                }
+                TriggerSnapshot current = TriggerSnapshot.capture(triggerFile);
+                baselineSnapshots.put(triggerFile, current);
+                if (!previous.exists && current.exists) {
+                    shouldReload = true;
+                } else if (previous.exists && current.exists && !previous.sameFileState(current)) {
+                    shouldReload = true;
+                }
+            }
+        }
+        if (shouldReload && running.get()) {
+            try {
+                onReload.run();
+            } catch (Throwable ex) {
+                if (ex instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) ex;
+                }
+                LOGGER.log(Level.SEVERE, "ByteRules trigger-file reload callback failed", ex);
+            }
+        }
+    }
+
+    public void stop() {
+        ScheduledExecutorService schedulerToStop;
+        synchronized (lifecycleLock) {
+            if (!running.getAndSet(false)) {
+                return;
+            }
+            schedulerToStop = this.executor;
+            this.executor = null;
+        }
+        if (schedulerToStop != null) {
+            schedulerToStop.shutdownNow();
+            try {
+                schedulerToStop.awaitTermination(SHUTDOWN_AWAIT_MILLIS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    @Override
+    public void close() {
+        stop();
+    }
+
+    public boolean isRunning() {
+        return running.get();
+    }
+
+    private static final class TriggerSnapshot {
+
+        private static final TriggerSnapshot ABSENT = new TriggerSnapshot(false, 0L, 0L, null);
+
+        private final boolean exists;
+        private final long lastModifiedNanos;
+        private final long size;
+        private final Object fileKey;
+
+        private TriggerSnapshot(boolean exists, long lastModifiedNanos, long size, Object fileKey) {
+            this.exists = exists;
+            this.lastModifiedNanos = lastModifiedNanos;
+            this.size = size;
+            this.fileKey = fileKey;
+        }
+
+        private static TriggerSnapshot capture(Path triggerFile) {
+            try {
+                BasicFileAttributes attrs = Files.readAttributes(triggerFile, BasicFileAttributes.class);
+                long mtimeNanos = attrs.lastModifiedTime().to(TimeUnit.NANOSECONDS);
+                return new TriggerSnapshot(true, mtimeNanos, attrs.size(), attrs.fileKey());
+            } catch (NoSuchFileException ex) {
+                return ABSENT;
+            } catch (IOException ex) {
+                return ABSENT;
+            }
+        }
+
+        private boolean sameFileState(TriggerSnapshot other) {
+            return this.lastModifiedNanos == other.lastModifiedNanos
+                    && this.size == other.size
+                    && Objects.equals(this.fileKey, other.fileKey);
+        }
+    }
+}

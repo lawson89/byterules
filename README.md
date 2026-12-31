@@ -107,7 +107,7 @@ byterules/
 │       │   ├── NonVoidMethodAdvice.java / NonVoidMethodExitAdvice.java
 │       │   └── TargetKey.java / TargetKeyOffsetMapping.java
 │       ├── watch/
-│       │   └── DebouncedWatchService.java# Recursive WatchService for bundle.toml, handlers/, scripts/
+│       │   └── ReloadTriggerWatcher.java # Polls .reload trigger files at configured bundle roots
 │       └── cli/
 │           ├── ByteRulesCli.java         # Standalone java -jar entrypoint with bootstrap JAR isolation
 │           └── BundleValidator.java      # Offline bundle.toml & rule compilation validator
@@ -454,17 +454,17 @@ public final class SocketAuditHandler extends AbstractRuleHandler {
 Pass one or more bundle directories, `bundle.toml` manifests, or parent directories of bundles separated by `File.pathSeparator` (`:` on Unix, `;` on Windows):
 
 ```bash
-java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=/opt/byterules/bundles,reload=watch,debounceMs=150 -jar app.jar
+java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=/opt/byterules/bundles,reload=watch,pollMs=1000 -jar app.jar
 ```
 
 Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`. Supported agent arguments:
 
 - `bundles=<paths>`: Required bundle directories or `bundle.toml` files (also read from `-Dbyterules.bundles`).
 - `reload=watch|manual|none` *(default `watch`)*:
-  - `watch`: Starts `DebouncedWatchService` to recursively monitor `bundle.toml`, `handlers/`, and `scripts/` for live hot-reload and allows dynamic `agentmain` reconfiguration.
+  - `watch`: Starts `ReloadTriggerWatcher` to poll `<bundleRoot>/.reload` trigger files for atomic multi-file hot-reload (e.g., `touch /opt/byterules/bundles/.reload`) and allows dynamic `agentmain` reconfiguration.
   - `manual`: Disables file watching; allows `agentmain` re-attach only to reload the originally configured `bundles` paths (refusing path, policy, or UDP audit changes).
   - `none`: Disables file watching and rejects all `agentmain` reload or reconfiguration attempts after startup.
-- `debounceMs=<ms>` *(default `150`)*: Positive file-watch debounce interval in milliseconds.
+- `pollMs=<ms>` *(default `1000`)*: Positive `.reload` trigger-file polling interval in milliseconds.
 - `auditUdpPort=<1..65535|off|none>` *(default `off`)*: Opt-in local UDP audit tap port. When set to `1..65535`, the agent streams compact UTF-8 JSON `AuditEvent` envelopes strictly to `127.0.0.1:<port>` on a non-blocking daemon thread alongside `stderr` or any application-configured `AuditSink`.
 - `auditAppName=<name>` *(optional)*: Application label included in UDP JSON audit envelopes (defaults to the main class/command token from `sun.java.command`).
 - `watch=true|false`: Backwards-compatible alias (`watch=true` -> `reload=watch`, `watch=false` -> `reload=manual`; cannot be combined with `reload=`).

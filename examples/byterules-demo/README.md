@@ -1,6 +1,6 @@
 # ByteRules Interactive Demo (`examples/byterules-demo`)
 
-An opt-in Maven module demonstrating ByteRules runtime security, `RuleContext` policy enforcement, `EXIT` return-value injection, `TEST`-mode test rules (fault/exception injection), `DebouncedWatchService` hot-reload bundle toggling, and live `AuditSink` streaming.
+An opt-in Maven module demonstrating ByteRules runtime security, `RuleContext` policy enforcement, `EXIT` return-value injection, `TEST`-mode test rules (fault/exception injection), `.reload` trigger-file hot-reload bundle toggling, and live `AuditSink` streaming.
 
 ## Build (Opt-In `-Pdemo` Profile)
 

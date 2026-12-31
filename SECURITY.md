@@ -35,7 +35,7 @@ ByteRules is designed with defense-in-depth for rule evaluation and bundle loadi
    - `byterules-bootstrap` is injected onto the Bootstrap ClassLoader so instrumented JDK and application classes can dispatch cleanly without leaking agent internals.
    - Third-party agent dependencies (Byte Buddy, Janino, JEXL 3, TomlJ, ANTLR) are relocated under `io.byterules.shaded.*`.
 6. **Reload Policy & Production Hardening (`reload=watch|manual|none`)**
-   - `reload=watch` (default) enables `DebouncedWatchService` and dynamic `agentmain` reconfiguration for local development or ConfigMap-driven hot-reload.
+   - `reload=watch` (default) enables `ReloadTriggerWatcher` (`.reload` trigger-file polling) and dynamic `agentmain` reconfiguration for local development or ConfigMap-driven hot-reload.
    - `reload=manual` disables file watching and restricts `agentmain` re-attach strictly to reloading the originally configured bundle paths, refusing attempts to swap paths, enable watching, or alter UDP audit settings.
    - `reload=none` disables file watching and rejects all `agentmain` reload/reconfiguration calls after initial startup. For maximum production immutability, combine `reload=none` with read-only bundle volume mounts and the JVM flag `-XX:+DisableAttachMechanism`.
 7. **Opt-In Loopback-Only UDP Audit Tap (`auditUdpPort` / `auditAppName`)**

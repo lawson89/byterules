@@ -1,6 +1,6 @@
 package io.byterules.agent;
 
-import io.byterules.agent.watch.DebouncedWatchService;
+import io.byterules.agent.watch.ReloadTriggerWatcher;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -21,7 +21,8 @@ public final class AgentConfig {
     private final List<Path> bundlePaths;
     private final ReloadPolicy reloadPolicy;
     private final boolean reloadPolicyExplicit;
-    private final long debounceMillis;
+    private final long pollMillis;
+    private final boolean pollMillisExplicit;
     private final int auditUdpPort;
     private final boolean auditUdpPortExplicit;
     private final String auditAppName;
@@ -31,7 +32,8 @@ public final class AgentConfig {
             List<Path> bundlePaths,
             ReloadPolicy reloadPolicy,
             boolean reloadPolicyExplicit,
-            long debounceMillis,
+            long pollMillis,
+            boolean pollMillisExplicit,
             int auditUdpPort,
             boolean auditUdpPortExplicit,
             String auditAppName,
@@ -39,7 +41,8 @@ public final class AgentConfig {
         this.bundlePaths = Collections.unmodifiableList(new ArrayList<>(bundlePaths));
         this.reloadPolicy = reloadPolicy;
         this.reloadPolicyExplicit = reloadPolicyExplicit;
-        this.debounceMillis = debounceMillis;
+        this.pollMillis = pollMillis;
+        this.pollMillisExplicit = pollMillisExplicit;
         this.auditUdpPort = auditUdpPort;
         this.auditUdpPortExplicit = auditUdpPortExplicit;
         this.auditAppName = auditAppName;
@@ -53,7 +56,8 @@ public final class AgentConfig {
         boolean reloadSpecified = false;
         boolean watchSpecified = false;
         boolean watchValue = true;
-        long debounceMs = DebouncedWatchService.DEFAULT_DEBOUNCE_MS;
+        long pollMs = ReloadTriggerWatcher.DEFAULT_POLL_MS;
+        boolean pollMillisExplicit = false;
         int auditUdpPort = NO_AUDIT_UDP_PORT;
         boolean auditUdpPortExplicit = false;
         String auditAppName = null;
@@ -86,17 +90,18 @@ public final class AgentConfig {
                         watchValue = parseStrictBoolean("watch", value);
                         watchSpecified = true;
                         reloadPolicyExplicit = true;
-                    } else if ("debounceMs".equals(key)) {
+                    } else if ("pollMs".equals(key)) {
                         try {
-                            debounceMs = Long.parseLong(value);
+                            pollMs = Long.parseLong(value);
                         } catch (NumberFormatException ex) {
                             throw new IllegalArgumentException(
-                                    "Invalid debounceMs value '" + value + "'", ex);
+                                    "Invalid pollMs value '" + value + "'", ex);
                         }
-                        if (debounceMs <= 0L) {
+                        if (pollMs <= 0L) {
                             throw new IllegalArgumentException(
-                                    "debounceMs must be positive, got: " + debounceMs);
+                                    "pollMs must be positive, got: " + pollMs);
                         }
+                        pollMillisExplicit = true;
                     } else if ("auditUdpPort".equals(key)) {
                         auditUdpPort = parseAuditUdpPort(value);
                         auditUdpPortExplicit = true;
@@ -145,7 +150,8 @@ public final class AgentConfig {
                 new ArrayList<>(resolved),
                 reloadPolicy,
                 reloadPolicyExplicit,
-                debounceMs,
+                pollMs,
+                pollMillisExplicit,
                 auditUdpPort,
                 auditUdpPortExplicit,
                 auditAppName,
@@ -211,8 +217,12 @@ public final class AgentConfig {
         return reloadPolicy == ReloadPolicy.WATCH;
     }
 
-    public long getDebounceMillis() {
-        return debounceMillis;
+    public long getPollMillis() {
+        return pollMillis;
+    }
+
+    boolean isPollMillisExplicit() {
+        return pollMillisExplicit;
     }
 
     public boolean isAuditUdpEnabled() {

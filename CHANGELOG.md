@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **Trigger-File Hot-Reload (`.reload`):** Replaced recursive `DebouncedWatchService` directory watching (`debounceMs`) with `ReloadTriggerWatcher` polling `<bundleRoot>/.reload` trigger files on a configurable `pollMs` interval (default `1000` ms). This makes multi-file edits atomic, works reliably across read-only mounts and multiple JVMs, and avoids recursive `WatchService` complexity.
+- **Demo & Studio Integration:** `examples/byterules-demo` `BundleManager` now touches `<bundlesDir>/.reload` after toggling bundles, and `byterules-studio` adds a **Trigger Reload** toolbar button and `File -> Trigger Reload` (`Ctrl/Cmd+Shift+R`) action backed by `ReloadTriggerHelper` (keeping editor Save / Save All atomic).
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

@@ -16,6 +16,7 @@ import java.io.PrintStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -133,6 +134,8 @@ class DemoServerAndServicesTest {
             HttpResponse toggleResp = post(baseUrl + "/api/bundles/toggle", "bundle=demo-bundle");
             assertEquals(200, toggleResp.status);
             assertTrue(toggleResp.body.contains("DISABLED"));
+            assertTrue(toggleResp.body.contains(".reload"));
+            assertTrue(Files.isRegularFile(tempDir.resolve(BundleManager.RELOAD_TRIGGER_FILENAME)));
             List<BundleDescriptor> bundles = manager.listBundles();
             assertEquals(1, bundles.size());
             assertEquals(false, bundles.get(0).isEnabled());

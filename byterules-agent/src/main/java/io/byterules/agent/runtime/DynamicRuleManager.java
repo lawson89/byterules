@@ -5,11 +5,9 @@ import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.BundleMetadata;
-import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.RuleFiles;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
-import io.byterules.agent.watch.DebouncedWatchService;
 import io.byterules.bootstrap.AgentStatus;
 import io.byterules.bootstrap.BundleStatus;
 import io.byterules.bootstrap.ByteRulesStatus;
@@ -17,16 +15,13 @@ import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.RuleRegistry;
 
 import java.lang.instrument.Instrumentation;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -177,24 +172,6 @@ public final class DynamicRuleManager {
                     this.bundlePaths = previousBundlePaths;
                 }
             }
-        }
-    }
-
-    public Set<Path> getWatchedDirectories() {
-        synchronized (lifecycleLock) {
-            Set<Path> dirs = new LinkedHashSet<>(DebouncedWatchService.defaultWatchedDirectories(bundlePaths));
-            if (activeRuleSet != null) {
-                for (CompiledRule rule : activeRuleSet.getCompiledRules()) {
-                    HandlerSource source = rule.getDefinition().getHandlerSource();
-                    if (source != null && source.getResolvedPath() != null) {
-                        Path resolvedParent = source.getResolvedPath().toAbsolutePath().normalize().getParent();
-                        if (resolvedParent != null && Files.isDirectory(resolvedParent)) {
-                            dirs.add(resolvedParent);
-                        }
-                    }
-                }
-            }
-            return Collections.unmodifiableSet(dirs);
         }
     }
 

@@ -171,7 +171,7 @@ public final class DemoServer implements AutoCloseable {
                 state = "disabled";
             }
             feedback = "Updated " + updated.getDirectoryName() + "/bundle.toml (enabled = " + updated.isEnabled()
-                    + "). If agent watch is enabled, hot-reload will apply automatically.";
+                    + ") and touched .reload to trigger agent hot-reload when reload=watch is active.";
             auditBuffer.audit("[DEMO] Toggled bundle '" + updated.getDirectoryName() + "' -> " + state);
         } catch (RuntimeException e) {
             feedback = "Failed to toggle bundle: " + e.getMessage();

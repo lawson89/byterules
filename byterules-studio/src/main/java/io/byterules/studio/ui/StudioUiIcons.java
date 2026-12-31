@@ -26,6 +26,7 @@ final class StudioUiIcons {
         OPEN_DIRECTORY("io/byterules/studio/icons/actions/folder-open.svg"),
         SAVE_ALL("io/byterules/studio/icons/actions/save.svg"),
         REVALIDATE("io/byterules/studio/icons/actions/refresh.svg"),
+        TRIGGER_RELOAD("io/byterules/studio/icons/actions/bolt.svg"),
         DARK_MODE("io/byterules/studio/icons/actions/moon.svg"),
         LIGHT_MODE("io/byterules/studio/icons/actions/sun.svg"),
         TAB_EXPLORER("io/byterules/studio/icons/package.svg"),

@@ -39,11 +39,16 @@ class BundleManagerTest {
         assertTrue(afterDisable.contains("# Header comment"));
         assertTrue(afterDisable.contains("enabled = false # keep comment"));
         assertTrue(afterDisable.contains("[[rules]]\nid = \"r1\"\nenabled = true"));
+        Path triggerFile = tempDir.resolve(BundleManager.RELOAD_TRIGGER_FILENAME);
+        assertTrue(Files.isRegularFile(triggerFile));
+        long firstTouchMillis = Files.getLastModifiedTime(triggerFile).toMillis();
 
         BundleDescriptor reEnabled = manager.toggleBundle("sample-bundle");
         assertTrue(reEnabled.isEnabled());
         String afterEnable = new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8);
         assertTrue(afterEnable.contains("enabled = true # keep comment"));
+        long secondTouchMillis = Files.getLastModifiedTime(triggerFile).toMillis();
+        assertTrue(secondTouchMillis > firstTouchMillis);
     }
 
     @Test

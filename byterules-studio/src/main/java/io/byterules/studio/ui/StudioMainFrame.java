@@ -9,6 +9,7 @@ import io.byterules.studio.authoring.ValidationDiagnostic;
 import io.byterules.studio.bundles.BundleEntry;
 import io.byterules.studio.bundles.BundleTreeModelHelper;
 import io.byterules.studio.bundles.BundleWorkspaceSnapshot;
+import io.byterules.studio.bundles.ReloadTriggerHelper;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -62,6 +63,7 @@ public final class StudioMainFrame extends JFrame {
     private final JButton openBundleButton = new JButton("Open Directory...");
     private final JButton saveAllButton = new JButton("Save All");
     private final JButton revalidateButton = new JButton("Revalidate");
+    private final JButton triggerReloadButton = new JButton("Trigger Reload");
     private final JPanel statusBar = new JPanel(new BorderLayout(12, 0));
     private final JLabel bundleStatusLabel = new JLabel("No bundles loaded");
     private final JLabel udpStatusLabel = new JLabel();
@@ -170,6 +172,14 @@ public final class StudioMainFrame extends JFrame {
                 bundleExplorerPanel.revalidateBundles();
             }
         });
+        JMenuItem triggerReloadItem = new JMenuItem("Trigger Reload");
+        triggerReloadItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, menuShiftMask));
+        triggerReloadItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                triggerAgentReload();
+            }
+        });
         fileMenu.add(newBundleItem);
         fileMenu.add(newRuleItem);
         fileMenu.addSeparator();
@@ -177,6 +187,7 @@ public final class StudioMainFrame extends JFrame {
         fileMenu.add(saveItem);
         fileMenu.add(saveAllItem);
         fileMenu.add(revalidateItem);
+        fileMenu.add(triggerReloadItem);
         if (!StudioPlatformSupport.isMacOS()) {
             JMenuItem exitItem = new JMenuItem("Exit");
             exitItem.addActionListener(new ActionListener() {
@@ -314,6 +325,16 @@ public final class StudioMainFrame extends JFrame {
             }
         });
 
+        configureActionButton(
+                triggerReloadButton,
+                "Touch .reload in configured bundle roots to signal running agents to reload");
+        triggerReloadButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                triggerAgentReload();
+            }
+        });
+
         configureActionButton(themeToggleButton, "Switch between Light and Dark theme");
         themeToggleButton.addActionListener(new ActionListener() {
             @Override
@@ -334,6 +355,7 @@ public final class StudioMainFrame extends JFrame {
         leftActions.add(openBundleButton);
         leftActions.add(saveAllButton);
         leftActions.add(revalidateButton);
+        leftActions.add(triggerReloadButton);
 
         JPanel rightActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         rightActions.setOpaque(false);
@@ -614,6 +636,8 @@ public final class StudioMainFrame extends JFrame {
                 StudioUiIcons.UiIcon.SAVE_ALL, StudioUiIcons.ACTION_ICON_SIZE, darkTheme));
         revalidateButton.setIcon(StudioUiIcons.load(
                 StudioUiIcons.UiIcon.REVALIDATE, StudioUiIcons.ACTION_ICON_SIZE, darkTheme));
+        triggerReloadButton.setIcon(StudioUiIcons.load(
+                StudioUiIcons.UiIcon.TRIGGER_RELOAD, StudioUiIcons.ACTION_ICON_SIZE, darkTheme));
 
         if (darkTheme) {
             themeToggleButton.setText("Light Mode");
@@ -635,6 +659,50 @@ public final class StudioMainFrame extends JFrame {
             tabbedPane.setIconAt(3, StudioUiIcons.load(
                     StudioUiIcons.UiIcon.TAB_AUDIT, StudioUiIcons.TAB_ICON_SIZE, darkTheme));
         }
+    }
+
+    private void triggerAgentReload() {
+        List<Path> rootPaths = bundleExplorerPanel.getRootPaths();
+        ReloadTriggerHelper.TriggerReloadResult result = ReloadTriggerHelper.touchReloadTriggers(rootPaths);
+        if (result.isEmpty()) {
+            bundleStatusLabel.setText("No bundle roots configured for .reload trigger");
+            bundleStatusLabel.setForeground(STATUS_ERROR_COLOR);
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Add at least one bundle directory or bundle.toml root before triggering reload.",
+                    "Trigger Reload",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (result.getErrors().isEmpty()) {
+            int count = result.getTouchedFiles().size();
+            String noun;
+            if (count == 1) {
+                noun = "trigger file";
+            } else {
+                noun = "trigger files";
+            }
+            bundleStatusLabel.setText("Touched " + count + " .reload " + noun + " to signal agent reload");
+            bundleStatusLabel.setForeground(STATUS_PASS_COLOR);
+            return;
+        }
+        bundleStatusLabel.setText("Trigger reload completed with " + result.getErrors().size() + " error(s)");
+        bundleStatusLabel.setForeground(STATUS_ERROR_COLOR);
+        StringBuilder message = new StringBuilder();
+        if (!result.getTouchedFiles().isEmpty()) {
+            message.append("Touched ").append(result.getTouchedFiles().size())
+                    .append(" .reload file(s), but some roots failed:\n\n");
+        } else {
+            message.append("Failed to touch .reload trigger file(s):\n\n");
+        }
+        for (String error : result.getErrors()) {
+            message.append("- ").append(error).append('\n');
+        }
+        JOptionPane.showMessageDialog(
+                this,
+                message.toString().trim(),
+                "Trigger Reload Error",
+                JOptionPane.ERROR_MESSAGE);
     }
 
     private void updateUdpStatusLabel() {

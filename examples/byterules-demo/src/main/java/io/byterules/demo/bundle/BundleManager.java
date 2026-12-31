@@ -11,6 +11,8 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -21,6 +23,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 public final class BundleManager {
+
+    public static final String RELOAD_TRIGGER_FILENAME = ".reload";
 
     private static final Pattern ENABLED_LINE_PATTERN =
             Pattern.compile("^(\\s*enabled\\s*=\\s*)(true|false)(\\s*(?:#.*)?)$");
@@ -67,9 +71,35 @@ public final class BundleManager {
             List<String> lines = Files.readAllLines(manifest, StandardCharsets.UTF_8);
             List<String> updated = rewriteBundleEnabled(lines, enabled);
             writeAtomically(manifest, updated);
-            return parseDescriptor(directoryName, manifest);
+            BundleDescriptor descriptor = parseDescriptor(directoryName, manifest);
+            touchReloadTrigger();
+            return descriptor;
         } catch (IOException e) {
             throw new IllegalStateException("Failed to update bundle manifest: " + manifest, e);
+        }
+    }
+
+    public Path getReloadTriggerFile() {
+        return bundlesDir.resolve(RELOAD_TRIGGER_FILENAME);
+    }
+
+    public synchronized Path touchReloadTrigger() {
+        Path triggerFile = getReloadTriggerFile();
+        try {
+            if (!Files.isDirectory(bundlesDir)) {
+                throw new IllegalStateException("Bundles directory does not exist: " + bundlesDir);
+            }
+            long previousMillis = 0L;
+            if (Files.exists(triggerFile)) {
+                previousMillis = Files.getLastModifiedTime(triggerFile).toMillis();
+            }
+            String payload = Instant.now().toString() + System.lineSeparator();
+            Files.write(triggerFile, payload.getBytes(StandardCharsets.UTF_8));
+            long nextMillis = Math.max(System.currentTimeMillis(), previousMillis + 1L);
+            Files.setLastModifiedTime(triggerFile, FileTime.fromMillis(nextMillis));
+            return triggerFile;
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to touch reload trigger file: " + triggerFile, e);
         }
     }
 
