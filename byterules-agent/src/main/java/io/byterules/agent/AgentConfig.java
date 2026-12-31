@@ -77,9 +77,7 @@ public final class AgentConfig {
                     }
                     String key = token.substring(0, eq).trim();
                     String value = token.substring(eq + 1).trim();
-                    if (null == key) {
-                        throw new IllegalArgumentException("Unknown agent argument key '" + key + "'");
-                    }
+
                     switch (key) {
                         case "bundles":
                             rawBundlePaths.addAll(RuleFiles.splitPathTokens(value));

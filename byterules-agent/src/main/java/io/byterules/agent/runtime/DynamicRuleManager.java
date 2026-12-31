@@ -34,7 +34,7 @@ public final class DynamicRuleManager {
     private final ClassLoader handlerParentClassLoader;
     private final Object lifecycleLock = new Object();
 
-    private volatile CompiledRuleSet activeRuleSet;
+    private CompiledRuleSet activeRuleSet;
     private boolean shutDown = false;
 
     public DynamicRuleManager(Instrumentation instrumentation, Path bundlePath) {
@@ -246,10 +246,6 @@ public final class DynamicRuleManager {
 
     public List<Path> getBundlePaths() {
         return bundlePaths;
-    }
-
-    public CompiledRuleSet getActiveRuleSet() {
-        return activeRuleSet;
     }
 
     public long getRetransformationCount() {

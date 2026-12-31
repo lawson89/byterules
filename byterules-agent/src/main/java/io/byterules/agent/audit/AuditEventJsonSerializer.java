@@ -56,50 +56,42 @@ public final class AuditEventJsonSerializer {
 
         env.truncated = true;
 
-        fitField(env, () -> env.message, v -> env.message = v, maxBytes);
+        byte[] attempt = fitAndEncode(env, () -> env.message, v -> env.message = v, maxBytes);
+        if (attempt != null) {
+            return attempt;
+        }
+        attempt = fitAndEncode(env, () -> env.signature, v -> env.signature = v, maxBytes);
+        if (attempt != null) {
+            return attempt;
+        }
+        attempt = fitAndEncode(env, () -> env.user, v -> env.user = v, maxBytes);
+        if (attempt != null) {
+            return attempt;
+        }
+        attempt = fitAndEncode(env, () -> env.appName, v -> env.appName = v, maxBytes);
+        if (attempt != null) {
+            return attempt;
+        }
+
+        // Last-resort fallback if bundleId/ruleId/qualifiedRuleId themselves exceed maxBytes
+        env.bundleId = null;
+        env.ruleId = null;
+        env.qualifiedRuleId = null;
+        env.truncated = true;
+        return encode(env);
+    }
+
+    private static byte[] fitAndEncode(
+            Envelope env,
+            Supplier<String> getter,
+            Consumer<String> setter,
+            int maxBytes) {
+        fitField(env, getter, setter, maxBytes);
         byte[] attempt = encode(env);
         if (attempt.length <= maxBytes) {
             return attempt;
         }
-
-        fitField(env, () -> env.signature, v -> env.signature = v, maxBytes);
-        attempt = encode(env);
-        if (attempt.length <= maxBytes) {
-            return attempt;
-        }
-
-        fitField(env, () -> env.user, v -> env.user = v, maxBytes);
-        attempt = encode(env);
-        if (attempt.length <= maxBytes) {
-            return attempt;
-        }
-
-        fitField(env, () -> env.appName, v -> env.appName = v, maxBytes);
-        attempt = encode(env);
-        if (attempt.length <= maxBytes) {
-            return attempt;
-        }
-
-        String originalAction = env.action;
-        fitField(env, () -> env.action, v -> env.action = v, maxBytes);
-        if (env.action != null && !env.action.isEmpty()) {
-            attempt = encode(env);
-            if (attempt.length <= maxBytes) {
-                return attempt;
-            }
-        }
-
-        // Last-resort fallback if bundleId/ruleId/qualifiedRuleId themselves exceed maxBytes
-        env.qualifiedRuleId = null;
-        env.ruleId = null;
-        env.bundleId = null;
-        env.action = originalAction;
-        attempt = encode(env);
-        if (attempt.length <= maxBytes) {
-            return attempt;
-        }
-        fitField(env, () -> env.action, v -> env.action = v, maxBytes);
-        return encode(env);
+        return null;
     }
 
     private static void fitField(
@@ -262,25 +254,24 @@ public final class AuditEventJsonSerializer {
 
     private static void appendEscaped(StringBuilder sb, String value) {
         int len = value.length();
-        char bs = 92;
         for (int i = 0; i < len; i++) {
             char ch = value.charAt(i);
             if (ch == '"') {
-                sb.append(bs).append('"');
-            } else if (ch == bs) {
-                sb.append(bs).append(bs);
-            } else if (ch == 8) {
-                sb.append(bs).append('b');
-            } else if (ch == 12) {
-                sb.append(bs).append('f');
-            } else if (ch == 10) {
-                sb.append(bs).append('n');
-            } else if (ch == 13) {
-                sb.append(bs).append('r');
-            } else if (ch == 9) {
-                sb.append(bs).append('t');
+                sb.append("\\\"");
+            } else if (ch == '\\') {
+                sb.append("\\\\");
+            } else if (ch == '\b') {
+                sb.append("\\b");
+            } else if (ch == '\f') {
+                sb.append("\\f");
+            } else if (ch == '\n') {
+                sb.append("\\n");
+            } else if (ch == '\r') {
+                sb.append("\\r");
+            } else if (ch == '\t') {
+                sb.append("\\t");
             } else if (ch < 0x20) {
-                sb.append(bs).append("u00");
+                sb.append("\\u00");
                 sb.append(HEX_DIGITS[(ch >> 4) & 0xF]);
                 sb.append(HEX_DIGITS[ch & 0xF]);
             } else {

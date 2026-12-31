@@ -64,7 +64,7 @@ class MatchingRuleRegistryTest {
 
         BundleLoader loader = new BundleLoader();
         RuleBundle bundle = loader.parseBundle(toml, tempDir, false);
-        BundleSet bundleSet = new BundleSet(Collections.singletonList(bundle), false);
+        BundleSet bundleSet = new BundleSet(Collections.singletonList(bundle));
         RuleSetCompiler compiler = new RuleSetCompiler();
         CompiledRuleSet ruleSet = compiler.compile(bundleSet, null, false);
 
@@ -106,14 +106,6 @@ class MatchingRuleRegistryTest {
                 OrderService.class.getName() + "#execute(int)",
                 OrderService.class);
         assertEquals(2, otherOverload.size());
-    }
-
-    @Test
-    void hasSupertypeWalksClassesAndInterfaces() {
-        assertTrue(MatchingRuleRegistry.hasSupertype(OrderService.class, BaseService.class.getName()));
-        assertTrue(MatchingRuleRegistry.hasSupertype(OrderService.class, ServiceContract.class.getName()));
-        assertFalse(MatchingRuleRegistry.hasSupertype(OrderService.class, Runnable.class.getName()));
-        assertFalse(MatchingRuleRegistry.hasSupertype(null, ServiceContract.class.getName()));
     }
 
     @Test

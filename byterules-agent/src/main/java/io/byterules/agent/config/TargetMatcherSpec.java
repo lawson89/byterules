@@ -142,16 +142,6 @@ public final class TargetMatcherSpec {
         return paramsDescriptor.equals(descriptor);
     }
 
-    public boolean matchesParameters(List<String> actualParamTypes) {
-        if (params == null) {
-            return true;
-        }
-        if (actualParamTypes == null) {
-            return false;
-        }
-        return params.equals(actualParamTypes);
-    }
-
     public boolean matchesClassName(String className) {
         return className != null && classes.contains(className);
     }

@@ -1,19 +1,17 @@
 package io.byterules.agent.compiler;
 
 import io.byterules.agent.TestResources;
-import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.RuleAction;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleMode;
+import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleBlockedException;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.RuleHandler;
-import io.byterules.bootstrap.RuleMetadata;
-import java.util.Collections;
 import org.codehaus.janino.SimpleCompiler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -23,7 +21,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -31,6 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JavaFileRuleCompilerTest {
+
+    private static final TargetMatcherSpec SAMPLE_TARGET = new TargetMatcherSpec(
+            Collections.singletonList("com.example.App"), null, "run");
 
     private final JavaFileRuleCompiler compiler = new JavaFileRuleCompiler();
 
@@ -48,7 +52,7 @@ class JavaFileRuleCompilerTest {
         List<String> audits = new ArrayList<>();
         AuditSink sink = audits::add;
 
-        RuleHandler entryOnly = compiler.compileFile(javaFile, RuleWhen.ENTRY, null);
+        RuleHandler entryOnly = compileSingle(tempDir, "entry", RuleWhen.ENTRY, RuleAction.AUDIT, javaFile, null);
         InvocationContext ctx = new InvocationContext(
                 "com.example.App#run()", null, new Object[0], "ok", null, sink);
         entryOnly.onEnter(ctx);
@@ -57,7 +61,7 @@ class JavaFileRuleCompilerTest {
         assertTrue(audits.get(0).endsWith("com.example.App#run()"));
 
         audits.clear();
-        RuleHandler both = compiler.compileFile(javaFile, RuleWhen.BOTH, null);
+        RuleHandler both = compileSingle(tempDir, "both", RuleWhen.BOTH, RuleAction.AUDIT, javaFile, null);
         both.onEnter(ctx);
         both.onExit(ctx);
         assertEquals(2, audits.size());
@@ -79,9 +83,11 @@ class JavaFileRuleCompilerTest {
 
         assertThrows(
                 RuleCompilationException.class,
-                () -> compiler.compileFile(javaFile, RuleWhen.ENTRY, JavaFileRuleCompilerTest.class.getClassLoader()));
+                () -> compileSingle(
+                        tempDir, "tok", RuleWhen.ENTRY, RuleAction.AUDIT, javaFile,
+                        JavaFileRuleCompilerTest.class.getClassLoader()));
 
-        RuleHandler handler = compiler.compileFile(javaFile, RuleWhen.ENTRY, appClassLoader);
+        RuleHandler handler = compileSingle(tempDir, "tok", RuleWhen.ENTRY, RuleAction.AUDIT, javaFile, appClassLoader);
         List<String> audits = new ArrayList<>();
         handler.onEnter(new InvocationContext("sig", null, new Object[0], null, null, audits::add));
         assertEquals(1, audits.size());
@@ -89,46 +95,26 @@ class JavaFileRuleCompilerTest {
     }
 
     @Test
-    void recompilesModifiedHandlerWithDisposableClassLoader(@TempDir Path tempDir) throws Throwable {
-        Path javaFile = TestResources.copyTo(
-                "fixtures/compiler/java/ReloadableGuardV1.java",
-                tempDir.resolve("ReloadableGuard.java"));
-
-        PhaseAwareRuleHandler h1 = (PhaseAwareRuleHandler) compiler.compileFile(javaFile, RuleWhen.ENTRY, null);
-        List<String> audits = new ArrayList<>();
-        h1.onEnter(new InvocationContext("sig", null, new Object[0], null, null, audits::add));
-        assertTrue(audits.get(0).endsWith("] 1"));
-
-        TestResources.copyTo("fixtures/compiler/java/ReloadableGuardV2.java", javaFile);
-
-        PhaseAwareRuleHandler h2 = (PhaseAwareRuleHandler) compiler.compileFile(javaFile, RuleWhen.ENTRY, null);
-        audits.clear();
-        h2.onEnter(new InvocationContext("sig", null, new Object[0], null, null, audits::add));
-        assertTrue(audits.get(0).endsWith("] 2"));
-
-        assertNotSame(h1.getDelegate().getClass(), h2.getDelegate().getClass());
-        assertNotSame(h1.getDelegate().getClass().getClassLoader(), h2.getDelegate().getClass().getClassLoader());
-    }
-
-    @Test
     void reportsDiagnosticsOnSyntaxErrorOrNonRuleHandler(@TempDir Path tempDir) throws Exception {
-        Path badSyntax = tempDir.resolve("Broken.java");
+        Path syntaxDir = Files.createDirectories(tempDir.resolve("syntax"));
+        Path badSyntax = syntaxDir.resolve("Broken.java");
         Files.write(badSyntax, "public class Broken { invalid syntax".getBytes(StandardCharsets.UTF_8));
         RuleCompilationException syntaxEx = assertThrows(
                 RuleCompilationException.class,
-                () -> compiler.compileFile(badSyntax, RuleWhen.ENTRY, null));
+                () -> compileSingle(syntaxDir, "bad", RuleWhen.ENTRY, RuleAction.AUDIT, badSyntax, null));
         assertTrue(syntaxEx.getMessage().contains("Broken.java"));
 
-        Path notAHandler = tempDir.resolve("PlainClass.java");
+        Path nonHandlerDir = Files.createDirectories(tempDir.resolve("non-handler"));
+        Path notAHandler = nonHandlerDir.resolve("PlainClass.java");
         Files.write(notAHandler, "public class PlainClass {}".getBytes(StandardCharsets.UTF_8));
         RuleCompilationException typeEx = assertThrows(
                 RuleCompilationException.class,
-                () -> compiler.compileFile(notAHandler, RuleWhen.ENTRY, null));
+                () -> compileSingle(nonHandlerDir, "plain", RuleWhen.ENTRY, RuleAction.AUDIT, notAHandler, null));
         assertTrue(typeEx.getMessage().contains("RuleHandler"));
     }
 
     @Test
-    void supportsRuleMetadataConstructorInjectionAndActionEnforceToggling(@TempDir Path tempDir) throws Throwable {
+    void supportsRuleMetadataAndActionEnforceToggling(@TempDir Path tempDir) throws Throwable {
         Path javaFile = tempDir.resolve("MetaAwareGuard.java");
         String src = String.join("\n",
                 "import io.byterules.bootstrap.InvocationContext;",
@@ -140,14 +126,7 @@ class JavaFileRuleCompilerTest {
                 "}");
         Files.write(javaFile, src.getBytes(StandardCharsets.UTF_8));
 
-        TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, "run");
-
-        RuleDefinition auditRule = new RuleDefinition(
-                "sec", "guard", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
-                "default msg", HandlerSource.javaFile("MetaAwareGuard.java", javaFile));
-        RuleHandler auditHandler = compiler.compileFile(
-                javaFile, auditRule.getWhen(), auditRule.toRuleMetadata(), null);
+        RuleHandler auditHandler = compileSingle(tempDir, "guard", RuleWhen.ENTRY, RuleAction.AUDIT, javaFile, null);
         List<String> audits = new ArrayList<>();
         RuleDispatcher.invokeEnter(
                 auditHandler,
@@ -157,11 +136,7 @@ class JavaFileRuleCompilerTest {
         assertTrue(audits.get(0).contains("[rule=sec:guard]"));
         assertTrue(audits.get(0).endsWith("enforced:sec:guard"));
 
-        RuleDefinition blockRule = new RuleDefinition(
-                "sec", "guard", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK,
-                "default msg", HandlerSource.javaFile("MetaAwareGuard.java", javaFile));
-        RuleHandler blockHandler = compiler.compileFile(
-                javaFile, blockRule.getWhen(), blockRule.toRuleMetadata(), null);
+        RuleHandler blockHandler = compileSingle(tempDir, "guard", RuleWhen.ENTRY, RuleAction.BLOCK, javaFile, null);
         audits.clear();
         RuleBlockedException ex = assertThrows(RuleBlockedException.class, () ->
                 RuleDispatcher.invokeEnter(
@@ -174,8 +149,7 @@ class JavaFileRuleCompilerTest {
 
     @Test
     void compilesMultiFileBundleWithSiblingHelperAndDisposableClassLoader(@TempDir Path tempDir) throws Throwable {
-        Path handlersDir = tempDir.resolve("handlers");
-        Files.createDirectories(handlersDir);
+        Path handlersDir = Files.createDirectories(tempDir.resolve("handlers"));
 
         Path helperFile = handlersDir.resolve("BundleHelper.java");
         Files.write(helperFile, String.join("\n",
@@ -207,17 +181,16 @@ class JavaFileRuleCompilerTest {
                 "        enforce(ctx, BundleHelper.tag(\"blocked\"));",
                 "    }",
                 "}").getBytes(StandardCharsets.UTF_8));
-        TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, "run");
+
         RuleDefinition r1 = new RuleDefinition(
-                "multi", "first", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "multi", "first", true, SAMPLE_TARGET, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
                 "msg1", HandlerSource.javaFile("handlers/FirstHandler.java", handlerFile1));
         RuleDefinition r2 = new RuleDefinition(
-                "multi", "second", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK,
+                "multi", "second", true, SAMPLE_TARGET, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK,
                 "msg2", HandlerSource.javaFile("handlers/SecondHandler.java", handlerFile2));
 
-        List<RuleDefinition> rules = java.util.Arrays.asList(r1, r2);
-        java.util.Map<String, RuleHandler> compiled1 = compiler.compileBundle(tempDir, rules, null);
+        List<RuleDefinition> rules = Arrays.asList(r1, r2);
+        Map<String, RuleHandler> compiled1 = compiler.compileBundle(tempDir, rules, Collections.<Path>emptySet(), null);
         PhaseAwareRuleHandler p1 = (PhaseAwareRuleHandler) compiled1.get("multi:first");
         PhaseAwareRuleHandler p2 = (PhaseAwareRuleHandler) compiled1.get("multi:second");
         assertTrue(p1.getDelegate().getClass().getClassLoader() == p2.getDelegate().getClass().getClassLoader());
@@ -236,8 +209,9 @@ class JavaFileRuleCompilerTest {
         assertEquals("tagged:blocked", blocked.getMessage());
 
         // Reloading produces a fresh disposable ClassLoader
-        java.util.Map<String, RuleHandler> compiled2 = compiler.compileBundle(tempDir, rules, null);
+        Map<String, RuleHandler> compiled2 = compiler.compileBundle(tempDir, rules, Collections.<Path>emptySet(), null);
         PhaseAwareRuleHandler p1Reloaded = (PhaseAwareRuleHandler) compiled2.get("multi:first");
+        assertNotSame(p1.getDelegate().getClass(), p1Reloaded.getDelegate().getClass());
         assertNotSame(p1.getDelegate().getClass().getClassLoader(), p1Reloaded.getDelegate().getClass().getClassLoader());
     }
 
@@ -260,18 +234,17 @@ class JavaFileRuleCompilerTest {
                 "    public static String ping() { return \"pong\"; }",
                 "}").getBytes(StandardCharsets.UTF_8));
 
-        TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, "run");
         RuleDefinition validRule = new RuleDefinition(
-                "strict", "valid", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "strict", "valid", true, SAMPLE_TARGET, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
                 "m1", HandlerSource.javaFile("handlers/ValidHandler.java", validHandler));
         RuleDefinition wrongRule = new RuleDefinition(
-                "strict", "wrong", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "strict", "wrong", true, SAMPLE_TARGET, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
                 "m2", HandlerSource.javaFile("handlers/HelperOnly.java", helperOnly));
 
         RuleCompilationException ex = assertThrows(
                 RuleCompilationException.class,
-                () -> compiler.compileBundle(tempDir, java.util.Arrays.asList(validRule, wrongRule), null));
+                () -> compiler.compileBundle(
+                        tempDir, Arrays.asList(validRule, wrongRule), Collections.<Path>emptySet(), null));
         assertTrue(ex.getMessage().contains("HelperOnly"), ex.getMessage());
     }
 
@@ -287,5 +260,20 @@ class JavaFileRuleCompilerTest {
                 "/* package fake.only; */\npublic class A { String s = \"package nope;\"; }"));
         assertEquals("", JavaFileRuleCompiler.extractPackageName(
                 "/* unclosed comment package fake;"));
+    }
+
+    private RuleHandler compileSingle(
+            Path bundleDir,
+            String ruleId,
+            RuleWhen when,
+            RuleAction action,
+            Path javaFile,
+            ClassLoader parentClassLoader) {
+        RuleDefinition rule = new RuleDefinition(
+                "sec", ruleId, true, SAMPLE_TARGET, when, RuleMode.SECURITY, action,
+                "default msg", HandlerSource.javaFile(javaFile.getFileName().toString(), javaFile));
+        Map<String, RuleHandler> compiled = compiler.compileBundle(
+                bundleDir, Collections.singletonList(rule), Collections.<Path>emptySet(), parentClassLoader);
+        return compiled.get(rule.getQualifiedId());
     }
 }

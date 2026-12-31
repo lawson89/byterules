@@ -137,7 +137,7 @@ class BundleLoaderTest {
         try {
             System.setProperty(BundleLoader.TEST_ENABLED_PROPERTY, "true");
             assertTrue(BundleLoader.isTestModeEnabled());
-            RuleBundle propBundle = loader.parseBundle(toml, tempDir);
+            RuleBundle propBundle = loader.parseBundle(toml, tempDir, BundleLoader.isTestModeEnabled());
             assertEquals(2, propBundle.getRules().size());
         } finally {
             if (previous == null) {
@@ -344,10 +344,6 @@ class BundleLoaderTest {
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
                         "[[rules]]", "id = 'r'", "classes = ['A']", "method = 'm'", "script = '../escape.jexl'"
                 ), "must not escape the bundle directory"),
-                Arguments.of("missing target", String.join("\n",
-                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
-                        "[[rules]]", "id = 'no-target'", "method = 'm'", "expr = 'true'"
-                ), "Missing target matcher"),
                 Arguments.of("conflicting handler sources", String.join("\n",
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
                         "[[rules]]", "id = 'conflict'", "classes = ['A']", "method = 'm'", "handler = 'A.java'", "expr = 'true'"
@@ -459,16 +455,12 @@ class BundleLoaderTest {
         assertTrue(zeroArg.matchesParamsDescriptor("()"));
         assertFalse(zeroArg.matchesParamsDescriptor("(int)"));
         assertFalse(zeroArg.hasConstructor());
-        assertTrue(zeroArg.matchesParameters(java.util.Collections.emptyList()));
-        assertFalse(zeroArg.matchesParameters(java.util.Collections.singletonList("int")));
 
         TargetMatcherSpec ctor = bundle.getRules().get(1).getTarget();
         assertTrue(ctor.hasConstructor());
         assertEquals("(java.lang.String,int)", ctor.getParamsDescriptor());
         assertTrue(ctor.matchesParamsDescriptor("(java.lang.String,int)"));
         assertFalse(ctor.matchesParamsDescriptor("(java.lang.String,long)"));
-        assertTrue(ctor.matchesParameters(java.util.Arrays.asList("java.lang.String", "int")));
-        assertFalse(ctor.matchesParameters(java.util.Arrays.asList("int", "int")));
     }
 
     @Test

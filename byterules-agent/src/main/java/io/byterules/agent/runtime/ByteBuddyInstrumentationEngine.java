@@ -11,8 +11,6 @@ import net.bytebuddy.agent.builder.AgentBuilder;
 import net.bytebuddy.agent.builder.ResettableClassFileTransformer;
 import net.bytebuddy.asm.Advice;
 import net.bytebuddy.description.method.MethodDescription;
-import net.bytebuddy.description.method.ParameterDescription;
-import net.bytebuddy.description.method.ParameterList;
 import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.dynamic.DynamicType;
 import net.bytebuddy.matcher.ElementMatcher;
@@ -348,15 +346,22 @@ final class ByteBuddyInstrumentationEngine {
             List<Map.Entry<TargetMatcherSpec, RuleWhen>> matchingEntries) {
         return resolvePhase(
                 methodDesc.getInternalName(),
-                () -> extractParamTypeNames(methodDesc),
+                () -> TargetKeyOffsetMapping.formatParamsDescriptor(methodDesc),
                 matchingEntries);
     }
 
     private static RuleWhen resolvePhase(
             String methodName,
-            Supplier<List<String>> paramTypesSupplier,
+            String paramsDescriptor,
             List<Map.Entry<TargetMatcherSpec, RuleWhen>> entries) {
-        List<String> actualParams = null;
+        return resolvePhase(methodName, () -> paramsDescriptor, entries);
+    }
+
+    private static RuleWhen resolvePhase(
+            String methodName,
+            Supplier<String> paramsDescriptorSupplier,
+            List<Map.Entry<TargetMatcherSpec, RuleWhen>> entries) {
+        String actualDescriptor = null;
         RuleWhen combined = null;
         for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : entries) {
             TargetMatcherSpec spec = entry.getKey();
@@ -364,10 +369,10 @@ final class ByteBuddyInstrumentationEngine {
                 continue;
             }
             if (spec.hasParams()) {
-                if (actualParams == null) {
-                    actualParams = paramTypesSupplier.get();
+                if (actualDescriptor == null) {
+                    actualDescriptor = paramsDescriptorSupplier.get();
                 }
-                if (!spec.matchesParameters(actualParams)) {
+                if (!spec.matchesParamsDescriptor(actualDescriptor)) {
                     continue;
                 }
             }
@@ -377,18 +382,6 @@ final class ByteBuddyInstrumentationEngine {
             }
         }
         return combined;
-    }
-
-    private static List<String> extractParamTypeNames(MethodDescription methodDesc) {
-        ParameterList<?> parameters = methodDesc.getParameters();
-        if (parameters.isEmpty()) {
-            return Collections.emptyList();
-        }
-        List<String> names = new ArrayList<>(parameters.size());
-        for (ParameterDescription param : parameters) {
-            names.add(param.getType().asErasure().getActualName());
-        }
-        return names;
     }
 
     private static Set<String> collectMatchedMethodPhases(
@@ -404,23 +397,17 @@ final class ByteBuddyInstrumentationEngine {
                 if (Modifier.isAbstract(modifiers) || Modifier.isNative(modifiers)) {
                     continue;
                 }
-                RuleWhen phase = resolvePhase(
-                        method.getName(),
-                        () -> toTypeNames(method.getParameterTypes()),
-                        entries);
+                String descriptor = TargetKeyOffsetMapping.formatParamsDescriptor(method.getParameterTypes());
+                RuleWhen phase = resolvePhase(method.getName(), descriptor, entries);
                 if (phase != null) {
-                    List<String> paramTypes = toTypeNames(method.getParameterTypes());
-                    matched.add(method.getName() + "(" + String.join(",", paramTypes) + "):" + phase.name());
+                    matched.add(method.getName() + descriptor + ":" + phase.name());
                 }
             }
             for (Constructor<?> ctor : clazz.getDeclaredConstructors()) {
-                RuleWhen phase = resolvePhase(
-                        "<init>",
-                        () -> toTypeNames(ctor.getParameterTypes()),
-                        entries);
+                String descriptor = TargetKeyOffsetMapping.formatParamsDescriptor(ctor.getParameterTypes());
+                RuleWhen phase = resolvePhase("<init>", descriptor, entries);
                 if (phase != null) {
-                    List<String> paramTypes = toTypeNames(ctor.getParameterTypes());
-                    matched.add("<init>(" + String.join(",", paramTypes) + "):" + phase.name());
+                    matched.add("<init>" + descriptor + ":" + phase.name());
                 }
             }
         } catch (LinkageError ignored) {
@@ -432,17 +419,6 @@ final class ByteBuddyInstrumentationEngine {
             }
         }
         return matched;
-    }
-
-    private static List<String> toTypeNames(Class<?>[] parameterTypes) {
-        if (parameterTypes == null || parameterTypes.length == 0) {
-            return Collections.emptyList();
-        }
-        List<String> names = new ArrayList<>(parameterTypes.length);
-        for (Class<?> paramType : parameterTypes) {
-            names.add(paramType.getTypeName());
-        }
-        return names;
     }
 
     private static ElementMatcher.Junction<TypeDescription> buildCombinedTypeMatcher(

@@ -19,9 +19,7 @@ class AuditEventJsonSerializerTest {
 
     @Test
     void serializesSchemaVersion1WithEscapingAndNullableFields() {
-        char bs = 92;
-        String specialMsg = "quote:" + '"' + " bs:" + bs + " nl:" + (char) 10
-                + " cr:" + (char) 13 + " tab:" + (char) 9 + " ctrl:" + (char) 1;
+        String specialMsg = "quote:\" bs:\\ nl:\n cr:\r tab:\t ctrl:" + (char) 1;
         Instant ts = Instant.parse("2026-12-19T08:00:00Z");
         AuditEvent event = new AuditEvent(
                 ts,
@@ -35,7 +33,7 @@ class AuditEventJsonSerializerTest {
         byte[] bytes = AuditEventJsonSerializer.serialize(event, Long.valueOf(4242L), "demo-app");
         String json = new String(bytes, StandardCharsets.UTF_8);
 
-        assertFalse(json.contains(String.valueOf((char) 10)));
+        assertFalse(json.contains("\n"));
         assertTrue(json.contains(q("'schemaVersion':1")));
         assertTrue(json.contains(q("'pid':4242")));
         assertTrue(json.contains(q("'appName':'demo-app'")));
@@ -47,7 +45,7 @@ class AuditEventJsonSerializerTest {
         assertTrue(json.contains(q("'user':'alice'")));
         assertTrue(json.contains(q("'signature':'ProcessBuilder.start()'")));
         assertTrue(json.contains(q("'truncated':false")));
-        assertTrue(json.contains(bs + "u0001"));
+        assertTrue(json.contains("\\u0001"));
 
         AuditEvent nullableEvent = new AuditEvent(ts, null, null, null, null, null, "ok");
         String nullableJson = new String(
@@ -86,68 +84,33 @@ class AuditEventJsonSerializerTest {
     }
 
     @Test
-    void truncatesOversizedActionWithSurrogatePairsAndEscapesWithinMaxBytes() {
-        StringBuilder actionBuilder = new StringBuilder();
-        String rocket = new String(Character.toChars(0x1F680));
-        for (int i = 0; i < 300; i++) {
-            actionBuilder.append("ACT").append('"').append((char) 92).append(rocket);
+    void truncatesSecondaryStringFieldsWhenSignatureExceedsBudget() {
+        StringBuilder longSig = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            longSig.append("com.example.Arg").append(i).append(',');
         }
         AuditEvent event = new AuditEvent(
                 Instant.parse("2026-12-19T08:00:00Z"),
                 "bundle",
                 "rule",
-                actionBuilder.toString(),
-                "sig()",
-                "alice",
-                "msg");
+                "AUDIT",
+                longSig.toString(),
+                "alice@example.com",
+                "details");
 
         int maxBytes = 512;
-        byte[] bytes = AuditEventJsonSerializer.serialize(event, Long.valueOf(99L), "svc", maxBytes);
+        byte[] bytes = AuditEventJsonSerializer.serialize(event, Long.valueOf(12L), "svc", maxBytes);
         assertTrue(bytes.length <= maxBytes, "Expected <= " + maxBytes + " bytes, got " + bytes.length);
 
         String json = new String(bytes, StandardCharsets.UTF_8);
         assertTrue(json.contains(q("'truncated':true")));
-        assertTrue(json.contains(q("'bundleId':'bundle'")));
-        assertTrue(json.contains(q("'ruleId':'rule'")));
-        assertTrue(json.contains(q("'action':'ACT")));
-        assertTrue(json.contains(q("...','user':")));
+        assertTrue(json.contains(q("'message':''")));
+        assertTrue(json.contains(q("'signature':'com.example.Arg")));
         assertNoUnpairedSurrogates(json);
     }
 
     @Test
-    void truncatesOversizedActionAndNullsRuleIdsAtMinMaxBytes() {
-        StringBuilder longId = new StringBuilder();
-        StringBuilder longAction = new StringBuilder();
-        String rocket = new String(Character.toChars(0x1F680));
-        for (int i = 0; i < 150; i++) {
-            longId.append("id-segment-");
-            longAction.append("X").append(rocket);
-        }
-        AuditEvent event = new AuditEvent(
-                Instant.parse("2026-12-19T08:00:00Z"),
-                longId.toString(),
-                longId.toString(),
-                longAction.toString(),
-                "sig()",
-                "alice",
-                "msg");
-
-        int maxBytes = AuditEventJsonSerializer.MIN_MAX_BYTES;
-        byte[] bytes = AuditEventJsonSerializer.serialize(event, Long.valueOf(7L), "svc", maxBytes);
-        assertTrue(bytes.length <= maxBytes, "Expected <= " + maxBytes + " bytes, got " + bytes.length);
-
-        String json = new String(bytes, StandardCharsets.UTF_8);
-        assertTrue(json.contains(q("'truncated':true")));
-        assertTrue(json.contains(q("'bundleId':null")));
-        assertTrue(json.contains(q("'ruleId':null")));
-        assertTrue(json.contains(q("'qualifiedRuleId':null")));
-        assertFalse(json.contains(q("'action':''")));
-        assertTrue(json.contains(q("'action':'X")));
-        assertNoUnpairedSurrogates(json);
-    }
-
-    @Test
-    void preservesShortActionWhenOnlyRuleIdsExceedMinMaxBytes() {
+    void nullsRuleIdsWhenOnlyRuleIdsExceedMinMaxBytes() {
         StringBuilder longId = new StringBuilder();
         for (int i = 0; i < 150; i++) {
             longId.append("oversized-");

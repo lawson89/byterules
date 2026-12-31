@@ -58,6 +58,7 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
             this.pollMillis = pollMillis;
         }
         this.onReload = Objects.requireNonNull(onReload, "onReload must not be null");
+        captureBaseline();
     }
 
     public static List<Path> resolveTriggerFiles(Collection<Path> bundlePaths) {
@@ -105,15 +106,21 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
         return pollMillis;
     }
 
+    void captureBaseline() {
+        synchronized (lifecycleLock) {
+            baselineSnapshots.clear();
+            for (Path triggerFile : triggerFiles) {
+                baselineSnapshots.put(triggerFile, TriggerSnapshot.capture(triggerFile));
+            }
+        }
+    }
+
     public void start() {
         synchronized (lifecycleLock) {
             if (running.get()) {
                 return;
             }
-            baselineSnapshots.clear();
-            for (Path triggerFile : triggerFiles) {
-                baselineSnapshots.put(triggerFile, TriggerSnapshot.capture(triggerFile));
-            }
+            captureBaseline();
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
                 @Override
                 public Thread newThread(Runnable runnable) {
@@ -127,6 +134,9 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
             scheduler.scheduleWithFixedDelay(new Runnable() {
                 @Override
                 public void run() {
+                    if (!running.get()) {
+                        return;
+                    }
                     pollOnce();
                 }
             }, pollMillis, pollMillis, TimeUnit.MILLISECONDS);
@@ -134,14 +144,8 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
     }
 
     void pollOnce() {
-        if (!running.get()) {
-            return;
-        }
         boolean shouldReload = false;
         synchronized (lifecycleLock) {
-            if (!running.get()) {
-                return;
-            }
             for (Path triggerFile : triggerFiles) {
                 TriggerSnapshot previous = baselineSnapshots.get(triggerFile);
                 if (previous == null) {
@@ -156,7 +160,7 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
                 }
             }
         }
-        if (shouldReload && running.get()) {
+        if (shouldReload) {
             try {
                 onReload.run();
             } catch (Throwable ex) {

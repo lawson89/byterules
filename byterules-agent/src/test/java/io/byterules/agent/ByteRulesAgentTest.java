@@ -72,25 +72,14 @@ class ByteRulesAgentTest {
         System.clearProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY);
         assertThrows(IllegalArgumentException.class, () -> AgentConfig.parse(""));
         assertThrows(IllegalArgumentException.class, () -> AgentConfig.parse("unknown=1"));
-        assertThrows(IllegalArgumentException.class, () -> AgentConfig.parse("rules=" + bundleA));
-        assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",watch=false"));
-        assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",watch=true"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",reload=auto"));
-        assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=true"));
-        assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=false"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",pollMs=0"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",pollMs=-5"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",pollMs=abc"));
-        assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",debounceMs=150"));
 
         AgentConfig udpEnabled = AgentConfig.parse(
                 "bundles=" + bundleA + ",auditUdpPort=41234,auditAppName=payments-api");

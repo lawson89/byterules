@@ -34,7 +34,7 @@ public final class HttpHelpers {
             return "";
         }
         RequestAdapter adapter = ADAPTER_CACHE.get(req.getClass());
-        Object result = invokeNoArg(adapter.methodAccessor, req);
+        Object result = invoke(adapter.methodAccessor, req);
         if (result == null) {
             return "";
         }
@@ -46,7 +46,7 @@ public final class HttpHelpers {
             return "";
         }
         RequestAdapter adapter = ADAPTER_CACHE.get(req.getClass());
-        Object result = invokeNoArg(adapter.uriAccessor, req);
+        Object result = invoke(adapter.uriAccessor, req);
         if (result == null) {
             return "";
         }
@@ -59,14 +59,14 @@ public final class HttpHelpers {
         }
         RequestAdapter adapter = ADAPTER_CACHE.get(req.getClass());
         if (adapter.headerByNameAccessor != null) {
-            Object val = invokeOneArg(adapter.headerByNameAccessor, req, name);
+            Object val = invoke(adapter.headerByNameAccessor, req, name);
             if (val == null) {
                 return null;
             }
             return String.valueOf(val);
         }
         if (adapter.headersMapAccessor != null) {
-            Object headersObj = invokeNoArg(adapter.headersMapAccessor, req);
+            Object headersObj = invoke(adapter.headersMapAccessor, req);
             return extractHeaderFromMap(headersObj, name);
         }
         return null;
@@ -78,17 +78,17 @@ public final class HttpHelpers {
         }
         RequestAdapter adapter = ADAPTER_CACHE.get(req.getClass());
         if (adapter.parameterAccessor != null) {
-            Object val = invokeOneArg(adapter.parameterAccessor, req, name);
+            Object val = invoke(adapter.parameterAccessor, req, name);
             if (val != null) {
                 return String.valueOf(val);
             }
         }
-        Object uriObj = invokeNoArg(adapter.uriAccessor, req);
+        Object uriObj = invoke(adapter.uriAccessor, req);
         if (uriObj instanceof URI) {
             return extractQueryParam(((URI) uriObj).getRawQuery(), name);
         }
         if (adapter.queryStringAccessor != null) {
-            Object qs = invokeNoArg(adapter.queryStringAccessor, req);
+            Object qs = invoke(adapter.queryStringAccessor, req);
             if (qs != null) {
                 return extractQueryParam(String.valueOf(qs), name);
             }
@@ -120,7 +120,7 @@ public final class HttpHelpers {
         }
         RequestAdapter adapter = ADAPTER_CACHE.get(req.getClass());
         if (adapter.remoteAddrAccessor != null) {
-            Object val = invokeNoArg(adapter.remoteAddrAccessor, req);
+            Object val = invoke(adapter.remoteAddrAccessor, req);
             if (val instanceof InetSocketAddress) {
                 InetSocketAddress sockAddr = (InetSocketAddress) val;
                 InetAddress addr = sockAddr.getAddress();
@@ -228,23 +228,12 @@ public final class HttpHelpers {
         }
     }
 
-    private static Object invokeNoArg(Method method, Object target) {
+    private static Object invoke(Method method, Object target, Object... args) {
         if (method == null) {
             return null;
         }
         try {
-            return method.invoke(target);
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return null;
-        }
-    }
-
-    private static Object invokeOneArg(Method method, Object target, String arg) {
-        if (method == null) {
-            return null;
-        }
-        try {
-            return method.invoke(target, arg);
+            return method.invoke(target, args);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             return null;
         }

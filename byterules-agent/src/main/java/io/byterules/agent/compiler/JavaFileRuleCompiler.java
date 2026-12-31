@@ -42,17 +42,13 @@ public final class JavaFileRuleCompiler {
     public Map<String, RuleHandler> compileBundle(
             Path bundleBaseDirectory,
             List<RuleDefinition> javaRules,
-            ClassLoader parentClassLoader) {
-        return compileBundle(bundleBaseDirectory, javaRules, Collections.emptySet(), parentClassLoader);
-    }
-
-    public Map<String, RuleHandler> compileBundle(
-            Path bundleBaseDirectory,
-            List<RuleDefinition> javaRules,
             Set<Path> excludedSourceFiles,
             ClassLoader parentClassLoader) {
         if (javaRules == null || javaRules.isEmpty()) {
             return Collections.emptyMap();
+        }
+        if (bundleBaseDirectory == null) {
+            throw new RuleCompilationException("bundleBaseDirectory must not be null");
         }
         Set<Path> sourceFiles = new LinkedHashSet<>();
         Map<Path, String> preloadedSources = new LinkedHashMap<>();
@@ -114,27 +110,6 @@ public final class JavaFileRuleCompiler {
         return Collections.unmodifiableMap(handlers);
     }
 
-    public RuleHandler compileFile(Path javaFile, RuleWhen when, ClassLoader parentClassLoader) {
-        return compileFile(javaFile, when, null, parentClassLoader);
-    }
-
-    public RuleHandler compileFile(
-            Path javaFile,
-            RuleWhen when,
-            RuleMetadata metadata,
-            ClassLoader parentClassLoader) {
-        if (javaFile == null) {
-            throw new RuleCompilationException("javaFile must not be null");
-        }
-        if (when == null) {
-            throw new RuleCompilationException("when must not be null");
-        }
-        Path normalized = javaFile.toAbsolutePath().normalize();
-        CompiledUnit compiledUnit = compileAllSources(
-                Collections.singletonList(normalized), Collections.emptyMap(), parentClassLoader);
-        return selectAndInstantiate(compiledUnit, normalized, when, metadata);
-    }
-
     private static CompiledUnit compileAllSources(
             List<Path> sourceFiles,
             Map<Path, String> preloadedSources,
@@ -166,14 +141,8 @@ public final class JavaFileRuleCompiler {
         try {
             compiler.compile(resources.toArray(new Resource[0]));
         } catch (CompileException | IOException e) {
-            if (sourceFiles.size() == 1) {
-                Path singleFile = sourceFiles.get(0).toAbsolutePath().normalize();
-                throw new RuleCompilationException(
-                        "Janino compilation failed for '" + singleFile + "': " + e.getMessage(),
-                        e);
-            }
             throw new RuleCompilationException(
-                    "Janino multi-file compilation failed: " + e.getMessage(),
+                    "Janino compilation failed: " + e.getMessage(),
                     e);
         }
 

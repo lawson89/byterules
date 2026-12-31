@@ -29,18 +29,12 @@ class ReloadTriggerWatcherTest {
         Files.write(trigger, "initial\n".getBytes(StandardCharsets.UTF_8));
 
         AtomicInteger reloads = new AtomicInteger();
-        CountDownLatch reloadLatch = new CountDownLatch(1);
-        try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, () -> {
-            reloads.incrementAndGet();
-            reloadLatch.countDown();
-        })) {
-            watcher.start();
-            assertTrue(watcher.isRunning());
-            Thread.sleep(150L);
+        try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, reloads::incrementAndGet)) {
+            watcher.pollOnce();
             assertEquals(0, reloads.get());
 
             touchTrigger(trigger, "updated-after-start\n");
-            assertTrue(reloadLatch.await(3, TimeUnit.SECONDS));
+            watcher.pollOnce();
             assertEquals(1, reloads.get());
         }
     }
@@ -52,21 +46,14 @@ class ReloadTriggerWatcherTest {
         Path trigger = bundleDir.resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME);
 
         AtomicInteger reloads = new AtomicInteger();
-        CountDownLatch firstReload = new CountDownLatch(1);
-        CountDownLatch secondReload = new CountDownLatch(2);
-        try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, () -> {
-            reloads.incrementAndGet();
-            firstReload.countDown();
-            secondReload.countDown();
-        })) {
-            watcher.start();
-
+        try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, reloads::incrementAndGet)) {
             touchTrigger(trigger, "1\n");
-            assertTrue(firstReload.await(3, TimeUnit.SECONDS));
+            watcher.pollOnce();
             assertTrue(Files.exists(trigger));
+            assertEquals(1, reloads.get());
 
             touchTrigger(trigger, "2\n");
-            assertTrue(secondReload.await(3, TimeUnit.SECONDS));
+            watcher.pollOnce();
             assertTrue(Files.exists(trigger));
             assertEquals(2, reloads.get());
         }
@@ -80,18 +67,13 @@ class ReloadTriggerWatcherTest {
         Files.write(trigger, "seed\n".getBytes(StandardCharsets.UTF_8));
 
         AtomicInteger reloads = new AtomicInteger();
-        CountDownLatch recreatedLatch = new CountDownLatch(1);
-        try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, () -> {
-            reloads.incrementAndGet();
-            recreatedLatch.countDown();
-        })) {
-            watcher.start();
+        try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, reloads::incrementAndGet)) {
             Files.delete(trigger);
-            Thread.sleep(150L);
+            watcher.pollOnce();
             assertEquals(0, reloads.get());
 
             Files.write(trigger, "recreated\n".getBytes(StandardCharsets.UTF_8));
-            assertTrue(recreatedLatch.await(3, TimeUnit.SECONDS));
+            watcher.pollOnce();
             assertEquals(1, reloads.get());
         }
     }
@@ -106,28 +88,22 @@ class ReloadTriggerWatcherTest {
         Files.write(manifestB, "[bundle]\nid = \"b\"\nname = \"B\"\nversion = \"1.0.0\"\n".getBytes(StandardCharsets.UTF_8));
 
         AtomicInteger reloads = new AtomicInteger();
-        CountDownLatch latchA = new CountDownLatch(1);
-        CountDownLatch latchB = new CountDownLatch(2);
         try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(
                 Arrays.asList(rootA, manifestB, rootB),
                 25L,
-                () -> {
-                    reloads.incrementAndGet();
-                    latchA.countDown();
-                    latchB.countDown();
-                })) {
+                reloads::incrementAndGet)) {
             assertEquals(
                     Arrays.asList(
                             rootA.resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME).toAbsolutePath().normalize(),
                             rootB.resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME).toAbsolutePath().normalize()),
                     watcher.getTriggerFiles());
 
-            watcher.start();
             touchTrigger(rootA.resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME), "a\n");
-            assertTrue(latchA.await(3, TimeUnit.SECONDS));
+            watcher.pollOnce();
+            assertEquals(1, reloads.get());
 
             touchTrigger(rootB.resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME), "b\n");
-            assertTrue(latchB.await(3, TimeUnit.SECONDS));
+            watcher.pollOnce();
             assertEquals(2, reloads.get());
         }
     }
@@ -139,38 +115,43 @@ class ReloadTriggerWatcherTest {
         Path trigger = bundleDir.resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME);
 
         AtomicInteger calls = new AtomicInteger();
-        CountDownLatch firstCall = new CountDownLatch(1);
-        CountDownLatch secondCall = new CountDownLatch(1);
         try (ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, () -> {
-            int attempt = calls.incrementAndGet();
-            if (attempt == 1) {
-                firstCall.countDown();
+            if (calls.incrementAndGet() == 1) {
                 throw new RuntimeException("boom");
             }
-            secondCall.countDown();
         })) {
-            watcher.start();
             touchTrigger(trigger, "first\n");
-            assertTrue(firstCall.await(3, TimeUnit.SECONDS));
+            watcher.pollOnce();
+            assertEquals(1, calls.get());
 
             touchTrigger(trigger, "second\n");
-            assertTrue(secondCall.await(3, TimeUnit.SECONDS));
+            watcher.pollOnce();
             assertEquals(2, calls.get());
         }
     }
 
     @Test
-    void stopAndCloseTerminatePollerIdempotently() throws Exception {
-        Path bundleDir = tempDir.resolve("bundle-stop");
+    void startsAndStopsCleanlyAndTriggersScheduledReload() throws Exception {
+        Path bundleDir = tempDir.resolve("bundle-scheduled");
         Files.createDirectories(bundleDir);
+        Path trigger = bundleDir.resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME);
 
+        AtomicInteger reloads = new AtomicInteger();
+        CountDownLatch latch = new CountDownLatch(1);
         ReloadTriggerWatcher watcher = new ReloadTriggerWatcher(bundleDir, 25L, () -> {
+            reloads.incrementAndGet();
+            latch.countDown();
         });
         assertFalse(watcher.isRunning());
         watcher.stop();
         watcher.start();
         watcher.start();
         assertTrue(watcher.isRunning());
+
+        touchTrigger(trigger, "go\n");
+        assertTrue(latch.await(3, TimeUnit.SECONDS));
+        assertEquals(1, reloads.get());
+
         watcher.stop();
         assertFalse(watcher.isRunning());
         watcher.close();

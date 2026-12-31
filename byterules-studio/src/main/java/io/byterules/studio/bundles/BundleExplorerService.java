@@ -133,7 +133,7 @@ public final class BundleExplorerService {
         try {
             loadedBundle = bundleLoader.loadBundle(targetPath, testModeEnabled);
             CompiledRuleSet compiled = ruleSetCompiler.compile(
-                    new BundleSet(Collections.singletonList(loadedBundle), testModeEnabled),
+                    new BundleSet(Collections.singletonList(loadedBundle)),
                     null,
                     testModeEnabled);
             return new BundleEntry(

@@ -173,10 +173,6 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         return appName;
     }
 
-    public Long getPid() {
-        return pid;
-    }
-
     public long getSentCount() {
         return sentCount.get();
     }

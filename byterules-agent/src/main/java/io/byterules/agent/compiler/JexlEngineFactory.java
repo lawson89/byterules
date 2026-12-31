@@ -19,17 +19,10 @@ public final class JexlEngineFactory {
     }
 
     public static JexlEngine createDefaultEngine() {
-        return createEngine();
+        return createEngine(Collections.<String>emptyList());
     }
 
     public static JexlEngine createEngine(List<String> extraPermissions) {
-        if (extraPermissions == null || extraPermissions.isEmpty()) {
-            return createDefaultEngine();
-        }
-        return createEngine(extraPermissions.toArray(new String[0]));
-    }
-
-    public static JexlEngine createEngine(String... extraPermissions) {
         List<String> permissionsList = new ArrayList<>();
         permissionsList.add(BOOTSTRAP_PERMISSION);
         permissionsList.add(BOOTSTRAP_HELPERS_PERMISSION);

@@ -89,10 +89,6 @@ public final class BundleLoader {
         return "true".equalsIgnoreCase(value.trim());
     }
 
-    public RuleBundle loadBundle(Path bundleDirOrManifest) {
-        return loadBundle(bundleDirOrManifest, isTestModeEnabled());
-    }
-
     public RuleBundle loadBundle(Path bundleDirOrManifest, boolean testModeEnabled) {
         if (bundleDirOrManifest == null) {
             throw new RuleConfigException("bundleDirOrManifest must not be null");
@@ -118,10 +114,6 @@ public final class BundleLoader {
         return parseBundle(content, baseDirectory, manifestFile, testModeEnabled);
     }
 
-    public RuleBundle parseBundle(String tomlContent, Path baseDirectory) {
-        return parseBundle(tomlContent, baseDirectory, isTestModeEnabled());
-    }
-
     public RuleBundle parseBundle(String tomlContent, Path baseDirectory, boolean testModeEnabled) {
         Path normalizedBaseDir = null;
         Path manifestFile = null;
@@ -130,10 +122,6 @@ public final class BundleLoader {
             manifestFile = normalizedBaseDir.resolve(MANIFEST_FILE_NAME);
         }
         return parseBundle(tomlContent, normalizedBaseDir, manifestFile, testModeEnabled);
-    }
-
-    public BundleSet loadBundles(List<Path> paths) {
-        return loadBundles(paths, isTestModeEnabled());
     }
 
     public BundleSet loadBundles(List<Path> paths, boolean testModeEnabled) {
@@ -173,7 +161,7 @@ public final class BundleLoader {
             }
         }
 
-        return new BundleSet(loadedBundles, testModeEnabled);
+        return new BundleSet(loadedBundles);
     }
 
     private static void addUniqueBundle(

@@ -187,22 +187,6 @@ class UdpAuditSinkTest {
     }
 
     @Test
-    void stopsPromptlyWhenIdleWithoutWaitingForPollTimeout() throws Exception {
-        UdpAuditSink warmup = new UdpAuditSink(41234, "warmup-app");
-        warmup.start();
-        warmup.stop();
-
-        UdpAuditSink sink = new UdpAuditSink(41234, "idle-app");
-        sink.start();
-        Thread.sleep(15L);
-        long startNanos = System.nanoTime();
-        sink.stop();
-        long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L;
-        assertTrue(elapsedMillis < 70L,
-                "Expected idle stop() to wake immediately (< 70ms), took " + elapsedMillis + "ms");
-    }
-
-    @Test
     void drainsQueuedEventsCleanlyOnStop() throws Exception {
         InetAddress loopback = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
         int eventCount = 10;

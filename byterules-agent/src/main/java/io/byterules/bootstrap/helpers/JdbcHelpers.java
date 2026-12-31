@@ -1,6 +1,5 @@
 package io.byterules.bootstrap.helpers;
 
-import java.lang.reflect.Method;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -86,19 +85,11 @@ public final class JdbcHelpers {
         if (connection == null || !isInstanceOfNamedType(connection.getClass(), CONNECTION_CLASS)) {
             return null;
         }
-        Method method = ReflectHelpers.findPublicMethod(connection.getClass(), methodName);
-        if (method == null) {
-            return null;
+        Object value = ReflectHelpers.invokePublicNoArg(connection, methodName);
+        if (value instanceof String) {
+            return (String) value;
         }
-        try {
-            Object value = method.invoke(connection);
-            if (value instanceof String) {
-                return (String) value;
-            }
-            return null;
-        } catch (Throwable ignored) {
-            return null;
-        }
+        return null;
     }
 
     private static boolean isInstanceOfNamedType(Class<?> type, String targetName) {

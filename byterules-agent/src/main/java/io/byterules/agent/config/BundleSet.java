@@ -7,15 +7,13 @@ import java.util.List;
 public final class BundleSet {
 
     private final List<RuleBundle> bundles;
-    private final boolean testModeEnabled;
 
-    public BundleSet(List<RuleBundle> bundles, boolean testModeEnabled) {
+    public BundleSet(List<RuleBundle> bundles) {
         if (bundles == null || bundles.isEmpty()) {
             this.bundles = Collections.emptyList();
         } else {
             this.bundles = Collections.unmodifiableList(new ArrayList<>(bundles));
         }
-        this.testModeEnabled = testModeEnabled;
     }
 
     public List<RuleBundle> getBundles() {
@@ -30,10 +28,6 @@ public final class BundleSet {
             }
         }
         return Collections.unmodifiableList(allRules);
-    }
-
-    public boolean isTestModeEnabled() {
-        return testModeEnabled;
     }
 
     public int size() {
