@@ -600,7 +600,11 @@ class DynamicRuleManagerTest {
                 "jdk.proxy2.$Proxy99",
                 "com.example.Service$$ByteBuddy$$abc",
                 "com.example.Service$ByteBuddy$def",
-                "com.example.Service$$Lambda$1/123"
+                "com.example.Service$$Lambda$1/123",
+                "com.example.OrderService$$SpringCGLIB$$0",
+                "com.example.OrderService$$EnhancerBySpringCGLIB$$1234abcd",
+                "com.example.OrderService$$EnhancerByCGLIB$$1234abcd",
+                "com.example.Order$HibernateProxy$abc"
         };
         for (String name : ignored) {
             assertTrue(ByteBuddyInstrumentationEngine.isIgnoredTypeName(name), "Expected ignored: " + name);
@@ -612,7 +616,9 @@ class DynamicRuleManagerTest {
         String[] allowed = {
                 "io.byterules.demo.service.CommandService",
                 "io.byterules.testtargets.TestTargets",
-                "com.example.PaymentService"
+                "com.example.PaymentService",
+                "com.zaxxer.hikari.pool.HikariProxyPreparedStatement",
+                "com.example.OrderService"
         };
         for (String name : allowed) {
             assertFalse(ByteBuddyInstrumentationEngine.isIgnoredTypeName(name), "Expected allowed: " + name);

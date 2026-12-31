@@ -216,11 +216,71 @@ class MatchingRuleRegistryTest {
     }
 
     @Test
-    void staticClassValueDoesNotPinRetiredRegistriesOrHandlerClassLoaders() throws Exception {
-        WeakReference<MatchingRuleRegistry> retiredRegistryRef = createAndResolveDynamicRegistry();
-        BaseService baseService = new BaseService();
+    void resolvesAndCachesParamsOnlyRulesWithoutDynamicMatchers() {
+        String missingClassName = "com.example.doesnotexist.MissingOverloadTarget";
+        TargetMatcherSpec oneArg = new TargetMatcherSpec(
+                Collections.singletonList(missingClassName),
+                null, null, null, "execute", Collections.singletonList("java.lang.String"));
+        TargetMatcherSpec twoArgWildcard = new TargetMatcherSpec(
+                Collections.singletonList(missingClassName),
+                null, null, null, "execute", Arrays.asList("java.lang.String", "*"));
 
-        // Create and use a newer registry on the same target class so the static ClassValue slot advances
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "params-only", "ParamsOnly", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
+        RuleHandler h1 = new RuleHandler() {};
+        RuleHandler h2 = new RuleHandler() {};
+
+        MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(Arrays.asList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "params-only", "r1", true, oneArg, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), h1),
+                new CompiledRule(meta, new RuleDefinition(
+                        "params-only", "r2", true, twoArgWildcard, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), h2)));
+
+        String oneArgKey = missingClassName + "#execute(java.lang.String)";
+        String twoArgKey = missingClassName + "#execute(java.lang.String,int)";
+        String nonMatchingIntKey = missingClassName + "#execute(int)";
+        String nonMatchingNoArgKey = missingClassName + "#execute()";
+
+        List<RuleHandler> firstOneArg = registry.resolveHandlers(oneArgKey, null, null);
+        List<RuleHandler> cachedOneArg = registry.resolveHandlers(oneArgKey, null, null);
+        assertEquals(Collections.singletonList(h1), firstOneArg);
+        assertEquals(Collections.singletonList(h1), cachedOneArg);
+
+        List<RuleHandler> firstTwoArg = registry.resolveHandlers(twoArgKey, null, null);
+        List<RuleHandler> cachedTwoArg = registry.resolveHandlers(twoArgKey, null, null);
+        assertEquals(Collections.singletonList(h2), firstTwoArg);
+        assertEquals(Collections.singletonList(h2), cachedTwoArg);
+
+        assertTrue(registry.resolveHandlers(nonMatchingIntKey, null, null).isEmpty());
+        assertTrue(registry.resolveHandlers(nonMatchingIntKey, null, null).isEmpty());
+        assertTrue(registry.resolveHandlers(nonMatchingNoArgKey, null, null).isEmpty());
+    }
+
+    @Test
+    void perInstanceWeakHashMapDoesNotPinRetiredRegistriesOrHandlerClassLoaders() throws Exception {
+        WeakReference<?>[] retiredRefs = createAndResolveDynamicRegistry();
+        WeakReference<?> retiredRegistryRef = retiredRefs[0];
+        WeakReference<?> retiredHandlerLoaderRef = retiredRefs[1];
+
+        // Bounded GC check BEFORE creating any second registry on BaseService.class
+        boolean collected = false;
+        for (int i = 0; i < 20; i++) {
+            System.gc();
+            if (retiredRegistryRef.get() == null && retiredHandlerLoaderRef.get() == null) {
+                collected = true;
+                break;
+            }
+            Thread.sleep(25L);
+        }
+        assertTrue(retiredRegistryRef.get() == null, "Retired MatchingRuleRegistry should be eligible for GC");
+        assertTrue(retiredHandlerLoaderRef.get() == null, "Retired handler ClassLoader should be eligible for GC");
+        assertTrue(collected);
+
+        // Reloading with a new registry on the same target class resolves cleanly
+        BaseService baseService = new BaseService();
         TargetMatcherSpec supertypeTarget = new TargetMatcherSpec(
                 Collections.emptyList(),
                 ServiceContract.class.getName(),
@@ -235,29 +295,16 @@ class MatchingRuleRegistryTest {
                         HandlerSource.jexlExpr("true")), latestHandler)));
         assertEquals(Collections.singletonList(latestHandler),
                 latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
-
-        // Bounded GC check confirming the retired registry is not pinned by ClassValue on BaseService.class
-        boolean collected = false;
-        for (int i = 0; i < 20; i++) {
-            System.gc();
-            if (retiredRegistryRef.get() == null) {
-                collected = true;
-                break;
-            }
-            Thread.sleep(25L);
-        }
-        assertTrue(collected, "Retired MatchingRuleRegistry should be eligible for GC");
-        assertEquals(Collections.singletonList(latestHandler),
-                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
     }
 
-    private WeakReference<MatchingRuleRegistry> createAndResolveDynamicRegistry() throws Exception {
+    private WeakReference<?>[] createAndResolveDynamicRegistry() throws Exception {
         SimpleCompiler handlerCompiler = new SimpleCompiler();
         handlerCompiler.setParentClassLoader(MatchingRuleRegistryTest.class.getClassLoader());
         handlerCompiler.cook(
                 "TempHandler.java",
                 "import io.byterules.bootstrap.RuleHandler; public class TempHandler implements RuleHandler {}");
-        Class<?> handlerClass = handlerCompiler.getClassLoader().loadClass("TempHandler");
+        ClassLoader handlerClassLoader = handlerCompiler.getClassLoader();
+        Class<?> handlerClass = handlerClassLoader.loadClass("TempHandler");
         RuleHandler handler = (RuleHandler) handlerClass.getDeclaredConstructor().newInstance();
 
         TargetMatcherSpec supertypeTarget = new TargetMatcherSpec(
@@ -274,7 +321,7 @@ class MatchingRuleRegistryTest {
         BaseService baseService = new BaseService();
         assertEquals(Collections.singletonList(handler),
                 registry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
-        return new WeakReference<>(registry);
+        return new WeakReference<?>[]{new WeakReference<>(registry), new WeakReference<>(handlerClassLoader)};
     }
 
     @Test

@@ -37,7 +37,7 @@ See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for
 
 - **Zero instrumentation on non-matched classes:** `ByteBuddyInstrumentationEngine` only transforms types matching active `classes`, `supertype`, or `class_regex` specs; unmatched JDK and application classes incur zero bytecode overhead.
 - **Phase-aware minimal Byte Buddy advice:** Entry-only rules attach entry-only advice (`MethodEntryAdvice`), and exit-only rules attach exit-only advice—avoiding unnecessary `@Advice.Enter`/`@Advice.Exit` boxing or return-value capture when not needed.
-- **`ClassValue`-cached target resolution:** `MatchingRuleRegistry` caches resolved handler lists per target `Class<?>` using `java.lang.ClassValue` (GC-safe across classloader unloads) instead of scanning rules on every invocation.
+- **Tiered target resolution caching:** `MatchingRuleRegistry` serves direct exact-class rules from an immutable `String` map, caches `params`-only rules in a bounded `String`-keyed `ConcurrentHashMap`, and uses a GC-safe per-instance `WeakHashMap<Class<?>, ConcurrentHashMap<...>>` only when `supertype` or `class_regex` matchers are active.
 - **Allocation-free JEXL & bounded helper caches:** `InvocationJexlContext` exposes `self`, `args`, `ret`, `thrown`, `user`, `rule`, and helper bindings directly without per-call `HashMap` allocation; `TextHelpers` uses a bounded regex `Pattern` cache, and `NetHelpers` performs IPv4/IPv6 CIDR checks without DNS lookups.
 - **Delta class retransformation on hot reload:** Reloading a bundle swaps the active `RuleRegistry` atomically and only retransforms classes whose target matchers or phases actually changed.
 
@@ -97,7 +97,7 @@ byterules/
 │       │   │   ├── JavaFileRuleCompiler.java # Multi-file bundle .java compilation in-memory with Janino
 │       │   │   ├── JexlEngineFactory.java    # Restricted JEXL 3 engine (io.byterules.bootstrap.*)
 │       │   │   ├── JexlRuleHandler.java      # Evaluates JEXL expressions/scripts & enforces actions
-│       │   │   ├── MatchingRuleRegistry.java # ClassValue-cached runtime matcher for target classes & params
+│       │   │   ├── MatchingRuleRegistry.java # Tiered String/WeakHashMap matcher for target classes & params
 │       │   │   ├── PhaseAwareRuleHandler.java# Wraps RuleHandler to dispatch only on configured RuleWhen
 │       │   │   └── RuleSetCompiler.java      # Compiles all enabled bundles into a CompiledRuleSet
 │       │   ├── runtime/
@@ -115,7 +115,7 @@ byterules/
 ```
 
 - **`byterules-bootstrap`**: Zero-dependency runtime SPI automatically appended to the Bootstrap ClassLoader so instrumented JDK and application classes can invoke `RuleDispatcher`, `RuleContext`, and `ByteRulesStatus` without classloader leaks.
-- **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) with phase-aware instrumentation (attaching entry-only, exit-only, or entry+exit Byte Buddy advice per matched method), `ClassValue`-cached target resolution in `MatchingRuleRegistry`, and atomic `RuleSetCompiler` swaps.
+- **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) with phase-aware instrumentation (attaching entry-only, exit-only, or entry+exit Byte Buddy advice per matched method), tiered `String`/`WeakHashMap`-cached target resolution in `MatchingRuleRegistry`, and atomic `RuleSetCompiler` swaps.
 - **`byterules-studio`**: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion featuring the Bundle Explorer, Rule Authoring Workbench (`RSyntaxTextArea` + diagnostics), Scaffolding Wizards (`New Bundle` / `New Rule`), In-Process Dry-Run Tester, and Live Loopback UDP Audit Viewer.
 - **`examples/byterules-demo`**: Interactive demo application with starter `jvm-security`, `app-policies`, and `test-rules` bundles.
 

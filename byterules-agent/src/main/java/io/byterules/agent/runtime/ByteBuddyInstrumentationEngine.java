@@ -62,7 +62,11 @@ final class ByteBuddyInstrumentationEngine {
     private static final List<String> IGNORED_NAME_SUBSTRINGS = Collections.unmodifiableList(Arrays.asList(
             "$$ByteBuddy$$",
             "$ByteBuddy$",
-            "$$Lambda"));
+            "$$Lambda",
+            "$$SpringCGLIB$$",
+            "$$EnhancerBySpringCGLIB$$",
+            "$$EnhancerByCGLIB$$",
+            "$HibernateProxy$"));
 
     private static final Advice METHOD_ENTRY_ADVICE = bindAdvice(MethodEntryAdvice.class);
     private static final Advice VOID_EXIT_ADVICE = bindAdvice(VoidMethodExitAdvice.class);

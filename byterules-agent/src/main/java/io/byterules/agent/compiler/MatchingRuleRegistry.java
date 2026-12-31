@@ -7,7 +7,6 @@ import io.byterules.bootstrap.RuleRegistry;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.lang.ref.WeakReference;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -17,53 +16,31 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 public final class MatchingRuleRegistry implements RuleRegistry {
 
     private static final int MAX_CACHE_SIZE = 16384;
     private static final int MAX_PER_CLASS_CACHE_SIZE = 256;
-    private static final AtomicLong NEXT_REGISTRY_ID = new AtomicLong(0L);
-    private static final ClassValue<AtomicReference<PerClassCacheEntry>> CLASS_CACHE =
-            new ClassValue<AtomicReference<PerClassCacheEntry>>() {
-                @Override
-                protected AtomicReference<PerClassCacheEntry> computeValue(Class<?> type) {
-                    return new AtomicReference<>();
-                }
-            };
 
-    private final long registryId;
     private final List<CompiledRule> rules;
     private final Map<String, List<RuleHandler>> directHandlersByKey;
     private final boolean hasDynamicMatchers;
     private final boolean hasParamMatchers;
     private final ConcurrentHashMap<String, List<RuleHandler>> resolvedCache;
-    private final Map<Class<?>, ConcurrentHashMap<String, List<RuleHandler>>> perClassMapOwners;
+    private final Map<Class<?>, ConcurrentHashMap<String, List<RuleHandler>>> perClassCaches;
 
     private MatchingRuleRegistry(
             List<CompiledRule> rules,
             Map<String, List<RuleHandler>> directHandlersByKey,
             boolean hasDynamicMatchers,
             boolean hasParamMatchers) {
-        this.registryId = NEXT_REGISTRY_ID.incrementAndGet();
         this.rules = rules;
         this.directHandlersByKey = directHandlersByKey;
         this.hasDynamicMatchers = hasDynamicMatchers;
         this.hasParamMatchers = hasParamMatchers;
         this.resolvedCache = new ConcurrentHashMap<>();
-        this.perClassMapOwners = new WeakHashMap<>();
-    }
-
-    private static final class PerClassCacheEntry {
-        final long registryId;
-        final WeakReference<ConcurrentHashMap<String, List<RuleHandler>>> cacheRef;
-
-        PerClassCacheEntry(long registryId, ConcurrentHashMap<String, List<RuleHandler>> cache) {
-            this.registryId = registryId;
-            this.cacheRef = new WeakReference<>(cache);
-        }
+        this.perClassCaches = new WeakHashMap<>();
     }
 
     public static MatchingRuleRegistry fromCompiledRules(List<CompiledRule> compiledRules) {
@@ -141,27 +118,21 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             paramTypes = parseParamTypes(rawParams);
         }
 
+        if (!hasDynamicMatchers) {
+            return resolveFromStringCache(targetKey, declaringClassName, methodName, paramTypes);
+        }
+
         Class<?> runtimeClass = null;
         if (self != null) {
             runtimeClass = self.getClass();
         } else if (targetClass != null) {
             runtimeClass = targetClass;
-        }
-
-        if (runtimeClass == null) {
+        } else {
             runtimeClass = tryLoadClass(declaringClassName);
         }
 
         if (runtimeClass != null) {
-            AtomicReference<PerClassCacheEntry> slot = CLASS_CACHE.get(runtimeClass);
-            PerClassCacheEntry entry = slot.get();
-            ConcurrentHashMap<String, List<RuleHandler>> perClass = null;
-            if (entry != null && entry.registryId == this.registryId) {
-                perClass = entry.cacheRef.get();
-            }
-            if (perClass == null) {
-                perClass = getOrCreatePerClassCache(runtimeClass, slot);
-            }
+            ConcurrentHashMap<String, List<RuleHandler>> perClass = getOrCreatePerClassCache(runtimeClass);
             List<RuleHandler> cached = perClass.get(targetKey);
             if (cached != null) {
                 return cached;
@@ -175,6 +146,14 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             return result;
         }
 
+        return resolveFromStringCache(targetKey, declaringClassName, methodName, paramTypes);
+    }
+
+    private List<RuleHandler> resolveFromStringCache(
+            String targetKey,
+            String declaringClassName,
+            String methodName,
+            List<String> paramTypes) {
         List<RuleHandler> cached = resolvedCache.get(targetKey);
         if (cached != null) {
             return cached;
@@ -188,28 +167,15 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         return result;
     }
 
-    private ConcurrentHashMap<String, List<RuleHandler>> getOrCreatePerClassCache(
-            Class<?> runtimeClass,
-            AtomicReference<PerClassCacheEntry> slot) {
-        ConcurrentHashMap<String, List<RuleHandler>> perClass;
-        synchronized (perClassMapOwners) {
-            perClass = perClassMapOwners.get(runtimeClass);
+    private ConcurrentHashMap<String, List<RuleHandler>> getOrCreatePerClassCache(Class<?> runtimeClass) {
+        synchronized (perClassCaches) {
+            ConcurrentHashMap<String, List<RuleHandler>> perClass = perClassCaches.get(runtimeClass);
             if (perClass == null) {
                 perClass = new ConcurrentHashMap<>();
-                perClassMapOwners.put(runtimeClass, perClass);
+                perClassCaches.put(runtimeClass, perClass);
             }
+            return perClass;
         }
-        PerClassCacheEntry candidate = new PerClassCacheEntry(this.registryId, perClass);
-        while (true) {
-            PerClassCacheEntry current = slot.get();
-            if (current != null && current.registryId > this.registryId && current.cacheRef.get() != null) {
-                break;
-            }
-            if (slot.compareAndSet(current, candidate)) {
-                break;
-            }
-        }
-        return perClass;
     }
 
     private List<RuleHandler> computeMatches(
