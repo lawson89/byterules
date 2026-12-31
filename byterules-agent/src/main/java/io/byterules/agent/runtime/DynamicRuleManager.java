@@ -94,7 +94,7 @@ public final class DynamicRuleManager {
             if (!instrumentationEngine.targetsChanged(newTargetPhases)) {
                 RuleDispatcher.setRegistry(newRuleSet.getRegistry());
                 this.activeRuleSet = newRuleSet;
-                publishSuccessStatus(newRuleSet);
+                publishStatus(newRuleSet, true, null);
                 LOGGER.log(
                         Level.INFO,
                         "Reloaded {0} rules across {1} bundles (logic-only update, 0 class retransformations)",
@@ -111,7 +111,7 @@ public final class DynamicRuleManager {
                 RuleDispatcher.setRegistry(newRuleSet.getRegistry());
                 List<String> retransformedNames = instrumentationEngine.applyTargetChanges(newTargetPhases);
                 this.activeRuleSet = newRuleSet;
-                publishSuccessStatus(newRuleSet);
+                publishStatus(newRuleSet, true, null);
 
                 LOGGER.log(
                         Level.INFO,
@@ -148,7 +148,7 @@ public final class DynamicRuleManager {
         if (errorMessage == null || errorMessage.trim().isEmpty()) {
             errorMessage = ex.getClass().getName();
         }
-        publishFailureStatus(errorMessage);
+        publishStatus(this.activeRuleSet, false, errorMessage);
         return ReloadResult.failure(currentBundleCount, currentRuleCount, errorMessage);
     }
 
@@ -192,28 +192,16 @@ public final class DynamicRuleManager {
         }
     }
 
-    private void publishSuccessStatus(CompiledRuleSet ruleSet) {
-        ByteRulesStatus.update(new AgentStatus(
-                true,
-                toBundleStatuses(ruleSet),
-                ruleSet.getBundleCount(),
-                ruleSet.size(),
-                instrumentationEngine.getRetransformationCount(),
-                System.currentTimeMillis(),
-                true,
-                null));
-    }
-
-    private void publishFailureStatus(String errorMessage) {
+    private void publishStatus(CompiledRuleSet ruleSet, boolean reloadSuccess, String errorMessage) {
         boolean active = false;
         List<BundleStatus> bundles = Collections.emptyList();
         int bundleCount = 0;
         int ruleCount = 0;
-        if (activeRuleSet != null) {
+        if (ruleSet != null) {
             active = true;
-            bundles = toBundleStatuses(activeRuleSet);
-            bundleCount = activeRuleSet.getBundleCount();
-            ruleCount = activeRuleSet.size();
+            bundles = toBundleStatuses(ruleSet);
+            bundleCount = ruleSet.getBundleCount();
+            ruleCount = ruleSet.size();
         }
         ByteRulesStatus.update(new AgentStatus(
                 active,
@@ -222,7 +210,7 @@ public final class DynamicRuleManager {
                 ruleCount,
                 instrumentationEngine.getRetransformationCount(),
                 System.currentTimeMillis(),
-                false,
+                reloadSuccess,
                 errorMessage));
     }
 

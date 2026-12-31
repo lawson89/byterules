@@ -130,7 +130,7 @@ public final class RuleSetCompiler {
                             }
                         }
                     }
-                    handler = compileJexlRule(rule, bundleJexlEngine);
+                    handler = JexlRuleHandler.compile(rule, bundleJexlEngine);
                 }
                 compiledRules.add(new CompiledRule(metadata, rule, handler));
             }
@@ -138,14 +138,5 @@ public final class RuleSetCompiler {
 
         RuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiledRules);
         return new CompiledRuleSet(activeBundles, compiledRules, registry);
-    }
-
-    private RuleHandler compileJexlRule(RuleDefinition rule, JexlEngine engine) {
-        HandlerSourceType type = rule.getHandlerSource().getType();
-        if (type == HandlerSourceType.JEXL_EXPR || type == HandlerSourceType.JEXL_SCRIPT) {
-            return JexlRuleHandler.compile(rule, engine);
-        }
-        throw new RuleCompilationException(
-                "Unsupported handler source type '" + type + "' for rule '" + rule.getQualifiedId() + "'");
     }
 }

@@ -20,16 +20,6 @@ public final class BundleSet {
         return bundles;
     }
 
-    public List<RuleDefinition> getRules() {
-        List<RuleDefinition> allRules = new ArrayList<>();
-        for (RuleBundle bundle : bundles) {
-            if (bundle.getMetadata().isEnabled()) {
-                allRules.addAll(bundle.getRules());
-            }
-        }
-        return Collections.unmodifiableList(allRules);
-    }
-
     public int size() {
         return bundles.size();
     }

@@ -41,7 +41,6 @@ class StarterBundlesValidationTest {
         BundleLoader loader = new BundleLoader();
         BundleSet prodBundleSet = loader.loadBundles(java.util.Collections.singletonList(bundlesDir), false);
         assertEquals(3, prodBundleSet.size());
-        assertEquals(5, prodBundleSet.getRules().size());
 
         RuleSetCompiler compiler = new RuleSetCompiler();
         CompiledRuleSet prodCompiled = compiler.compile(

@@ -94,11 +94,9 @@ final class ByteBuddyInstrumentationEngine {
         Map<TargetMatcherSpec, RuleWhen> phases = new LinkedHashMap<>();
         for (CompiledRule rule : ruleSet.getCompiledRules()) {
             RuleDefinition def = rule.getDefinition();
-            if (def.isEnabled()) {
-                TargetMatcherSpec spec = def.getTarget();
-                RuleWhen existing = phases.get(spec);
-                phases.put(spec, combineWhen(existing, def.getWhen()));
-            }
+            TargetMatcherSpec spec = def.getTarget();
+            RuleWhen existing = phases.get(spec);
+            phases.put(spec, combineWhen(existing, def.getWhen()));
         }
         return Collections.unmodifiableMap(phases);
     }
@@ -242,22 +240,34 @@ final class ByteBuddyInstrumentationEngine {
                     DynamicType.Builder<?> current = builder;
                     if (hasEntry) {
                         current = current.visit(METHOD_ENTRY_ADVICE.on(eligible
-                                .and(md -> isEntryPhase(resolveMethodPhase(md, matchingEntries)))));
+                                .and(md -> isEntryPhase(resolvePhase(
+                                        md.getInternalName(),
+                                        () -> TargetKeyOffsetMapping.formatParamsDescriptor(md),
+                                        matchingEntries)))));
                     }
                     if (hasMethodExit) {
                         current = current.visit(VOID_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isMethod())
                                 .and(ElementMatchers.returns(void.class))
-                                .and(md -> isExitPhase(resolveMethodPhase(md, matchingEntries)))));
+                                .and(md -> isExitPhase(resolvePhase(
+                                        md.getInternalName(),
+                                        () -> TargetKeyOffsetMapping.formatParamsDescriptor(md),
+                                        matchingEntries)))));
                         current = current.visit(NON_VOID_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isMethod())
                                 .and(ElementMatchers.not(ElementMatchers.returns(void.class)))
-                                .and(md -> isExitPhase(resolveMethodPhase(md, matchingEntries)))));
+                                .and(md -> isExitPhase(resolvePhase(
+                                        md.getInternalName(),
+                                        () -> TargetKeyOffsetMapping.formatParamsDescriptor(md),
+                                        matchingEntries)))));
                     }
                     if (hasCtorExit) {
                         current = current.visit(CTOR_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isConstructor())
-                                .and(md -> isExitPhase(resolveMethodPhase(md, matchingEntries)))));
+                                .and(md -> isExitPhase(resolvePhase(
+                                        md.getInternalName(),
+                                        () -> TargetKeyOffsetMapping.formatParamsDescriptor(md),
+                                        matchingEntries)))));
                     }
                     return current;
                 })
@@ -341,22 +351,6 @@ final class ByteBuddyInstrumentationEngine {
         return phase != null && phase.isExit();
     }
 
-    private static RuleWhen resolveMethodPhase(
-            MethodDescription methodDesc,
-            List<Map.Entry<TargetMatcherSpec, RuleWhen>> matchingEntries) {
-        return resolvePhase(
-                methodDesc.getInternalName(),
-                () -> TargetKeyOffsetMapping.formatParamsDescriptor(methodDesc),
-                matchingEntries);
-    }
-
-    private static RuleWhen resolvePhase(
-            String methodName,
-            String paramsDescriptor,
-            List<Map.Entry<TargetMatcherSpec, RuleWhen>> entries) {
-        return resolvePhase(methodName, () -> paramsDescriptor, entries);
-    }
-
     private static RuleWhen resolvePhase(
             String methodName,
             Supplier<String> paramsDescriptorSupplier,
@@ -398,14 +392,16 @@ final class ByteBuddyInstrumentationEngine {
                     continue;
                 }
                 String descriptor = TargetKeyOffsetMapping.formatParamsDescriptor(method.getParameterTypes());
-                RuleWhen phase = resolvePhase(method.getName(), descriptor, entries);
+                final String methodDesc = descriptor;
+                RuleWhen phase = resolvePhase(method.getName(), () -> methodDesc, entries);
                 if (phase != null) {
                     matched.add(method.getName() + descriptor + ":" + phase.name());
                 }
             }
             for (Constructor<?> ctor : clazz.getDeclaredConstructors()) {
                 String descriptor = TargetKeyOffsetMapping.formatParamsDescriptor(ctor.getParameterTypes());
-                RuleWhen phase = resolvePhase("<init>", descriptor, entries);
+                final String ctorDesc = descriptor;
+                RuleWhen phase = resolvePhase("<init>", () -> ctorDesc, entries);
                 if (phase != null) {
                     matched.add("<init>" + descriptor + ":" + phase.name());
                 }

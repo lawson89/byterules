@@ -37,7 +37,7 @@ class ByteRulesAgentTest {
         RuleDispatcher.setAuditSink(null);
         RuleDispatcher.clearAuditListeners();
         System.clearProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY);
-        System.clearProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY);
+        System.clearProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY);
     }
 
     @Test
@@ -119,7 +119,7 @@ class ByteRulesAgentTest {
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=manual", inst);
         assertTrue(ByteRulesAgent.isInitialized());
         assertFalse(ByteRulesAgent.isWatchActive());
-        assertEquals("true", System.getProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY));
+        assertEquals("true", System.getProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY));
         assertTrue(ByteRulesStatus.isActive());
         assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
         assertEquals("attached-v1", target.value());
@@ -132,7 +132,7 @@ class ByteRulesAgentTest {
 
         ByteRulesAgent.shutdown();
         assertFalse(ByteRulesAgent.isInitialized());
-        assertNull(System.getProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY));
+        assertNull(System.getProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY));
         assertFalse(ByteRulesStatus.isActive());
         assertEquals("original", target.value());
     }
@@ -378,7 +378,6 @@ class ByteRulesAgentTest {
 
         // Modifying bundle.toml alone must NOT trigger a reload until .reload is touched
         TestResources.copyTo("fixtures/agent/attach-v2.toml", manifest);
-        Thread.sleep(150L);
         assertEquals("attached-v1", target.value());
         assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
 

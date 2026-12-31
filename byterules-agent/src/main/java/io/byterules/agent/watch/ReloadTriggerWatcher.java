@@ -102,10 +102,6 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
         return triggerFiles;
     }
 
-    public long getPollMillis() {
-        return pollMillis;
-    }
-
     void captureBaseline() {
         synchronized (lifecycleLock) {
             baselineSnapshots.clear();

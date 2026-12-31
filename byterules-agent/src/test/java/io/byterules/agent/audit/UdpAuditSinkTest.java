@@ -75,7 +75,7 @@ class UdpAuditSinkTest {
     }
 
     @Test
-    void doesNotBlockWhenNoListenerIsBoundAndCountsDropsWhenQueueIsFull() throws Exception {
+    void doesNotBlockWhenNoListenerIsBound() throws Exception {
         int unusedPort;
         try (DatagramSocket temp = new DatagramSocket(0, InetAddress.getByAddress(new byte[]{127, 0, 0, 1}))) {
             unusedPort = temp.getLocalPort();
@@ -83,7 +83,7 @@ class UdpAuditSinkTest {
 
         try (UdpAuditSink sink = new UdpAuditSink(unusedPort, "no-listener", 16, 1024)) {
             sink.start();
-            for (int i = 0; i < 200; i++) {
+            for (int i = 0; i < 20; i++) {
                 sink.audit(new AuditEvent(Instant.now(), "b", "r", "AUDIT", "s", "u", "msg-" + i));
             }
             long deadline = System.currentTimeMillis() + 2000L;
@@ -91,6 +91,21 @@ class UdpAuditSinkTest {
                 Thread.sleep(20L);
             }
             assertTrue(sink.getSentCount() + sink.getErrorCount() > 0);
+        }
+    }
+
+    @Test
+    void countsDroppedEventsDeterministicallyWhenQueueIsFull() {
+        try (UdpAuditSink sink = new UdpAuditSink(65000, "full-queue", 2, 1024)) {
+            sink.running.set(true);
+            AuditEvent event = new AuditEvent(Instant.now(), "b", "r", "AUDIT", "s", "u", "msg");
+            sink.audit(event);
+            sink.audit(event);
+            sink.audit(event);
+            sink.audit(event);
+            sink.running.set(false);
+            assertEquals(2L, sink.getDroppedCount());
+            assertEquals(0L, sink.getSentCount());
         }
     }
 

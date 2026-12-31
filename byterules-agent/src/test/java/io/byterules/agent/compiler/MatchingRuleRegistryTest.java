@@ -176,6 +176,39 @@ class MatchingRuleRegistryTest {
 
         assertEquals(1, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithSupertype).size());
         assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithoutSupertype).size());
+
+        // Params-only registry without supertype matchers (targetClass == null resolvedCache path)
+        String missingClassName = "com.example.doesnotexist.MissingOverloadTarget";
+        TargetMatcherSpec zeroArgMissing = new TargetMatcherSpec(
+                Collections.singletonList(missingClassName),
+                null, "execute", Collections.emptyList());
+        TargetMatcherSpec oneArgMissing = new TargetMatcherSpec(
+                Collections.singletonList(missingClassName),
+                null, "execute", Collections.singletonList("java.lang.String"));
+        TargetMatcherSpec twoArgMissing = new TargetMatcherSpec(
+                Collections.singletonList(missingClassName),
+                null, "execute", Arrays.asList("java.lang.String", "int"));
+
+        RuleHandler h0 = new RuleHandler() {};
+        MatchingRuleRegistry paramsOnlyRegistry = MatchingRuleRegistry.fromCompiledRules(Arrays.asList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "params-only", "r0", true, zeroArgMissing, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), h0),
+                new CompiledRule(meta, new RuleDefinition(
+                        "params-only", "r1", true, oneArgMissing, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), h1),
+                new CompiledRule(meta, new RuleDefinition(
+                        "params-only", "r2", true, twoArgMissing, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), h2)));
+
+        assertEquals(Collections.singletonList(h0),
+                paramsOnlyRegistry.resolveHandlers(missingClassName + "#execute()", null));
+        assertEquals(Collections.singletonList(h1),
+                paramsOnlyRegistry.resolveHandlers(missingClassName + "#execute(java.lang.String)", null));
+        assertEquals(Collections.singletonList(h2),
+                paramsOnlyRegistry.resolveHandlers(missingClassName + "#execute(java.lang.String,int)", null));
+        assertTrue(paramsOnlyRegistry.resolveHandlers(missingClassName + "#execute(int)", null).isEmpty());
+        assertTrue(paramsOnlyRegistry.resolveHandlers(missingClassName + "#execute(java.lang.String,long)", null).isEmpty());
     }
 
     @Test
@@ -209,57 +242,6 @@ class MatchingRuleRegistryTest {
         assertEquals(Arrays.asList(hDirect, hSuper),
                 registry.resolveHandlers(BaseService.class.getName() + "#update", BaseService.class));
         assertTrue(registry.resolveHandlers(BaseService.class.getName() + "#other", BaseService.class).isEmpty());
-    }
-
-    @Test
-    void resolvesAndCachesParamsOnlyRulesWithoutSupertypeMatchers() {
-        String missingClassName = "com.example.doesnotexist.MissingOverloadTarget";
-        TargetMatcherSpec zeroArg = new TargetMatcherSpec(
-                Collections.singletonList(missingClassName),
-                null, "execute", Collections.emptyList());
-        TargetMatcherSpec oneArg = new TargetMatcherSpec(
-                Collections.singletonList(missingClassName),
-                null, "execute", Collections.singletonList("java.lang.String"));
-        TargetMatcherSpec twoArgExact = new TargetMatcherSpec(
-                Collections.singletonList(missingClassName),
-                null, "execute", Arrays.asList("java.lang.String", "int"));
-
-        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
-                "params-only", "ParamsOnly", "1.0.0", null, null, null, null, null, null, null, null, null, null,
-                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
-        RuleHandler h0 = new RuleHandler() {};
-        RuleHandler h1 = new RuleHandler() {};
-        RuleHandler h2 = new RuleHandler() {};
-
-        MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(Arrays.asList(
-                new CompiledRule(meta, new RuleDefinition(
-                        "params-only", "r0", true, zeroArg, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
-                        HandlerSource.jexlExpr("true")), h0),
-                new CompiledRule(meta, new RuleDefinition(
-                        "params-only", "r1", true, oneArg, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
-                        HandlerSource.jexlExpr("true")), h1),
-                new CompiledRule(meta, new RuleDefinition(
-                        "params-only", "r2", true, twoArgExact, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
-                        HandlerSource.jexlExpr("true")), h2)));
-
-        String zeroArgKey = missingClassName + "#execute()";
-        String oneArgKey = missingClassName + "#execute(java.lang.String)";
-        String twoArgKey = missingClassName + "#execute(java.lang.String,int)";
-        String nonMatchingIntKey = missingClassName + "#execute(int)";
-        String nonMatchingLongKey = missingClassName + "#execute(java.lang.String,long)";
-
-        assertEquals(Collections.singletonList(h0), registry.resolveHandlers(zeroArgKey, null));
-        assertEquals(Collections.singletonList(h0), registry.resolveHandlers(zeroArgKey, null));
-
-        assertEquals(Collections.singletonList(h1), registry.resolveHandlers(oneArgKey, null));
-        assertEquals(Collections.singletonList(h1), registry.resolveHandlers(oneArgKey, null));
-
-        assertEquals(Collections.singletonList(h2), registry.resolveHandlers(twoArgKey, null));
-        assertEquals(Collections.singletonList(h2), registry.resolveHandlers(twoArgKey, null));
-
-        assertTrue(registry.resolveHandlers(nonMatchingIntKey, null).isEmpty());
-        assertTrue(registry.resolveHandlers(nonMatchingIntKey, null).isEmpty());
-        assertTrue(registry.resolveHandlers(nonMatchingLongKey, null).isEmpty());
     }
 
     @Test

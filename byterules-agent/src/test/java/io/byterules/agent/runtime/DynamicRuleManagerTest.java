@@ -200,33 +200,15 @@ class DynamicRuleManagerTest {
         // 2. Broken Java edit -> reload fails atomically, previous v2 stays active
         Files.write(handlerFile, "public class AlphaHandler { BROKEN SYNTAX".getBytes(StandardCharsets.UTF_8));
         ReloadResult rBrokenJava = manager.reload();
-        assertFalse(rBrokenJava.isSuccess());
-        assertEquals(1, rBrokenJava.getActiveBundleCount());
+        assertFailedReloadPreservesActiveBundle(rBrokenJava, "io.byterules.hotreload", 1, 1);
         assertEquals("v2", alpha.ping());
-
-        AgentStatus brokenJavaStatus = ByteRulesStatus.current();
-        assertTrue(brokenJavaStatus.isActive());
-        assertFalse(brokenJavaStatus.isLastReloadSuccess());
-        assertNotNull(brokenJavaStatus.getLastReloadError());
-        assertEquals(1, brokenJavaStatus.getActiveBundleCount());
-        assertEquals(1, brokenJavaStatus.getActiveRuleCount());
-        assertEquals("io.byterules.hotreload", brokenJavaStatus.getBundles().get(0).getId());
 
         // Restore valid handler, then test malformed TOML rollback
         TestResources.copyTo("fixtures/runtime/hotreload/AlphaHandlerV2.java", handlerFile);
         Files.write(manifest, "[bundle\nbroken_toml = ".getBytes(StandardCharsets.UTF_8));
         ReloadResult rBrokenToml = manager.reload();
-        assertFalse(rBrokenToml.isSuccess());
-        assertEquals(1, rBrokenToml.getActiveBundleCount());
+        assertFailedReloadPreservesActiveBundle(rBrokenToml, "io.byterules.hotreload", 1, 1);
         assertEquals("v2", alpha.ping());
-
-        AgentStatus brokenTomlStatus = ByteRulesStatus.current();
-        assertTrue(brokenTomlStatus.isActive());
-        assertFalse(brokenTomlStatus.isLastReloadSuccess());
-        assertNotNull(brokenTomlStatus.getLastReloadError());
-        assertEquals(1, brokenTomlStatus.getActiveBundleCount());
-        assertEquals(1, brokenTomlStatus.getActiveRuleCount());
-        assertEquals("io.byterules.hotreload", brokenTomlStatus.getBundles().get(0).getId());
 
         // 3. Target delta: remove Alpha, add Beta -> both delta classes retransformed
         TestResources.copyTo("fixtures/runtime/hotreload/bundle-beta-only.toml", manifest);
@@ -245,6 +227,23 @@ class DynamicRuleManagerTest {
         assertNull(deltaStatus.getLastReloadError());
         assertTrue(deltaStatus.getRetransformationCount() > retransformsBeforeLogicEdit);
         assertEquals(manager.getRetransformationCount(), deltaStatus.getRetransformationCount());
+    }
+
+    private static void assertFailedReloadPreservesActiveBundle(
+            ReloadResult result,
+            String expectedBundleId,
+            int expectedBundles,
+            int expectedRules) {
+        assertFalse(result.isSuccess());
+        assertEquals(expectedBundles, result.getActiveBundleCount());
+
+        AgentStatus status = ByteRulesStatus.current();
+        assertTrue(status.isActive());
+        assertFalse(status.isLastReloadSuccess());
+        assertNotNull(status.getLastReloadError());
+        assertEquals(expectedBundles, status.getActiveBundleCount());
+        assertEquals(expectedRules, status.getActiveRuleCount());
+        assertEquals(expectedBundleId, status.getBundles().get(0).getId());
     }
 
     @Test

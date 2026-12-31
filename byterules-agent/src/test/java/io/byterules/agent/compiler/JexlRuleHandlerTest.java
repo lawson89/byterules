@@ -112,6 +112,8 @@ class JexlRuleHandlerTest {
         assertEquals("secret", exitCtx.returnValue());
         RuleDispatcher.invokeExit(injectHandler, exitCtx);
         assertEquals("REDACTED", exitCtx.returnValue());
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("Rule violation: test-bundle:inject-return"), audits.get(0));
     }
 
     @Test

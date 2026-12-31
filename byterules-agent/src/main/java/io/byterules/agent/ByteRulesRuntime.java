@@ -51,12 +51,36 @@ final class ByteRulesRuntime {
         return runtime;
     }
 
-    synchronized ReloadPolicy getReloadPolicy() {
-        return activeConfig.getReloadPolicy();
-    }
-
     synchronized boolean isWatchActive() {
         return triggerWatcher != null && triggerWatcher.isRunning();
+    }
+
+    synchronized void handleReattach(String agentArgs, String mode) {
+        if (shutDown) {
+            return;
+        }
+        ReloadPolicy currentPolicy = this.activeConfig.getReloadPolicy();
+        if (currentPolicy == ReloadPolicy.NONE) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "ByteRules agent reload/reconfiguration via {0} rejected: reload policy is NONE",
+                    mode);
+            return;
+        }
+        if (agentArgs == null || agentArgs.trim().isEmpty()) {
+            LOGGER.log(
+                    Level.INFO,
+                    "ByteRules agent already initialized ({0}); reloading existing bundles under reload={1}",
+                    new Object[]{mode, currentPolicy});
+            reloadExistingBundles();
+            return;
+        }
+        AgentConfig requested = AgentConfig.parse(agentArgs);
+        LOGGER.log(
+                Level.INFO,
+                "ByteRules agent already initialized ({0}); reloading/reconfiguring rules",
+                mode);
+        reconfigureOrReload(requested);
     }
 
     synchronized void reloadExistingBundles() {
@@ -69,14 +93,8 @@ final class ByteRulesRuntime {
         }
     }
 
-    synchronized void reconfigureOrReload(AgentConfig requested) {
+    private synchronized void reconfigureOrReload(AgentConfig requested) {
         if (shutDown) {
-            return;
-        }
-        if (this.activeConfig.getReloadPolicy() == ReloadPolicy.NONE) {
-            LOGGER.log(
-                    Level.WARNING,
-                    "ByteRules reload/reconfiguration rejected: reload policy is NONE");
             return;
         }
 

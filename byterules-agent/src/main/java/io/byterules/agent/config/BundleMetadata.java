@@ -59,17 +59,7 @@ public final class BundleMetadata {
         this.version = version.trim();
         this.description = RuleFiles.normalizeNullable(description);
         this.category = RuleFiles.normalizeNullable(category);
-        if (tags == null || tags.isEmpty()) {
-            this.tags = Collections.emptyList();
-        } else {
-            List<String> copy = new ArrayList<>();
-            for (String tag : tags) {
-                if (tag != null && !tag.trim().isEmpty()) {
-                    copy.add(tag.trim());
-                }
-            }
-            this.tags = Collections.unmodifiableList(copy);
-        }
+        this.tags = copyTrimmedList(tags);
         this.author = RuleFiles.normalizeNullable(author);
         this.date = RuleFiles.normalizeNullable(date);
         this.license = RuleFiles.normalizeNullable(license);
@@ -80,17 +70,23 @@ public final class BundleMetadata {
         this.enabled = enabled;
         this.defaultMode = Objects.requireNonNull(defaultMode, "defaultMode must not be null");
         this.defaultAction = defaultAction;
-        if (jexlAllow == null || jexlAllow.isEmpty()) {
-            this.jexlAllow = Collections.emptyList();
-        } else {
-            List<String> copy = new ArrayList<>();
-            for (String entry : jexlAllow) {
-                if (entry != null && !entry.trim().isEmpty()) {
-                    copy.add(entry.trim());
-                }
-            }
-            this.jexlAllow = Collections.unmodifiableList(copy);
+        this.jexlAllow = copyTrimmedList(jexlAllow);
+    }
+
+    private static List<String> copyTrimmedList(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return Collections.emptyList();
         }
+        List<String> copy = new ArrayList<>();
+        for (String value : values) {
+            if (value != null && !value.trim().isEmpty()) {
+                copy.add(value.trim());
+            }
+        }
+        if (copy.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return Collections.unmodifiableList(copy);
     }
 
     public String getId() {

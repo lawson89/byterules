@@ -91,7 +91,10 @@ public final class JavaFileRuleCompiler {
                                 + "': " + e.getMessage(),
                         e);
             }
-            throw e;
+            throw new RuleCompilationException(
+                    "Failed to compile Java handlers in bundle '" + javaRules.get(0).getBundleId()
+                            + "' (" + bundleBaseDirectory.toAbsolutePath().normalize() + "): " + e.getMessage(),
+                    e);
         }
         Map<String, RuleHandler> handlers = new LinkedHashMap<>();
         for (RuleDefinition rule : javaRules) {
@@ -359,12 +362,6 @@ public final class JavaFileRuleCompiler {
                 if (candidate.getName().startsWith(expectedBinaryName + "$")) {
                     return candidate;
                 }
-            }
-        }
-        String stem = fileStem(javaFile);
-        for (Class<? extends RuleHandler> candidate : candidates) {
-            if (candidate.getSimpleName().equals(stem)) {
-                return candidate;
             }
         }
         throw new RuleCompilationException(

@@ -87,7 +87,7 @@ public final class RuleDefinition {
         if (message != null) {
             return message;
         }
-        return "Rule " + getQualifiedId();
+        return "Rule violation: " + getQualifiedId();
     }
 
     public HandlerSource getHandlerSource() {

@@ -70,7 +70,7 @@ public final class JdbcHelpers {
         if (self == null) {
             return false;
         }
-        return isInstanceOfNamedType(self.getClass(), PREPARED_STATEMENT_CLASS);
+        return ReflectHelpers.hasSupertype(self.getClass(), PREPARED_STATEMENT_CLASS);
     }
 
     public static String schema(Object connection) {
@@ -82,7 +82,7 @@ public final class JdbcHelpers {
     }
 
     private static String invokeConnectionStringMethod(Object connection, String methodName) {
-        if (connection == null || !isInstanceOfNamedType(connection.getClass(), CONNECTION_CLASS)) {
+        if (connection == null || !ReflectHelpers.hasSupertype(connection.getClass(), CONNECTION_CLASS)) {
             return null;
         }
         Object value = ReflectHelpers.invokePublicNoArg(connection, methodName);
@@ -90,22 +90,6 @@ public final class JdbcHelpers {
             return (String) value;
         }
         return null;
-    }
-
-    private static boolean isInstanceOfNamedType(Class<?> type, String targetName) {
-        if (type == null) {
-            return false;
-        }
-        if (targetName.equals(type.getName())) {
-            return true;
-        }
-        Class<?>[] interfaces = type.getInterfaces();
-        for (int i = 0; i < interfaces.length; i++) {
-            if (isInstanceOfNamedType(interfaces[i], targetName)) {
-                return true;
-            }
-        }
-        return isInstanceOfNamedType(type.getSuperclass(), targetName);
     }
 
     private static String stripComments(String sql) {

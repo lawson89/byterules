@@ -340,4 +340,30 @@ class HelpersTest {
         assertNull(ReflectHelpers.invokePublicNoArg(null, "greet"));
         assertNull(ReflectHelpers.invokePublicNoArg(target, null));
     }
+
+    interface RootInterface {
+    }
+
+    interface LeftInterface extends RootInterface {
+    }
+
+    interface RightInterface extends RootInterface {
+    }
+
+    static class DiamondImpl implements LeftInterface, RightInterface {
+    }
+
+    @Test
+    void reflectHelpersHasSupertypeHandlesHierarchyDiamondsAndGuards() {
+        assertTrue(ReflectHelpers.hasSupertype(DiamondImpl.class, DiamondImpl.class.getName()));
+        assertTrue(ReflectHelpers.hasSupertype(DiamondImpl.class, "java.lang.Object"));
+        assertTrue(ReflectHelpers.hasSupertype(NonPublicImpl.class, NonPublicBase.class.getName()));
+        assertTrue(ReflectHelpers.hasSupertype(DiamondImpl.class, LeftInterface.class.getName()));
+        assertTrue(ReflectHelpers.hasSupertype(DiamondImpl.class, RightInterface.class.getName()));
+        assertTrue(ReflectHelpers.hasSupertype(DiamondImpl.class, RootInterface.class.getName()));
+        assertFalse(ReflectHelpers.hasSupertype(DiamondImpl.class, "java.lang.Runnable"));
+        assertFalse(ReflectHelpers.hasSupertype(null, "java.lang.Object"));
+        assertFalse(ReflectHelpers.hasSupertype(DiamondImpl.class, null));
+        assertFalse(ReflectHelpers.hasSupertype(DiamondImpl.class, ""));
+    }
 }

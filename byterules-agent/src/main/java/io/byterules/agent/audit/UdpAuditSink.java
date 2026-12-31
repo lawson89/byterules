@@ -41,7 +41,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
     private final int maxDatagramBytes;
     private final InetAddress loopbackAddress;
     private final ArrayBlockingQueue<AuditEvent> queue;
-    private final AtomicBoolean running = new AtomicBoolean(false);
+    final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean forceStop = new AtomicBoolean(false);
     private final AtomicLong sentCount = new AtomicLong(0L);
     private final AtomicLong droppedCount = new AtomicLong(0L);

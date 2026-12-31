@@ -3,12 +3,10 @@ package io.byterules.agent.compiler;
 import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.bootstrap.RuleHandler;
 import io.byterules.bootstrap.RuleRegistry;
+import io.byterules.bootstrap.helpers.ReflectHelpers;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Deque;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,6 +25,9 @@ public final class MatchingRuleRegistry implements RuleRegistry {
     private final boolean hasSupertypeMatchers;
     private final boolean hasParamMatchers;
     private final ConcurrentHashMap<String, List<RuleHandler>> resolvedCache;
+    // Intentionally uses an instance WeakHashMap instead of java.lang.ClassValue because ClassValue
+    // attaches computed values strongly to target Class<?>, which would pin RuleHandler instances
+    // and leak retired BundleClassLoaders across hot-reloads.
     private final Map<Class<?>, ConcurrentHashMap<String, List<RuleHandler>>> perClassCaches;
 
     private MatchingRuleRegistry(
@@ -206,30 +207,6 @@ public final class MatchingRuleRegistry implements RuleRegistry {
     }
 
     public static boolean hasSupertype(Class<?> candidate, String supertypeName) {
-        if (candidate == null || supertypeName == null || supertypeName.isEmpty()) {
-            return false;
-        }
-        Deque<Class<?>> queue = new ArrayDeque<>();
-        Set<Class<?>> visited = new HashSet<>();
-        queue.add(candidate);
-        visited.add(candidate);
-
-        while (!queue.isEmpty()) {
-            Class<?> current = queue.poll();
-            if (current.getName().equals(supertypeName)) {
-                return true;
-            }
-            Class<?> superClass = current.getSuperclass();
-            if (superClass != null && visited.add(superClass)) {
-                queue.add(superClass);
-            }
-            Class<?>[] interfaces = current.getInterfaces();
-            for (Class<?> iface : interfaces) {
-                if (visited.add(iface)) {
-                    queue.add(iface);
-                }
-            }
-        }
-        return false;
+        return ReflectHelpers.hasSupertype(candidate, supertypeName);
     }
 }

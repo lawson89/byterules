@@ -72,7 +72,7 @@ class BundleLoaderTest {
         assertEquals(RuleWhen.ENTRY, r1.getWhen());
         assertEquals(RuleMode.TEST, r1.getMode());
         assertEquals(RuleAction.BLOCK, r1.getAction());
-        assertEquals("Rule io.byterules.security.owasp:exact-rule", r1.getEffectiveMessage());
+        assertEquals("Rule violation: io.byterules.security.owasp:exact-rule", r1.getEffectiveMessage());
         assertEquals(HandlerSourceType.JAVA_FILE, r1.getHandlerSource().getType());
         assertEquals(
                 bundleDir.resolve("handlers/SocketGuard.java").toAbsolutePath().normalize(),
@@ -169,13 +169,19 @@ class BundleLoaderTest {
         BundleSet set = loader.loadBundles(Arrays.asList(root, standaloneManifest), false);
         assertEquals(3, set.size());
         assertEquals("io.byterules.a", set.getBundles().get(0).getMetadata().getId());
+        assertTrue(set.getBundles().get(0).getMetadata().isEnabled());
+        assertEquals(1, set.getBundles().get(0).getRules().size());
+        assertEquals(
+                "io.byterules.a:shared-rule-id",
+                set.getBundles().get(0).getRules().get(0).getQualifiedId());
         assertEquals("io.byterules.b", set.getBundles().get(1).getMetadata().getId());
+        assertFalse(set.getBundles().get(1).getMetadata().isEnabled());
         assertEquals("io.byterules.standalone", set.getBundles().get(2).getMetadata().getId());
-
-        // Disabled bundle is excluded from getRules()
-        assertEquals(2, set.getRules().size());
-        assertEquals("io.byterules.a:shared-rule-id", set.getRules().get(0).getQualifiedId());
-        assertEquals("io.byterules.standalone:shared-rule-id", set.getRules().get(1).getQualifiedId());
+        assertTrue(set.getBundles().get(2).getMetadata().isEnabled());
+        assertEquals(1, set.getBundles().get(2).getRules().size());
+        assertEquals(
+                "io.byterules.standalone:shared-rule-id",
+                set.getBundles().get(2).getRules().get(0).getQualifiedId());
 
         // Single bundle directory
         BundleSet single = loader.loadBundles(Collections.singletonList(aBundle), false);

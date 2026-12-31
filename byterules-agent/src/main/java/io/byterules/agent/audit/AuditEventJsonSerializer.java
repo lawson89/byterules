@@ -77,7 +77,6 @@ public final class AuditEventJsonSerializer {
         env.bundleId = null;
         env.ruleId = null;
         env.qualifiedRuleId = null;
-        env.truncated = true;
         return encode(env);
     }
 

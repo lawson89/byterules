@@ -1,7 +1,6 @@
 package io.byterules.agent;
 
 import io.byterules.agent.config.RuleFiles;
-import io.byterules.bootstrap.ByteRulesStatus;
 
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
@@ -11,8 +10,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public final class ByteRulesAgent {
-
-    public static final String ACTIVE_SYSTEM_PROPERTY = ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY;
 
     private static final Logger LOGGER = Logger.getLogger(ByteRulesAgent.class.getName());
     private static final String BOOTSTRAP_PROBE_CLASS = "io.byterules.bootstrap.RuleDispatcher";
@@ -60,29 +57,7 @@ public final class ByteRulesAgent {
 
         synchronized (INIT_LOCK) {
             if (activeRuntime != null) {
-                if (activeRuntime.getReloadPolicy() == ReloadPolicy.NONE) {
-                    LOGGER.log(
-                            Level.WARNING,
-                            "ByteRules agent reload/reconfiguration via {0} rejected: reload policy is NONE",
-                            mode);
-                    return;
-                }
-                ReloadPolicy currentPolicy = activeRuntime.getReloadPolicy();
-                if ((agentArgs == null || agentArgs.trim().isEmpty())
-                        && (currentPolicy == ReloadPolicy.MANUAL || currentPolicy == ReloadPolicy.WATCH)) {
-                    LOGGER.log(
-                            Level.INFO,
-                            "ByteRules agent already initialized ({0}); reloading existing bundles under reload={1}",
-                            new Object[]{mode, currentPolicy});
-                    activeRuntime.reloadExistingBundles();
-                    return;
-                }
-                AgentConfig config = AgentConfig.parse(agentArgs);
-                LOGGER.log(
-                        Level.INFO,
-                        "ByteRules agent already initialized ({0}); reloading/reconfiguring rules",
-                        mode);
-                activeRuntime.reconfigureOrReload(config);
+                activeRuntime.handleReattach(agentArgs, mode);
                 return;
             }
 

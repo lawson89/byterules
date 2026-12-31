@@ -129,10 +129,11 @@ public final class AgentConfig {
                     + BUNDLES_SYSTEM_PROPERTY + "=...)");
         }
 
-        Set<Path> resolved = new LinkedHashSet<>();
+        List<Path> rawPaths = new ArrayList<>();
         for (String rawPath : rawBundlePaths) {
-            resolved.add(Paths.get(rawPath).toAbsolutePath().normalize());
+            rawPaths.add(Paths.get(rawPath));
         }
+        Set<Path> resolved = new LinkedHashSet<>(RuleFiles.normalizeBundlePaths(rawPaths));
         return new AgentConfig(
                 new ArrayList<>(resolved),
                 reloadPolicy,

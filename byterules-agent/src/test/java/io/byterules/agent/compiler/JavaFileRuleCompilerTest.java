@@ -249,6 +249,55 @@ class JavaFileRuleCompilerTest {
     }
 
     @Test
+    void rejectsCrossPackageSameNameHandlerAndAddsBundleContextOnMultiRuleCompileError(@TempDir Path tempDir)
+            throws Exception {
+        Path pkgA = Files.createDirectories(tempDir.resolve("handlers/pkgA"));
+        Path pkgB = Files.createDirectories(tempDir.resolve("handlers/pkgB"));
+        Path guardA = pkgA.resolve("Guard.java");
+        Path guardB = pkgB.resolve("Guard.java");
+        Files.write(guardA, String.join("\n",
+                "package pkgA;",
+                "import io.byterules.bootstrap.AbstractRuleHandler;",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "public class Guard extends AbstractRuleHandler {",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        audit(ctx, \"a\");",
+                "    }",
+                "}").getBytes(StandardCharsets.UTF_8));
+        Files.write(guardB, String.join("\n",
+                "package pkgB;",
+                "public class Guard {",
+                "    public static void noop() {}",
+                "}").getBytes(StandardCharsets.UTF_8));
+
+        RuleDefinition ruleA = new RuleDefinition(
+                "strict", "a", true, SAMPLE_TARGET, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "m1", HandlerSource.javaFile("handlers/pkgA/Guard.java", guardA));
+        RuleDefinition ruleB = new RuleDefinition(
+                "strict", "b", true, SAMPLE_TARGET, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
+                "m2", HandlerSource.javaFile("handlers/pkgB/Guard.java", guardB));
+
+        RuleCompilationException mismatchEx = assertThrows(
+                RuleCompilationException.class,
+                () -> compiler.compileBundle(
+                        tempDir, Arrays.asList(ruleA, ruleB), Collections.<Path>emptySet(), null));
+        assertTrue(mismatchEx.getMessage().contains("pkgB.Guard"), mismatchEx.getMessage());
+
+        // Broken syntax in a multi-rule bundle preserves bundle context and Janino File '...' diagnostic
+        Files.write(guardB, String.join("\n",
+                "package pkgB;",
+                "public class Guard { broken syntax !!! }").getBytes(StandardCharsets.UTF_8));
+        RuleCompilationException syntaxEx = assertThrows(
+                RuleCompilationException.class,
+                () -> compiler.compileBundle(
+                        tempDir, Arrays.asList(ruleA, ruleB), Collections.<Path>emptySet(), null));
+        assertTrue(syntaxEx.getMessage().contains("strict"), syntaxEx.getMessage());
+        assertTrue(syntaxEx.getMessage().contains(tempDir.toAbsolutePath().normalize().toString()),
+                syntaxEx.getMessage());
+        assertTrue(syntaxEx.getMessage().contains("File '"), syntaxEx.getMessage());
+    }
+
+    @Test
     void extractsPackageNameIgnoringLeadingCommentsAndBom() {
         assertEquals("com.real.pkg", JavaFileRuleCompiler.extractPackageName(
                 "/* package fake.block; */\npackage com.real.pkg;\npublic class A {}"));
