@@ -142,5 +142,11 @@
                 <module>byterules-studio</module>
             </modules>
         </profile>
+        <profile>
+            <id>benchmarks</id>
+            <modules>
+                <module>byterules-benchmarks</module>
+            </modules>
+        </profile>
     </profiles>
 </project>

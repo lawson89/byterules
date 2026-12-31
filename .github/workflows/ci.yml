@@ -43,6 +43,9 @@ jobs:
       - name: Test and package opt-in Studio module
         run: mvn -B -Pstudio -pl byterules-studio -am package
 
+      - name: Test and package opt-in JMH benchmarks module
+        run: mvn -B -Pbenchmarks -pl byterules-benchmarks -am package
+
       - name: Upload Surefire & Failsafe reports on failure
         if: failure()
         uses: actions/upload-artifact@v7

@@ -66,9 +66,38 @@ See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for
 - **Allocation-free JEXL & bounded helper caches:** JEXL invocation contexts expose `self`, `args`, `ret`, `thrown`, `user`, `rule`, and helper bindings directly without per-call `HashMap` allocation; regex pattern caches are bounded, and IPv4/IPv6 CIDR checks run without DNS lookups.
 - **Delta class retransformation on hot reload:** Reloading a bundle swaps the active rule registry atomically and only retransforms classes whose target matchers or phases actually changed.
 
+### Representative JMH Microbenchmark Measurements
+
+Reproducible JMH 1.37 benchmarks live in the opt-in [`byterules-benchmarks/`](byterules-benchmarks/README.md) module (`-Pbenchmarks`):
+
+```bash
+mvn -B -Pbenchmarks -pl byterules-benchmarks -am package
+java -jar byterules-benchmarks/target/benchmarks.jar
+java -jar byterules-benchmarks/target/benchmarks.jar -prof gc
+```
+
+Quick forked-JVM verification pass (`-wi 1 -i 2 -r 250ms -w 250ms -f 1 -prof gc`, OpenJDK 25.0.4+7-LTS, Linux x86_64):
+
+| Benchmark | Latency (`ns/op`) | Alloc (`B/op`) |
+| :--- | ---: | ---: |
+| `InstrumentationDispatchBenchmark.baselineUninstrumented` | 0.54 | ~0 |
+| `InstrumentationDispatchBenchmark.instrumentedEmptyRegistry` | 0.95 | ~0 |
+| `InstrumentationDispatchBenchmark.instrumentedUnmatchedTargetKey` | 79.23 | 176 |
+| `InstrumentationDispatchBenchmark.instrumentedMatchedJavaHandler` | 117.81 | 200 |
+| `InstrumentationDispatchBenchmark.instrumentedMatchedJexlHandler` | 375.08 | 584 |
+| `RegistryLookupBenchmark.tier1ExactClassHit` (1T / 8T) | 43.34 / 77.81 | 80 |
+| `RegistryLookupBenchmark.tier2ParamsDescriptorHit` (1T / 8T) | 57.51 / 127.80 | 184 |
+| `RegistryLookupBenchmark.tier3SupertypeHit` (1T / 8T) | 74.54 / 815.39 | 232 |
+| `HandlerAndAuditExecutionBenchmark.janinoJavaPassThrough` | 89.89 | 152 |
+| `HandlerAndAuditExecutionBenchmark.janinoJavaAuditEmit` | 158.27 | 216 |
+| `HandlerAndAuditExecutionBenchmark.jexlExpressionPassThrough` | 348.80 | 512 |
+| `HandlerAndAuditExecutionBenchmark.udpAuditSinkEnqueueAndLoopbackSend` | 27.32 | 6.6 |
+
+*Numbers vary by CPU, JVM version, and warmup duration; treat these as quick-pass reference points and run the full default JMH configuration (`java -jar byterules-benchmarks/target/benchmarks.jar`) for regression comparisons.*
+
 ## Architecture & Project Structure
 
-ByteRules is organized as a two-module Maven build targeting Java 8 (`--release 8`), plus opt-in `byterules-studio` (desktop companion) and `examples/byterules-demo` modules, and a JSON Schema for editor support:
+ByteRules is organized as a two-module Maven build targeting Java 8 (`--release 8`), plus opt-in `byterules-studio` (desktop companion), `byterules-benchmarks` (JMH microbenchmarks), and `examples/byterules-demo` modules, and a JSON Schema for editor support:
 
 ```text
 byterules/
@@ -83,6 +112,7 @@ byterules/
 │       ├── runtime/                      # Phase-aware Byte Buddy engine, advice classes, and atomic reload manager
 │       └── watch/                        # .reload trigger file watcher
 ├── byterules-studio/                     # Opt-in (-Pstudio) Swing + FlatLaf desktop companion
+├── byterules-benchmarks/                 # Opt-in (-Pbenchmarks) JMH microbenchmark suite
 ├── examples/byterules-demo/              # Opt-in (-Pdemo) vulnerable web app & starter bundles
 ├── bundles/spring-boot-4-jdbc-audit/     # Reference Spring Boot 4 / JDBC audit bundle
 └── schemas/bundle.schema.json            # JSON Schema (Draft-07) for bundle.toml IDE autocomplete
@@ -91,6 +121,7 @@ byterules/
 - **`byterules-bootstrap`**: Zero-dependency runtime SPI automatically appended to the Bootstrap ClassLoader so instrumented JDK and application classes can invoke rule dispatch, context, and status APIs without classloader leaks.
 - **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) providing phase-aware instrumentation (entry-only, exit-only, or entry+exit advice per matched method), tiered cached target resolution, and atomic bundle reloads.
 - **`byterules-studio`**: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion featuring the Bundle Explorer, Rule Authoring Workbench, Scaffolding Wizards (`New Bundle` / `New Rule`), In-Process Dry-Run Tester, and Live Loopback UDP Audit Viewer.
+- **`byterules-benchmarks`**: Opt-in (`-Pbenchmarks`) JMH 1.37 microbenchmark suite measuring instrumentation dispatch, 3-tier `MatchingRuleRegistry` lookup/contention, Janino/JEXL handler execution, and loopback UDP audit overhead, with an in-process JUnit 5 smoke test.
 - **`examples/byterules-demo`**: Interactive demo application with starter `jvm-security`, `app-policies`, and `test-rules` bundles.
 
 ### ByteRules Studio (Optional Desktop Companion)
