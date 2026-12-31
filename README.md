@@ -104,6 +104,47 @@ java -jar byterules-studio/target/byterules-studio-0.1.0.jar --bundles examples/
 
 See [byterules-studio/README.md](byterules-studio/README.md) for full details on pairing Studio with `-javaagent:byterules-agent.jar=bundles=...,auditUdpPort=41234`.
 
+## Rule Lifecycle (How ByteRules Works)
+
+```text
++-----------------------------------------------------------------------------+
+|  1. Startup & Discovery                                                     |
+|  ByteRulesAgent.premain / agentmain -> AgentConfig -> Bootstrap Injection   |
+|  -> BundleLoader.loadBundles (bundle.toml / dir / sorted child dirs)        |
++-----------------------------------------------------------------------------+
+                                      |
+                                      v
++-----------------------------------------------------------------------------+
+|  2. Validation, Compilation & 3-Tier Registry                               |
+|  TEST-mode gating -> Janino (.java -> disposable BundleClassLoader)         |
+|  & JEXL 3 (RESTRICTED + jexl_allow + static var check)                      |
+|  -> MatchingRuleRegistry (phase-partitioned: exact / params / WeakHashMap)  |
++-----------------------------------------------------------------------------+
+                                      |
+                                      v
++-----------------------------------------------------------------------------+
+|  3. Phase-Aware Byte Buddy & Atomic Hot-Reload                              |
+|  DynamicRuleManager.reload -> volatile setRegistry() swap                   |
+|  -> minimal entry/exit Advice + @TargetKey LDC constant folding             |
+|  -> delta-only class retransformation (0 classes on logic-only reload)      |
++-----------------------------------------------------------------------------+
+                                      |
+                                      v
++-----------------------------------------------------------------------------+
+|  4. Zero-Alloc Fast-Path Runtime Dispatch & Observability                   |
+|  RuleDispatcher: empty/re-entrancy & phase check -> InvocationContext       |
+|  -> AUDIT (fail-open) / BLOCK (RuleBlockedException) / INJECT (return)      |
+|  -> DispatchingAuditSink (stderr + 127.0.0.1 UDP JSON) & LongAdder metrics  |
++-----------------------------------------------------------------------------+
+```
+
+- **1. Startup & Discovery:** `ByteRulesAgent` parses `AgentConfig`, injects the embedded `/META-INF/byterules-bootstrap.jar` into the Bootstrap ClassLoader so JDK and application classes share one zero-dependency runtime SPI, and resolves bundles via `BundleLoader` with unique IDs and `toRealPath()` symlink containment.
+- **2. Compilation & 3-Tier Registry:** Disabled bundles/rules and non-enabled `TEST`-mode rules are filtered before compiling active `.java` handlers with Janino (into a disposable `BundleClassLoader`) and JEXL rules under `JexlPermissions.RESTRICTED`, then indexed into a phase-partitioned 3-tier `MatchingRuleRegistry` (`exact` → `params` → GC-safe `WeakHashMap` for `supertype`).
+- **3. Phase-Aware Attachment & Hot-Reload:** `ByteBuddyInstrumentationEngine` attaches only the entry or exit advice required per matched method with compile-time `@TargetKey` constant folding; `DynamicRuleManager.reload()` swaps the `volatile` registry atomically and retransforms only delta classes (zero retransformations for logic-only edits).
+- **4. Runtime Dispatch & Observability:** `RuleDispatcher` short-circuits before allocating `InvocationContext` when the registry is empty, re-entrant, or has no handlers for the active phase; enforces `AUDIT` fail-open vs. `BLOCK`/`INJECT` fail-closed semantics; and reports telemetry via `LongAdder` counters in `ByteRulesStatus` plus `DispatchingAuditSink` (including strictly loopback `127.0.0.1` `UdpAuditSink`).
+
+For the full **Mermaid architectural flowchart**, exact class/method references, constants, and failure-isolation semantics, see [`docs/rule-lifecycle.md`](docs/rule-lifecycle.md).
+
 ## Rule Bundles (`bundle.toml`)
 
 Every deployable set of rules is a self-contained **Rules Bundle** directory with a `bundle.toml` manifest, optional `.svg`/`.png` icon, and optional `handlers/` and `scripts/` subdirectories:
@@ -518,6 +559,7 @@ For interactive exploration, diagnostics, and dry-run testing, open your bundle 
 
 ## Community & Documentation
 
+- [`docs/rule-lifecycle.md`](docs/rule-lifecycle.md) — End-to-end rule lifecycle diagram and runtime architecture deep dive
 - [`CHANGELOG.md`](CHANGELOG.md) — Release history and notable changes
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — Development setup, conventions, and PR checklist
 - [`SECURITY.md`](SECURITY.md) — Security model and vulnerability reporting
