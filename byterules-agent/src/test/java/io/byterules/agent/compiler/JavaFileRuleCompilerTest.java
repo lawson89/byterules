@@ -146,7 +146,8 @@ class JavaFileRuleCompilerTest {
         RuleDefinition auditRule = new RuleDefinition(
                 "sec", "guard", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
                 "default msg", HandlerSource.javaFile("MetaAwareGuard.java", javaFile));
-        RuleHandler auditHandler = compiler.compile(auditRule, null);
+        RuleHandler auditHandler = compiler.compileFile(
+                javaFile, auditRule.getWhen(), auditRule.toRuleMetadata(), null);
         List<String> audits = new ArrayList<>();
         RuleDispatcher.invokeEnter(
                 auditHandler,
@@ -159,7 +160,8 @@ class JavaFileRuleCompilerTest {
         RuleDefinition blockRule = new RuleDefinition(
                 "sec", "guard", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK,
                 "default msg", HandlerSource.javaFile("MetaAwareGuard.java", javaFile));
-        RuleHandler blockHandler = compiler.compile(blockRule, null);
+        RuleHandler blockHandler = compiler.compileFile(
+                javaFile, blockRule.getWhen(), blockRule.toRuleMetadata(), null);
         audits.clear();
         RuleBlockedException ex = assertThrows(RuleBlockedException.class, () ->
                 RuleDispatcher.invokeEnter(

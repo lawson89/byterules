@@ -103,9 +103,9 @@ byterules/
 │       │   ├── runtime/
 │       │   │   ├── ByteBuddyInstrumentationEngine.java # Phase-aware transformer & delta retransformation
 │       │   │   ├── DynamicRuleManager.java   # Atomic reload, status publishing, & rollback on failure
-│       │   │   ├── ConstructorAdvice.java / ConstructorExitAdvice.java
-│       │   │   ├── MethodEntryAdvice.java / VoidMethodAdvice.java / VoidMethodExitAdvice.java
-│       │   │   ├── NonVoidMethodAdvice.java / NonVoidMethodExitAdvice.java
+│       │   │   ├── ConstructorExitAdvice.java
+│       │   │   ├── MethodEntryAdvice.java / VoidMethodExitAdvice.java
+│       │   │   ├── NonVoidMethodExitAdvice.java
 │       │   │   └── TargetKey.java / TargetKeyOffsetMapping.java
 │       │   ├── watch/
 │       │   │   └── ReloadTriggerWatcher.java # Polls .reload trigger files at configured bundle roots
@@ -468,7 +468,6 @@ Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`. Supported a
 - `pollMs=<ms>` *(default `1000`)*: Positive `.reload` trigger-file polling interval in milliseconds.
 - `auditUdpPort=<1..65535|off|none>` *(default `off`)*: Opt-in local UDP audit tap port. When set to `1..65535`, the agent streams compact UTF-8 JSON `AuditEvent` envelopes strictly to `127.0.0.1:<port>` on a non-blocking daemon thread alongside `stderr` or any application-configured `AuditSink`.
 - `auditAppName=<name>` *(optional)*: Application label included in UDP JSON audit envelopes (defaults to the main class/command token from `sun.java.command`).
-- `watch=true|false`: Backwards-compatible alias (`watch=true` -> `reload=watch`, `watch=false` -> `reload=manual`; cannot be combined with `reload=`).
 
 **Recommended Deployment Profiles:**
 

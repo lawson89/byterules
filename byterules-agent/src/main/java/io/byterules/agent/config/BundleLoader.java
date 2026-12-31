@@ -435,18 +435,10 @@ public final class BundleLoader {
         if (hasClass) {
             classes.add(requireNonBlankString(table, "class", ruleLabel));
         } else if (hasClasses) {
-            TomlArray arr = table.getArray("classes");
-            if (arr == null || arr.isEmpty()) {
+            classes.addAll(parseStringArray(table, "classes", ruleLabel));
+            if (classes.isEmpty()) {
                 throw new RuleConfigException(
                         "Key 'classes' must be a non-empty array of strings in " + ruleLabel);
-            }
-            for (int i = 0; i < arr.size(); i++) {
-                String cls = arr.getString(i);
-                if (cls == null || cls.trim().isEmpty()) {
-                    throw new RuleConfigException(
-                            "Element classes[" + i + "] must be a non-blank string in " + ruleLabel);
-                }
-                classes.add(cls.trim());
             }
         }
 
@@ -497,21 +489,7 @@ public final class BundleLoader {
 
         List<String> params = null;
         if (table.contains("params")) {
-            Object rawParams = table.get("params");
-            if (!(rawParams instanceof TomlArray)) {
-                throw new RuleConfigException(
-                        "Key 'params' must be an array of strings in " + ruleLabel);
-            }
-            TomlArray arr = (TomlArray) rawParams;
-            params = new ArrayList<>();
-            for (int i = 0; i < arr.size(); i++) {
-                Object elem = arr.get(i);
-                if (!(elem instanceof String) || ((String) elem).trim().isEmpty()) {
-                    throw new RuleConfigException(
-                            "Element params[" + i + "] must be a non-blank string in " + ruleLabel);
-                }
-                params.add(((String) elem).trim());
-            }
+            params = parseStringArray(table, "params", ruleLabel);
         }
         return new TargetMatcherSpec(classes, supertype, classRegex, classRegexPattern, methods, params);
     }
@@ -697,18 +675,19 @@ public final class BundleLoader {
         if (!table.contains(key)) {
             return Collections.emptyList();
         }
-        TomlArray arr = table.getArray(key);
-        if (arr == null) {
+        Object raw = table.get(key);
+        if (!(raw instanceof TomlArray)) {
             throw new RuleConfigException("Key '" + key + "' must be an array of strings in " + label);
         }
-        List<String> values = new ArrayList<>();
+        TomlArray arr = (TomlArray) raw;
+        List<String> values = new ArrayList<>(arr.size());
         for (int i = 0; i < arr.size(); i++) {
-            String item = arr.getString(i);
-            if (item == null || item.trim().isEmpty()) {
+            Object elem = arr.get(i);
+            if (!(elem instanceof String) || ((String) elem).trim().isEmpty()) {
                 throw new RuleConfigException(
                         "Element " + key + "[" + i + "] must be a non-blank string in " + label);
             }
-            values.add(item.trim());
+            values.add(((String) elem).trim());
         }
         return values;
     }

@@ -70,5 +70,9 @@ public final class TestTargets {
         public String process(String input, int count) {
             return "two:" + input + ":" + count;
         }
+
+        public String fail(String message) {
+            throw new IllegalStateException(message);
+        }
     }
 }

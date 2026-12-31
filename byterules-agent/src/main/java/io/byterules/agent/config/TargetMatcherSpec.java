@@ -93,10 +93,6 @@ public final class TargetMatcherSpec {
         return classRegexPattern;
     }
 
-    public String getMethod() {
-        return methods.get(0);
-    }
-
     public List<String> getMethods() {
         return methods;
     }
@@ -123,10 +119,6 @@ public final class TargetMatcherSpec {
 
     public boolean hasParams() {
         return params != null;
-    }
-
-    public boolean isConstructor() {
-        return methods.size() == 1 && "<init>".equals(methods.get(0));
     }
 
     public boolean hasConstructor() {

@@ -36,6 +36,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -67,9 +68,6 @@ final class ByteBuddyInstrumentationEngine {
     private static final Advice VOID_EXIT_ADVICE = bindAdvice(VoidMethodExitAdvice.class);
     private static final Advice NON_VOID_EXIT_ADVICE = bindAdvice(NonVoidMethodExitAdvice.class);
     private static final Advice CTOR_EXIT_ADVICE = bindAdvice(ConstructorExitAdvice.class);
-    private static final Advice VOID_BOTH_ADVICE = bindAdvice(VoidMethodAdvice.class);
-    private static final Advice NON_VOID_BOTH_ADVICE = bindAdvice(NonVoidMethodAdvice.class);
-    private static final Advice CTOR_BOTH_ADVICE = bindAdvice(ConstructorAdvice.class);
 
     private static Advice bindAdvice(Class<?> adviceClass) {
         return Advice.withCustomMapping()
@@ -217,30 +215,20 @@ final class ByteBuddyInstrumentationEngine {
                         return builder;
                     }
 
-                    boolean hasEntryOnly = false;
-                    boolean hasExitOnlyMethod = false;
-                    boolean hasExitOnlyCtor = false;
-                    boolean hasBothMethod = false;
-                    boolean hasBothCtor = false;
+                    boolean hasEntry = false;
+                    boolean hasMethodExit = false;
+                    boolean hasCtorExit = false;
                     for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : matchingEntries) {
                         RuleWhen w = entry.getValue();
-                        boolean hasCtor = entry.getKey().hasConstructor();
-                        boolean hasMethod = entry.getKey().hasNonConstructorMethod();
-                        if (w == RuleWhen.ENTRY) {
-                            hasEntryOnly = true;
-                        } else if (w == RuleWhen.EXIT) {
-                            if (hasCtor) {
-                                hasExitOnlyCtor = true;
+                        if (w.isEntry()) {
+                            hasEntry = true;
+                        }
+                        if (w.isExit()) {
+                            if (entry.getKey().hasNonConstructorMethod()) {
+                                hasMethodExit = true;
                             }
-                            if (hasMethod) {
-                                hasExitOnlyMethod = true;
-                            }
-                        } else if (w == RuleWhen.BOTH) {
-                            if (hasCtor) {
-                                hasBothCtor = true;
-                            }
-                            if (hasMethod) {
-                                hasBothMethod = true;
+                            if (entry.getKey().hasConstructor()) {
+                                hasCtorExit = true;
                             }
                         }
                     }
@@ -250,39 +238,24 @@ final class ByteBuddyInstrumentationEngine {
                             .and(ElementMatchers.not(ElementMatchers.isNative()));
 
                     DynamicType.Builder<?> current = builder;
-                    if (hasEntryOnly) {
+                    if (hasEntry) {
                         current = current.visit(METHOD_ENTRY_ADVICE.on(eligible
-                                .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.ENTRY)));
+                                .and(md -> isEntryPhase(resolveMethodPhase(md, matchingEntries)))));
                     }
-                    if (hasExitOnlyMethod) {
+                    if (hasMethodExit) {
                         current = current.visit(VOID_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isMethod())
                                 .and(ElementMatchers.returns(void.class))
-                                .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.EXIT)));
+                                .and(md -> isExitPhase(resolveMethodPhase(md, matchingEntries)))));
                         current = current.visit(NON_VOID_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isMethod())
                                 .and(ElementMatchers.not(ElementMatchers.returns(void.class)))
-                                .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.EXIT)));
+                                .and(md -> isExitPhase(resolveMethodPhase(md, matchingEntries)))));
                     }
-                    if (hasExitOnlyCtor) {
+                    if (hasCtorExit) {
                         current = current.visit(CTOR_EXIT_ADVICE.on(eligible
                                 .and(ElementMatchers.isConstructor())
-                                .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.EXIT)));
-                    }
-                    if (hasBothMethod || (hasEntryOnly && hasExitOnlyMethod)) {
-                        current = current.visit(VOID_BOTH_ADVICE.on(eligible
-                                .and(ElementMatchers.isMethod())
-                                .and(ElementMatchers.returns(void.class))
-                                .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.BOTH)));
-                        current = current.visit(NON_VOID_BOTH_ADVICE.on(eligible
-                                .and(ElementMatchers.isMethod())
-                                .and(ElementMatchers.not(ElementMatchers.returns(void.class)))
-                                .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.BOTH)));
-                    }
-                    if (hasBothCtor || (hasEntryOnly && hasExitOnlyCtor)) {
-                        current = current.visit(CTOR_BOTH_ADVICE.on(eligible
-                                .and(ElementMatchers.isConstructor())
-                                .and(md -> resolveMethodPhase(md, matchingEntries) == RuleWhen.BOTH)));
+                                .and(md -> isExitPhase(resolveMethodPhase(md, matchingEntries)))));
                     }
                     return current;
                 })
@@ -358,20 +331,37 @@ final class ByteBuddyInstrumentationEngine {
         return RuleWhen.BOTH;
     }
 
+    private static boolean isEntryPhase(RuleWhen phase) {
+        return phase != null && phase.isEntry();
+    }
+
+    private static boolean isExitPhase(RuleWhen phase) {
+        return phase != null && phase.isExit();
+    }
+
     private static RuleWhen resolveMethodPhase(
             MethodDescription methodDesc,
             List<Map.Entry<TargetMatcherSpec, RuleWhen>> matchingEntries) {
-        String internalName = methodDesc.getInternalName();
+        return resolvePhase(
+                methodDesc.getInternalName(),
+                () -> extractParamTypeNames(methodDesc),
+                matchingEntries);
+    }
+
+    private static RuleWhen resolvePhase(
+            String methodName,
+            Supplier<List<String>> paramTypesSupplier,
+            List<Map.Entry<TargetMatcherSpec, RuleWhen>> entries) {
         List<String> actualParams = null;
         RuleWhen combined = null;
-        for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : matchingEntries) {
+        for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : entries) {
             TargetMatcherSpec spec = entry.getKey();
-            if (!spec.matchesMethod(internalName)) {
+            if (!spec.matchesMethod(methodName)) {
                 continue;
             }
             if (spec.hasParams()) {
                 if (actualParams == null) {
-                    actualParams = extractParamTypeNames(methodDesc);
+                    actualParams = paramTypesSupplier.get();
                 }
                 if (!spec.matchesParameters(actualParams)) {
                     continue;
@@ -410,16 +400,22 @@ final class ByteBuddyInstrumentationEngine {
                 if (Modifier.isAbstract(modifiers) || Modifier.isNative(modifiers)) {
                     continue;
                 }
-                List<String> paramTypes = toTypeNames(method.getParameterTypes());
-                RuleWhen phase = resolveReflectivePhase(method.getName(), paramTypes, entries);
+                RuleWhen phase = resolvePhase(
+                        method.getName(),
+                        () -> toTypeNames(method.getParameterTypes()),
+                        entries);
                 if (phase != null) {
+                    List<String> paramTypes = toTypeNames(method.getParameterTypes());
                     matched.add(method.getName() + "(" + String.join(",", paramTypes) + "):" + phase.name());
                 }
             }
             for (Constructor<?> ctor : clazz.getDeclaredConstructors()) {
-                List<String> paramTypes = toTypeNames(ctor.getParameterTypes());
-                RuleWhen phase = resolveReflectivePhase("<init>", paramTypes, entries);
+                RuleWhen phase = resolvePhase(
+                        "<init>",
+                        () -> toTypeNames(ctor.getParameterTypes()),
+                        entries);
                 if (phase != null) {
+                    List<String> paramTypes = toTypeNames(ctor.getParameterTypes());
                     matched.add("<init>(" + String.join(",", paramTypes) + "):" + phase.name());
                 }
             }
@@ -443,27 +439,6 @@ final class ByteBuddyInstrumentationEngine {
             names.add(paramType.getTypeName());
         }
         return names;
-    }
-
-    private static RuleWhen resolveReflectivePhase(
-            String methodName,
-            List<String> paramTypes,
-            List<Map.Entry<TargetMatcherSpec, RuleWhen>> entries) {
-        RuleWhen combined = null;
-        for (Map.Entry<TargetMatcherSpec, RuleWhen> entry : entries) {
-            TargetMatcherSpec spec = entry.getKey();
-            if (!spec.matchesMethod(methodName)) {
-                continue;
-            }
-            if (spec.hasParams() && !spec.matchesParameters(paramTypes)) {
-                continue;
-            }
-            combined = combineWhen(combined, entry.getValue());
-            if (combined == RuleWhen.BOTH) {
-                break;
-            }
-        }
-        return combined;
     }
 
     private static ElementMatcher.Junction<TypeDescription> buildCombinedTypeMatcher(
@@ -505,14 +480,7 @@ final class ByteBuddyInstrumentationEngine {
     }
 
     static ElementMatcher.Junction<TypeDescription> createIgnoreMatcher() {
-        ElementMatcher.Junction<TypeDescription> matcher = ElementMatchers.isSynthetic();
-        for (String prefix : IGNORED_PACKAGE_PREFIXES) {
-            matcher = matcher.or(ElementMatchers.nameStartsWith(prefix));
-        }
-        for (String substring : IGNORED_NAME_SUBSTRINGS) {
-            matcher = matcher.or(ElementMatchers.nameContains(substring));
-        }
-        return matcher;
+        return ElementMatchers.isSynthetic().or(td -> isIgnoredTypeName(td.getName()));
     }
 
     private static boolean isIgnoredClass(Class<?> clazz) {

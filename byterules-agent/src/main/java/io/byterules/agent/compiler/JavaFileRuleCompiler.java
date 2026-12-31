@@ -39,30 +39,6 @@ public final class JavaFileRuleCompiler {
     public JavaFileRuleCompiler() {
     }
 
-    public RuleHandler compile(RuleDefinition rule, ClassLoader parentClassLoader) {
-        if (rule == null) {
-            throw new RuleCompilationException("RuleDefinition must not be null");
-        }
-        HandlerSource source = rule.getHandlerSource();
-        if (source.getType() != HandlerSourceType.JAVA_FILE) {
-            throw new RuleCompilationException(
-                    "Rule '" + rule.getQualifiedId() + "' is not a JAVA_FILE handler: " + source.getType());
-        }
-        Path javaFile = source.getResolvedPath();
-        if (javaFile == null) {
-            throw new RuleCompilationException(
-                    "Rule '" + rule.getQualifiedId() + "' has no resolved path for handler: " + source.getRawValue());
-        }
-        RuleMetadata metadata = rule.toRuleMetadata();
-        try {
-            return compileFile(javaFile, rule.getWhen(), metadata, parentClassLoader);
-        } catch (RuleCompilationException e) {
-            throw new RuleCompilationException(
-                    "Failed to compile handler for rule '" + rule.getQualifiedId() + "': " + e.getMessage(),
-                    e);
-        }
-    }
-
     public Map<String, RuleHandler> compileBundle(
             Path bundleBaseDirectory,
             List<RuleDefinition> javaRules,

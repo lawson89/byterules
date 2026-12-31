@@ -54,7 +54,7 @@ class BundleLoaderTest {
         assertEquals("https://byterules.io/bundles/owasp", meta.getUrl());
         assertEquals("https://github.com/byterules/bundles", meta.getRepository());
         assertEquals("icon.svg", meta.getIcon());
-        assertEquals(iconFile.toAbsolutePath().normalize(), meta.getIconPath());
+        assertEquals(iconFile.toAbsolutePath().normalize(), meta.findIconPath().orElse(null));
         assertTrue(meta.findIconPath().isPresent());
         assertTrue(meta.isEnabled());
         assertEquals(RuleMode.TEST, meta.getDefaultMode());
@@ -170,8 +170,7 @@ class BundleLoaderTest {
         assertEquals("io.byterules.b", set.getBundles().get(1).getMetadata().getId());
         assertEquals("io.byterules.standalone", set.getBundles().get(2).getMetadata().getId());
 
-        // Disabled bundle is excluded from getEnabledBundles() and getRules()
-        assertEquals(2, set.getEnabledBundles().size());
+        // Disabled bundle is excluded from getRules()
         assertEquals(2, set.getRules().size());
         assertEquals("io.byterules.a:shared-rule-id", set.getRules().get(0).getQualifiedId());
         assertEquals("io.byterules.standalone:shared-rule-id", set.getRules().get(1).getQualifiedId());
@@ -209,7 +208,7 @@ class BundleLoaderTest {
                 "version = '1.0.0'",
                 "icon = 'badge.PNG'"
         ), tempDir, false);
-        assertEquals(pngIcon.toAbsolutePath().normalize(), validPng.getMetadata().getIconPath());
+        assertEquals(pngIcon.toAbsolutePath().normalize(), validPng.getMetadata().findIconPath().orElse(null));
 
         RuleConfigException missingIcon = assertThrows(RuleConfigException.class, () -> loader.parseBundle(String.join("\n",
                 "[bundle]",
@@ -375,6 +374,10 @@ class BundleLoaderTest {
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
                         "[[rules]]", "id = 'unknown'", "classes = ['A']", "method = 'm'", "expr = 'true'", "extra_key = 123"
                 ), "Unknown key 'extra_key'"),
+                Arguments.of("classes contains non-string element", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'bad-classes'", "classes = [123]", "method = 'm'", "expr = 'true'"
+                ), "Element classes[0] must be a non-blank string"),
                 Arguments.of("params not an array", String.join("\n",
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
                         "[[rules]]", "id = 'bad-params'", "classes = ['A']", "method = 'm'", "params = 'java.lang.String'", "expr = 'true'"
@@ -434,12 +437,12 @@ class BundleLoaderTest {
         TargetMatcherSpec zeroArg = bundle.getRules().get(0).getTarget();
         assertTrue(zeroArg.hasParams());
         assertTrue(zeroArg.getParams().isEmpty());
-        assertFalse(zeroArg.isConstructor());
+        assertFalse(zeroArg.hasConstructor());
         assertTrue(zeroArg.matchesParameters(java.util.Collections.emptyList()));
         assertFalse(zeroArg.matchesParameters(java.util.Collections.singletonList("int")));
 
         TargetMatcherSpec ctor = bundle.getRules().get(1).getTarget();
-        assertTrue(ctor.isConstructor());
+        assertTrue(ctor.hasConstructor());
         assertTrue(ctor.matchesParameters(java.util.Arrays.asList("java.lang.String", "int")));
         assertFalse(ctor.matchesParameters(java.util.Arrays.asList("int", "int")));
     }
@@ -468,7 +471,7 @@ class BundleLoaderTest {
         TargetMatcherSpec target = bundle.getRules().get(0).getTarget();
         assertEquals(Collections.singletonList("com.example.SqlSvc"), target.getClasses());
         assertEquals(Arrays.asList("execute", "executeQuery", "executeUpdate"), target.getMethods());
-        assertEquals("execute", target.getMethod());
+        assertEquals("execute", target.getMethods().get(0));
         assertTrue(target.matchesMethod("executeQuery"));
         assertFalse(target.matchesMethod("other"));
     }

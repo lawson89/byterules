@@ -1,8 +1,8 @@
 package io.byterules.agent;
 
+import io.byterules.agent.config.RuleFiles;
 import io.byterules.agent.watch.ReloadTriggerWatcher;
 
-import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -10,8 +10,8 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 public final class AgentConfig {
 
@@ -53,9 +53,6 @@ public final class AgentConfig {
         List<String> rawBundlePaths = new ArrayList<>();
         ReloadPolicy reloadPolicy = ReloadPolicy.WATCH;
         boolean reloadPolicyExplicit = false;
-        boolean reloadSpecified = false;
-        boolean watchSpecified = false;
-        boolean watchValue = true;
         long pollMs = ReloadTriggerWatcher.DEFAULT_POLL_MS;
         boolean pollMillisExplicit = false;
         int auditUdpPort = NO_AUDIT_UDP_PORT;
@@ -66,7 +63,7 @@ public final class AgentConfig {
         if (agentArgs != null && !agentArgs.trim().isEmpty()) {
             String trimmed = agentArgs.trim();
             if (!trimmed.contains("=")) {
-                addSplitPaths(trimmed, rawBundlePaths);
+                rawBundlePaths.addAll(RuleFiles.splitPathTokens(trimmed));
             } else {
                 String[] parts = trimmed.split(",");
                 for (String part : parts) {
@@ -81,14 +78,9 @@ public final class AgentConfig {
                     String key = token.substring(0, eq).trim();
                     String value = token.substring(eq + 1).trim();
                     if ("bundles".equals(key)) {
-                        addSplitPaths(value, rawBundlePaths);
+                        rawBundlePaths.addAll(RuleFiles.splitPathTokens(value));
                     } else if ("reload".equals(key)) {
                         reloadPolicy = ReloadPolicy.parse(value);
-                        reloadSpecified = true;
-                        reloadPolicyExplicit = true;
-                    } else if ("watch".equals(key)) {
-                        watchValue = parseStrictBoolean("watch", value);
-                        watchSpecified = true;
                         reloadPolicyExplicit = true;
                     } else if ("pollMs".equals(key)) {
                         try {
@@ -118,22 +110,10 @@ public final class AgentConfig {
             }
         }
 
-        if (reloadSpecified && watchSpecified) {
-            throw new IllegalArgumentException(
-                    "Cannot specify both 'reload' and 'watch' agent arguments; use 'reload=watch|manual|none'");
-        }
-        if (watchSpecified) {
-            if (watchValue) {
-                reloadPolicy = ReloadPolicy.WATCH;
-            } else {
-                reloadPolicy = ReloadPolicy.MANUAL;
-            }
-        }
-
         if (rawBundlePaths.isEmpty()) {
             String propValue = System.getProperty(BUNDLES_SYSTEM_PROPERTY);
             if (propValue != null && !propValue.trim().isEmpty()) {
-                addSplitPaths(propValue, rawBundlePaths);
+                rawBundlePaths.addAll(RuleFiles.splitPathTokens(propValue));
             }
         }
         if (rawBundlePaths.isEmpty()) {
@@ -181,28 +161,47 @@ public final class AgentConfig {
         return parsed;
     }
 
-    private static boolean parseStrictBoolean(String key, String rawValue) {
-        if (rawValue != null) {
-            String normalized = rawValue.trim().toLowerCase(Locale.ROOT);
-            if ("true".equals(normalized)) {
-                return true;
-            }
-            if ("false".equals(normalized)) {
-                return false;
-            }
-        }
-        throw new IllegalArgumentException(
-                "Invalid " + key + " value '" + rawValue + "' (expected true or false)");
+    boolean isPolicyChangeAttemptedFrom(AgentConfig current) {
+        return reloadPolicyExplicit && reloadPolicy != current.reloadPolicy;
     }
 
-    private static void addSplitPaths(String rawValue, List<String> target) {
-        String[] segments = rawValue.split(Pattern.quote(File.pathSeparator));
-        for (String segment : segments) {
-            String trimmed = segment.trim();
-            if (!trimmed.isEmpty()) {
-                target.add(trimmed);
-            }
+    boolean isPollMillisChangeAttemptedFrom(AgentConfig current) {
+        return pollMillisExplicit && pollMillis != current.pollMillis;
+    }
+
+    boolean isAuditUdpChangeAttemptedFrom(AgentConfig current) {
+        boolean portChanged = auditUdpPortExplicit && auditUdpPort != current.auditUdpPort;
+        boolean appChanged = auditAppNameExplicit && !Objects.equals(auditAppName, current.auditAppName);
+        return portChanged || appChanged;
+    }
+
+    AgentConfig resolveAgainst(AgentConfig current) {
+        ReloadPolicy resolvedPolicy = current.reloadPolicy;
+        if (reloadPolicyExplicit) {
+            resolvedPolicy = reloadPolicy;
         }
+        long resolvedPollMillis = current.pollMillis;
+        if (pollMillisExplicit) {
+            resolvedPollMillis = pollMillis;
+        }
+        int resolvedAuditUdpPort = current.auditUdpPort;
+        if (auditUdpPortExplicit) {
+            resolvedAuditUdpPort = auditUdpPort;
+        }
+        String resolvedAuditAppName = current.auditAppName;
+        if (auditAppNameExplicit) {
+            resolvedAuditAppName = auditAppName;
+        }
+        return new AgentConfig(
+                bundlePaths,
+                resolvedPolicy,
+                reloadPolicyExplicit || current.reloadPolicyExplicit,
+                resolvedPollMillis,
+                pollMillisExplicit || current.pollMillisExplicit,
+                resolvedAuditUdpPort,
+                auditUdpPortExplicit || current.auditUdpPortExplicit,
+                resolvedAuditAppName,
+                auditAppNameExplicit || current.auditAppNameExplicit);
     }
 
     public List<Path> getBundlePaths() {
@@ -213,16 +212,8 @@ public final class AgentConfig {
         return reloadPolicy;
     }
 
-    public boolean isWatchEnabled() {
-        return reloadPolicy == ReloadPolicy.WATCH;
-    }
-
     public long getPollMillis() {
         return pollMillis;
-    }
-
-    boolean isPollMillisExplicit() {
-        return pollMillisExplicit;
     }
 
     public boolean isAuditUdpEnabled() {
@@ -235,17 +226,5 @@ public final class AgentConfig {
 
     public String getAuditAppName() {
         return auditAppName;
-    }
-
-    boolean isReloadPolicyExplicit() {
-        return reloadPolicyExplicit;
-    }
-
-    boolean isAuditUdpPortExplicit() {
-        return auditUdpPortExplicit;
-    }
-
-    boolean isAuditAppNameExplicit() {
-        return auditAppNameExplicit;
     }
 }

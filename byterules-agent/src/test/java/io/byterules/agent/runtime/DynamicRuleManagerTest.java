@@ -5,6 +5,7 @@ import io.byterules.bootstrap.AgentStatus;
 import io.byterules.bootstrap.BundleStatus;
 import io.byterules.bootstrap.ByteRulesStatus;
 import io.byterules.bootstrap.RuleContext;
+import io.byterules.bootstrap.RuleBlockedException;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.testtargets.TestTargets;
 import net.bytebuddy.agent.ByteBuddyAgent;
@@ -330,6 +331,111 @@ class DynamicRuleManagerTest {
         target.process("c", 4);
         assertEquals(1, audits.size());
         assertTrue(audits.get(0).endsWith("EXIT"));
+
+        // Verify when = 'BOTH' executes both onEnter and onExit on non-void (including return override & thrown) and void methods
+        String bothHandlerSrc = String.join("\n",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleHandler;",
+                "public class BothRecorder implements RuleHandler {",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        ctx.audit(\"ENTER:\" + ctx.signature());",
+                "    }",
+                "    @Override public void onExit(InvocationContext ctx) {",
+                "        if (ctx.thrown() != null) {",
+                "            ctx.audit(\"EXIT_THROWN:\" + ctx.thrown().getClass().getSimpleName());",
+                "            return;",
+                "        }",
+                "        if (\"override\".equals(ctx.argOrNull(0))) {",
+                "            ctx.setReturnValue(\"overridden\");",
+                "        }",
+                "        ctx.audit(\"EXIT:\" + ctx.returnValue());",
+                "    }",
+                "}");
+        Files.write(handlersDir.resolve("BothRecorder.java"), bothHandlerSrc.getBytes(StandardCharsets.UTF_8));
+        String bothBlockHandlerSrc = String.join("\n",
+                "import io.byterules.bootstrap.InvocationContext;",
+                "import io.byterules.bootstrap.RuleHandler;",
+                "public class BothBlockRecorder implements RuleHandler {",
+                "    @Override public void onEnter(InvocationContext ctx) {",
+                "        if (\"block\".equals(ctx.argOrNull(0))) {",
+                "            ctx.audit(\"BLOCK_ENTER\");",
+                "            ctx.enforce(\"blocked on enter\");",
+                "        }",
+                "    }",
+                "    @Override public void onExit(InvocationContext ctx) {",
+                "        if (\"block\".equals(ctx.argOrNull(0))) {",
+                "            ctx.audit(\"BLOCK_EXIT\");",
+                "        }",
+                "    }",
+                "}");
+        Files.write(handlersDir.resolve("BothBlockRecorder.java"), bothBlockHandlerSrc.getBytes(StandardCharsets.UTF_8));
+        String bothToml = String.join("\n",
+                "[bundle]",
+                "id = 'io.byterules.phase'",
+                "name = 'Phase Test'",
+                "version = '1.0.0'",
+                "",
+                "[[rules]]",
+                "id = 'both-non-void'",
+                "classes = ['" + TestTargets.OverloadAndPhaseTarget.class.getName() + "']",
+                "methods = ['process', 'getLabel', 'fail']",
+                "params = ['java.lang.String']",
+                "when = 'BOTH'",
+                "handler = 'handlers/BothRecorder.java'",
+                "",
+                "[[rules]]",
+                "id = 'both-void'",
+                "classes = ['" + TestTargets.AuditSampleTarget.class.getName() + "']",
+                "method = 'doWork'",
+                "when = 'BOTH'",
+                "handler = 'handlers/BothRecorder.java'",
+                "",
+                "[[rules]]",
+                "id = 'both-block'",
+                "classes = ['" + TestTargets.OverloadAndPhaseTarget.class.getName() + "']",
+                "method = 'process'",
+                "params = ['java.lang.String']",
+                "when = 'BOTH'",
+                "action = 'BLOCK'",
+                "handler = 'handlers/BothBlockRecorder.java'");
+        Files.write(manifest, bothToml.getBytes(StandardCharsets.UTF_8));
+        ReloadResult r3 = manager.reload();
+        assertTrue(r3.isSuccess(), () -> "Reload failed: " + r3.getErrorMessage());
+
+        audits.clear();
+        assertEquals("overridden", target.process("override"));
+        assertEquals(2, audits.size());
+        assertTrue(audits.get(0).contains("ENTER:"));
+        assertTrue(audits.get(1).contains("EXIT:overridden"));
+
+        audits.clear();
+        new TestTargets.AuditSampleTarget().doWork("updated");
+        assertEquals(2, audits.size());
+        assertTrue(audits.get(0).contains("ENTER:"));
+        assertTrue(audits.get(1).contains("EXIT:null"));
+
+        // Thrown exception under when = 'BOTH' must record ENTER and EXIT_THROWN and propagate original exception
+        audits.clear();
+        IllegalStateException thrown = assertThrows(
+                IllegalStateException.class,
+                () -> target.fail("boom"));
+        assertEquals("boom", thrown.getMessage());
+        assertEquals(2, audits.size());
+        assertTrue(audits.get(0).contains("ENTER:"));
+        assertTrue(audits.get(1).contains("EXIT_THROWN:IllegalStateException"));
+
+        // BLOCK rule throwing RuleBlockedException in onEnter under when = 'BOTH' must NOT spuriously invoke onExit
+        audits.clear();
+        RuleBlockedException blocked = assertThrows(
+                RuleBlockedException.class,
+                () -> target.process("block"));
+        assertEquals("blocked on enter", blocked.getMessage());
+        assertEquals(1, audits.stream().filter(a -> a.contains("BLOCK_ENTER")).count(),
+                () -> "Unexpected audits: " + audits);
+        assertEquals(0, audits.stream().filter(a -> a.contains("BLOCK_EXIT")).count(),
+                () -> "onExit must not run when onEnter throws RuleBlockedException, got: " + audits);
+        assertEquals(0, audits.stream().filter(a -> a.contains("EXIT_THROWN:")).count(),
+                () -> "BothRecorder.onExit must not run when onEnter throws RuleBlockedException, got: " + audits);
     }
 
     @Test

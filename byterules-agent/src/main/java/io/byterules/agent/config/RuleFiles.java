@@ -1,16 +1,22 @@
 package io.byterules.agent.config;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiFunction;
+import java.util.regex.Pattern;
 
 public final class RuleFiles {
+
+    public static final String EMBEDDED_BOOTSTRAP_JAR_RESOURCE = "/META-INF/byterules-bootstrap.jar";
 
     private RuleFiles() {
     }
@@ -24,6 +30,37 @@ public final class RuleFiles {
             return null;
         }
         return trimmed;
+    }
+
+    public static List<String> splitPathTokens(String rawValue) {
+        if (rawValue == null || rawValue.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        String[] segments = rawValue.split(Pattern.quote(File.pathSeparator));
+        List<String> tokens = new ArrayList<>(segments.length);
+        for (String segment : segments) {
+            String trimmed = segment.trim();
+            if (!trimmed.isEmpty()) {
+                tokens.add(trimmed);
+            }
+        }
+        return Collections.unmodifiableList(tokens);
+    }
+
+    public static Path extractEmbeddedBootstrapJar(Class<?> anchorClass) throws IOException {
+        try (InputStream in = anchorClass.getResourceAsStream(EMBEDDED_BOOTSTRAP_JAR_RESOURCE)) {
+            if (in == null) {
+                return null;
+            }
+            Path tempJar = Files.createTempFile("byterules-bootstrap-", ".jar");
+            try {
+                Files.copy(in, tempJar, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException | RuntimeException ex) {
+                Files.deleteIfExists(tempJar);
+                throw ex;
+            }
+            return tempJar;
+        }
     }
 
     public static List<Path> normalizeBundlePaths(List<Path> paths) {

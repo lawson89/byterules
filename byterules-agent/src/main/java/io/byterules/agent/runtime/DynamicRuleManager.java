@@ -1,6 +1,5 @@
 package io.byterules.agent.runtime;
 
-import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
@@ -18,7 +17,6 @@ import java.lang.instrument.Instrumentation;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -229,25 +227,10 @@ public final class DynamicRuleManager {
     }
 
     private static List<BundleStatus> toBundleStatuses(CompiledRuleSet ruleSet) {
-        Map<String, Integer> countsByBundle = new HashMap<>();
-        for (CompiledRule compiledRule : ruleSet.getCompiledRules()) {
-            String bundleId = compiledRule.getBundleMetadata().getId();
-            Integer existing = countsByBundle.get(bundleId);
-            if (existing == null) {
-                countsByBundle.put(bundleId, 1);
-            } else {
-                countsByBundle.put(bundleId, existing + 1);
-            }
-        }
-
         List<BundleMetadata> bundles = ruleSet.getBundles();
         List<BundleStatus> statuses = new ArrayList<>(bundles.size());
         for (BundleMetadata metadata : bundles) {
-            Integer count = countsByBundle.get(metadata.getId());
-            int ruleCount = 0;
-            if (count != null) {
-                ruleCount = count;
-            }
+            int ruleCount = ruleSet.getCompiledRuleCount(metadata.getId());
             statuses.add(new BundleStatus(
                     metadata.getId(),
                     metadata.getName(),

@@ -122,47 +122,47 @@ public final class AuditEventJsonSerializer {
     }
 
     private static String truncateStringToJsonUtf8Budget(String value, int maxJsonContentBytes) {
-        if (maxJsonContentBytes < ELLIPSIS.length()) {
+        int totalBytes = 0;
+        int prefixBudget = maxJsonContentBytes - ELLIPSIS.length();
+        int prefixEnd = 0;
+        int i = 0;
+        int len = value.length();
+        while (i < len) {
+            char ch = value.charAt(i);
+            int charStep = 1;
+            int cost;
+            if (ch == '"' || ch == '\\' || ch == '\b' || ch == '\f'
+                    || ch == '\n' || ch == '\r' || ch == '\t') {
+                cost = 2;
+            } else if (ch < 0x20) {
+                cost = 6;
+            } else if (ch < 0x80) {
+                cost = 1;
+            } else if (ch < 0x800) {
+                cost = 2;
+            } else if (Character.isHighSurrogate(ch)
+                    && i + 1 < len
+                    && Character.isLowSurrogate(value.charAt(i + 1))) {
+                cost = 4;
+                charStep = 2;
+            } else if (Character.isSurrogate(ch)) {
+                cost = 1;
+            } else {
+                cost = 3;
+            }
+            totalBytes += cost;
+            if (totalBytes <= prefixBudget) {
+                prefixEnd = i + charStep;
+            }
+            i += charStep;
+        }
+        if (totalBytes <= maxJsonContentBytes) {
+            return value;
+        }
+        if (prefixBudget < 0) {
             return "";
         }
-        int low = 0;
-        int high = value.length();
-        String best = ELLIPSIS;
-        while (low <= high) {
-            int mid = (low + high) >>> 1;
-            int safeEnd = adjustEndForSurrogatePair(value, mid);
-            String candidate;
-            if (safeEnd >= value.length()) {
-                candidate = value;
-            } else {
-                candidate = value.substring(0, safeEnd) + ELLIPSIS;
-            }
-            int byteLen = jsonEscapedUtf8Length(candidate);
-            if (byteLen <= maxJsonContentBytes) {
-                best = candidate;
-                low = mid + 1;
-            } else {
-                high = mid - 1;
-            }
-        }
-        return best;
-    }
-
-    private static int adjustEndForSurrogatePair(String value, int end) {
-        if (end <= 0 || end >= value.length()) {
-            return end;
-        }
-        if (Character.isHighSurrogate(value.charAt(end - 1))
-                && Character.isLowSurrogate(value.charAt(end))) {
-            return end - 1;
-        }
-        return end;
-    }
-
-    private static int jsonEscapedUtf8Length(String value) {
-        StringBuilder sb = new StringBuilder(value.length());
-        appendEscaped(sb, value);
-        return sb.toString().getBytes(StandardCharsets.UTF_8).length;
+        return value.substring(0, prefixEnd) + ELLIPSIS;
     }
 
     private static byte[] encode(Envelope env) {

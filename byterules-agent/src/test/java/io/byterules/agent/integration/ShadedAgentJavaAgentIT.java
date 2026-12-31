@@ -186,7 +186,7 @@ class ShadedAgentJavaAgentIT {
         if (testModeEnabled) {
             command.add("-Dbyterules.test.enabled=true");
         }
-        String agentArgs = "bundles=" + bundleDir.toAbsolutePath() + ",watch=false";
+        String agentArgs = "bundles=" + bundleDir.toAbsolutePath() + ",reload=manual";
         if (auditUdpPort > 0) {
             agentArgs = agentArgs + ",auditUdpPort=" + auditUdpPort + ",auditAppName=shaded-probe";
         }

@@ -16,6 +16,7 @@ public final class CompiledRuleSet {
     private final List<BundleMetadata> bundles;
     private final List<CompiledRule> compiledRules;
     private final Map<String, CompiledRule> rulesById;
+    private final Map<String, Integer> ruleCountsByBundleId;
     private final RuleRegistry registry;
 
     public CompiledRuleSet(
@@ -33,10 +34,19 @@ public final class CompiledRuleSet {
             this.compiledRules = Collections.unmodifiableList(new ArrayList<>(compiledRules));
         }
         Map<String, CompiledRule> byId = new LinkedHashMap<>();
+        Map<String, Integer> countsByBundle = new LinkedHashMap<>();
         for (CompiledRule rule : this.compiledRules) {
             byId.put(rule.getDefinition().getQualifiedId(), rule);
+            String bundleId = rule.getBundleMetadata().getId();
+            Integer existing = countsByBundle.get(bundleId);
+            if (existing == null) {
+                countsByBundle.put(bundleId, 1);
+            } else {
+                countsByBundle.put(bundleId, existing + 1);
+            }
         }
         this.rulesById = Collections.unmodifiableMap(byId);
+        this.ruleCountsByBundleId = Collections.unmodifiableMap(countsByBundle);
         this.registry = Objects.requireNonNull(registry, "registry must not be null");
     }
 
@@ -50,6 +60,17 @@ public final class CompiledRuleSet {
 
     public List<CompiledRule> getCompiledRules() {
         return compiledRules;
+    }
+
+    public int getCompiledRuleCount(String bundleId) {
+        if (bundleId == null) {
+            return 0;
+        }
+        Integer count = ruleCountsByBundleId.get(bundleId);
+        if (count == null) {
+            return 0;
+        }
+        return count;
     }
 
     public Optional<CompiledRule> findById(String qualifiedRuleId) {

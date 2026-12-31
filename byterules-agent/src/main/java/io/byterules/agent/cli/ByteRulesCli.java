@@ -1,7 +1,8 @@
 package io.byterules.agent.cli;
 
+import io.byterules.agent.config.RuleFiles;
+
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -9,14 +10,12 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.CodeSource;
 import java.util.Objects;
 
 public final class ByteRulesCli {
 
     private static final String BOOTSTRAP_PROBE_CLASS = "io.byterules.bootstrap.RuleHandler";
-    private static final String BOOTSTRAP_RESOURCE = "/META-INF/byterules-bootstrap.jar";
     private static final String VALIDATOR_CLASS = "io.byterules.agent.cli.BundleValidator";
 
     private ByteRulesCli() {
@@ -75,14 +74,12 @@ public final class ByteRulesCli {
     }
 
     private static Path extractEmbeddedBootstrapJar() throws IOException {
-        try (InputStream stream = ByteRulesCli.class.getResourceAsStream(BOOTSTRAP_RESOURCE)) {
-            if (stream == null) {
-                throw new IOException("Embedded bootstrap JAR not found at " + BOOTSTRAP_RESOURCE);
-            }
-            Path tempFile = Files.createTempFile("byterules-bootstrap-", ".jar");
-            Files.copy(stream, tempFile, StandardCopyOption.REPLACE_EXISTING);
-            return tempFile;
+        Path tempFile = RuleFiles.extractEmbeddedBootstrapJar(ByteRulesCli.class);
+        if (tempFile == null) {
+            throw new IOException(
+                    "Embedded bootstrap JAR not found at " + RuleFiles.EMBEDDED_BOOTSTRAP_JAR_RESOURCE);
         }
+        return tempFile;
     }
 
     private static URL resolveAgentJarUrl() {

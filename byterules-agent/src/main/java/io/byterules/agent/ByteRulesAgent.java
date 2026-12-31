@@ -1,13 +1,11 @@
 package io.byterules.agent;
 
+import io.byterules.agent.config.RuleFiles;
 import io.byterules.bootstrap.ByteRulesStatus;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.instrument.Instrumentation;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -17,7 +15,6 @@ public final class ByteRulesAgent {
     public static final String ACTIVE_SYSTEM_PROPERTY = ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY;
 
     private static final Logger LOGGER = Logger.getLogger(ByteRulesAgent.class.getName());
-    private static final String BOOTSTRAP_RESOURCE = "/META-INF/byterules-bootstrap.jar";
     private static final String BOOTSTRAP_PROBE_CLASS = "io.byterules.bootstrap.RuleDispatcher";
     private static final Object INIT_LOCK = new Object();
 
@@ -121,17 +118,16 @@ public final class ByteRulesAgent {
             // Not yet on Bootstrap ClassLoader; inject embedded bootstrap JAR
         }
 
-        try (InputStream stream = ByteRulesAgent.class.getResourceAsStream(BOOTSTRAP_RESOURCE)) {
-            if (stream == null) {
+        try {
+            Path tempJar = RuleFiles.extractEmbeddedBootstrapJar(ByteRulesAgent.class);
+            if (tempJar == null) {
                 LOGGER.log(
                         Level.FINE,
                         "Embedded bootstrap JAR resource {0} not found; assuming classpath test mode",
-                        BOOTSTRAP_RESOURCE);
+                        RuleFiles.EMBEDDED_BOOTSTRAP_JAR_RESOURCE);
                 return;
             }
-            Path tempJar = Files.createTempFile("byterules-bootstrap-", ".jar");
             tempJar.toFile().deleteOnExit();
-            Files.copy(stream, tempJar, StandardCopyOption.REPLACE_EXISTING);
             inst.appendToBootstrapClassLoaderSearch(new JarFile(tempJar.toFile()));
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to inject embedded byterules-bootstrap.jar", ex);

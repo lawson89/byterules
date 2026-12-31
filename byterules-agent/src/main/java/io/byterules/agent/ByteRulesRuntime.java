@@ -21,23 +21,12 @@ final class ByteRulesRuntime {
     private final DynamicRuleManager ruleManager;
     private volatile ReloadTriggerWatcher triggerWatcher;
     private volatile boolean shutDown = false;
-    private ReloadPolicy reloadPolicy;
-    private long pollMillis;
+    private AgentConfig activeConfig;
     private UdpAuditSink udpAuditSink;
-    private int auditUdpPort;
-    private String auditAppName;
 
-    private ByteRulesRuntime(
-            DynamicRuleManager ruleManager,
-            ReloadPolicy reloadPolicy,
-            long pollMillis,
-            int auditUdpPort,
-            String auditAppName) {
+    private ByteRulesRuntime(DynamicRuleManager ruleManager, AgentConfig activeConfig) {
         this.ruleManager = ruleManager;
-        this.reloadPolicy = reloadPolicy;
-        this.pollMillis = pollMillis;
-        this.auditUdpPort = auditUdpPort;
-        this.auditAppName = auditAppName;
+        this.activeConfig = activeConfig;
     }
 
     static ByteRulesRuntime start(Instrumentation inst, AgentConfig config) {
@@ -51,12 +40,7 @@ final class ByteRulesRuntime {
                             + initial.getErrorMessage());
         }
 
-        ByteRulesRuntime runtime = new ByteRulesRuntime(
-                manager,
-                config.getReloadPolicy(),
-                config.getPollMillis(),
-                config.getAuditUdpPort(),
-                config.getAuditAppName());
+        ByteRulesRuntime runtime = new ByteRulesRuntime(manager, config);
         if (config.getReloadPolicy() == ReloadPolicy.WATCH) {
             runtime.triggerWatcher = runtime.startWatcher(config.getBundlePaths(), config.getPollMillis());
         }
@@ -68,7 +52,7 @@ final class ByteRulesRuntime {
     }
 
     synchronized ReloadPolicy getReloadPolicy() {
-        return reloadPolicy;
+        return activeConfig.getReloadPolicy();
     }
 
     synchronized boolean isWatchActive() {
@@ -85,11 +69,11 @@ final class ByteRulesRuntime {
         }
     }
 
-    synchronized void reconfigureOrReload(AgentConfig config) {
+    synchronized void reconfigureOrReload(AgentConfig requested) {
         if (shutDown) {
             return;
         }
-        if (this.reloadPolicy == ReloadPolicy.NONE) {
+        if (this.activeConfig.getReloadPolicy() == ReloadPolicy.NONE) {
             LOGGER.log(
                     Level.WARNING,
                     "ByteRules reload/reconfiguration rejected: reload policy is NONE");
@@ -97,19 +81,13 @@ final class ByteRulesRuntime {
         }
 
         List<Path> currentBundles = ruleManager.getBundlePaths();
-        List<Path> requestedBundles = config.getBundlePaths();
+        List<Path> requestedBundles = requested.getBundlePaths();
         boolean bundlesChanged = !currentBundles.equals(requestedBundles);
 
-        if (this.reloadPolicy == ReloadPolicy.MANUAL) {
-            boolean policyChangeAttempted = config.isReloadPolicyExplicit()
-                    && config.getReloadPolicy() != ReloadPolicy.MANUAL;
-            boolean pollChangeAttempted = config.isPollMillisExplicit()
-                    && config.getPollMillis() != this.pollMillis;
-            boolean auditPortChangeAttempted = config.isAuditUdpPortExplicit()
-                    && config.getAuditUdpPort() != this.auditUdpPort;
-            boolean auditAppChangeAttempted = config.isAuditAppNameExplicit()
-                    && !Objects.equals(config.getAuditAppName(), this.auditAppName);
-            boolean auditUdpChangeAttempted = auditPortChangeAttempted || auditAppChangeAttempted;
+        if (this.activeConfig.getReloadPolicy() == ReloadPolicy.MANUAL) {
+            boolean policyChangeAttempted = requested.isPolicyChangeAttemptedFrom(this.activeConfig);
+            boolean pollChangeAttempted = requested.isPollMillisChangeAttemptedFrom(this.activeConfig);
+            boolean auditUdpChangeAttempted = requested.isAuditUdpChangeAttemptedFrom(this.activeConfig);
             if (bundlesChanged || policyChangeAttempted || pollChangeAttempted || auditUdpChangeAttempted) {
                 LOGGER.log(
                         Level.WARNING,
@@ -122,17 +100,7 @@ final class ByteRulesRuntime {
             return;
         }
 
-        ReloadPolicy nextPolicy = this.reloadPolicy;
-        if (config.isReloadPolicyExplicit()) {
-            nextPolicy = config.getReloadPolicy();
-        }
-        long nextPollMillis = this.pollMillis;
-        if (config.isPollMillisExplicit()) {
-            nextPollMillis = config.getPollMillis();
-        }
-        boolean nextWatchEnabled = (nextPolicy == ReloadPolicy.WATCH);
-        boolean watchChanged = (this.reloadPolicy != nextPolicy)
-                || (this.pollMillis != nextPollMillis);
+        AgentConfig nextConfig = requested.resolveAgainst(this.activeConfig);
 
         ReloadResult result;
         if (bundlesChanged) {
@@ -148,34 +116,27 @@ final class ByteRulesRuntime {
             return;
         }
 
-        this.reloadPolicy = nextPolicy;
+        boolean watchChanged = (this.activeConfig.getReloadPolicy() != nextConfig.getReloadPolicy())
+                || (this.activeConfig.getPollMillis() != nextConfig.getPollMillis());
         if (bundlesChanged || watchChanged) {
             if (triggerWatcher != null) {
                 triggerWatcher.stop();
                 triggerWatcher = null;
             }
-            this.pollMillis = nextPollMillis;
-            if (nextWatchEnabled) {
-                triggerWatcher = startWatcher(requestedBundles, this.pollMillis);
+            if (nextConfig.getReloadPolicy() == ReloadPolicy.WATCH) {
+                triggerWatcher = startWatcher(nextConfig.getBundlePaths(), nextConfig.getPollMillis());
             }
         }
 
-        int nextAuditPort = this.auditUdpPort;
-        if (config.isAuditUdpPortExplicit()) {
-            nextAuditPort = config.getAuditUdpPort();
-        }
-        String nextAuditAppName = this.auditAppName;
-        if (config.isAuditAppNameExplicit()) {
-            nextAuditAppName = config.getAuditAppName();
-        }
-        if (nextAuditPort != this.auditUdpPort || !Objects.equals(nextAuditAppName, this.auditAppName)) {
+        boolean auditChanged = (this.activeConfig.getAuditUdpPort() != nextConfig.getAuditUdpPort())
+                || !Objects.equals(this.activeConfig.getAuditAppName(), nextConfig.getAuditAppName());
+        if (auditChanged) {
             stopAndUnregisterUdpSink();
-            this.auditUdpPort = nextAuditPort;
-            this.auditAppName = nextAuditAppName;
-            if (this.auditUdpPort > AgentConfig.NO_AUDIT_UDP_PORT) {
-                startAndRegisterUdpSink(this.auditUdpPort, this.auditAppName);
+            if (nextConfig.isAuditUdpEnabled()) {
+                startAndRegisterUdpSink(nextConfig.getAuditUdpPort(), nextConfig.getAuditAppName());
             }
         }
+        this.activeConfig = nextConfig;
     }
 
     synchronized void shutdown() {

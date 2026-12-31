@@ -1,6 +1,5 @@
 package io.byterules.agent.cli;
 
-import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
@@ -16,11 +15,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 public final class BundleValidator {
 
@@ -50,17 +46,6 @@ public final class BundleValidator {
 
         CompiledRuleSet compiledRuleSet = ruleSetCompiler.compile(bundleSet, null, testModeEnabled);
 
-        Map<String, Integer> compiledCountsByBundle = new LinkedHashMap<>();
-        for (CompiledRule compiledRule : compiledRuleSet.getCompiledRules()) {
-            String bundleId = compiledRule.getBundleMetadata().getId();
-            Integer existing = compiledCountsByBundle.get(bundleId);
-            if (existing == null) {
-                compiledCountsByBundle.put(bundleId, 1);
-            } else {
-                compiledCountsByBundle.put(bundleId, existing + 1);
-            }
-        }
-
         List<ValidatedBundle> validatedBundles = new ArrayList<>();
         int enabledBundleCount = 0;
         for (RuleBundle bundle : bundleSet.getBundles()) {
@@ -69,10 +54,7 @@ public final class BundleValidator {
             int ruleCount = 0;
             if (enabled) {
                 enabledBundleCount++;
-                Integer count = compiledCountsByBundle.get(metadata.getId());
-                if (count != null) {
-                    ruleCount = count;
-                }
+                ruleCount = compiledRuleSet.getCompiledRuleCount(metadata.getId());
             }
             validatedBundles.add(new ValidatedBundle(
                     metadata.getId(),
@@ -123,13 +105,7 @@ public final class BundleValidator {
                 printUsage(err);
                 return EXIT_USAGE_ERROR;
             }
-            String[] splitParts = arg.split(Pattern.quote(File.pathSeparator));
-            for (String part : splitParts) {
-                String trimmed = part.trim();
-                if (!trimmed.isEmpty()) {
-                    rawPathTokens.add(trimmed);
-                }
-            }
+            rawPathTokens.addAll(RuleFiles.splitPathTokens(arg));
         }
 
         if (!validateRequested) {

@@ -141,10 +141,6 @@ public final class BundleMetadata {
         return icon;
     }
 
-    public Path getIconPath() {
-        return iconPath;
-    }
-
     public Optional<Path> findIconPath() {
         return Optional.ofNullable(iconPath);
     }

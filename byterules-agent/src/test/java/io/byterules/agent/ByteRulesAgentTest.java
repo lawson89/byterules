@@ -48,31 +48,22 @@ class ByteRulesAgentTest {
         AgentConfig bare = AgentConfig.parse(bundleA.toString());
         assertEquals(Collections.singletonList(bundleA), bare.getBundlePaths());
         assertEquals(ReloadPolicy.WATCH, bare.getReloadPolicy());
-        assertTrue(bare.isWatchEnabled());
         assertEquals(1000L, bare.getPollMillis());
 
         String multiPath = bundleA + File.pathSeparator + bundleB;
-        AgentConfig kv = AgentConfig.parse("bundles=" + multiPath + ",watch=false,pollMs=250");
+        AgentConfig kv = AgentConfig.parse("bundles=" + multiPath + ",reload=manual,pollMs=250");
         assertEquals(Arrays.asList(bundleA, bundleB), kv.getBundlePaths());
         assertEquals(ReloadPolicy.MANUAL, kv.getReloadPolicy());
-        assertFalse(kv.isWatchEnabled());
         assertEquals(250L, kv.getPollMillis());
-
-        AgentConfig watchTrue = AgentConfig.parse("bundles=" + bundleA + ",watch=TRUE");
-        assertEquals(ReloadPolicy.WATCH, watchTrue.getReloadPolicy());
-        assertTrue(watchTrue.isWatchEnabled());
 
         AgentConfig reloadWatch = AgentConfig.parse("bundles=" + bundleA + ",reload=watch");
         assertEquals(ReloadPolicy.WATCH, reloadWatch.getReloadPolicy());
-        assertTrue(reloadWatch.isWatchEnabled());
 
         AgentConfig reloadManual = AgentConfig.parse("bundles=" + bundleA + ",reload=manual");
         assertEquals(ReloadPolicy.MANUAL, reloadManual.getReloadPolicy());
-        assertFalse(reloadManual.isWatchEnabled());
 
         AgentConfig reloadNone = AgentConfig.parse("bundles=" + bundleA + ",reload=NONE");
         assertEquals(ReloadPolicy.NONE, reloadNone.getReloadPolicy());
-        assertFalse(reloadNone.isWatchEnabled());
 
         System.setProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY, multiPath);
         AgentConfig fromProp = AgentConfig.parse(null);
@@ -83,11 +74,11 @@ class ByteRulesAgentTest {
         assertThrows(IllegalArgumentException.class, () -> AgentConfig.parse("unknown=1"));
         assertThrows(IllegalArgumentException.class, () -> AgentConfig.parse("rules=" + bundleA));
         assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",reload=manual,watch=false"));
+                () -> AgentConfig.parse("bundles=" + bundleA + ",watch=false"));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",watch=true"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",reload=auto"));
-        assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",watch=yes"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=true"));
         assertThrows(IllegalArgumentException.class,
@@ -136,7 +127,7 @@ class ByteRulesAgentTest {
         TestTargets.AgentAttachTarget target = new TestTargets.AgentAttachTarget();
         assertEquals("original", target.value());
 
-        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=false", inst);
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=manual", inst);
         assertTrue(ByteRulesAgent.isInitialized());
         assertFalse(ByteRulesAgent.isWatchActive());
         assertEquals("true", System.getProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY));
@@ -146,7 +137,7 @@ class ByteRulesAgentTest {
 
         // Duplicate agentmain call reloads updated rules without re-initializing
         TestResources.copyTo("fixtures/agent/attach-v2.toml", manifest);
-        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=false", inst);
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=manual", inst);
         assertEquals("attached-v2", target.value());
         assertEquals("1.0.1", ByteRulesStatus.current().getBundles().get(0).getVersion());
 
@@ -211,10 +202,10 @@ class ByteRulesAgentTest {
 
         TestResources.copyTo("fixtures/agent/attach-v2.toml", manifest);
 
-        // Reject attempts to change bundlePaths, policy, or watch
+        // Reject attempts to change bundlePaths, policy, or pollMs
         ByteRulesAgent.agentmain("bundles=" + otherBundleDir, inst);
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch", inst);
-        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=true", inst);
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",pollMs=500", inst);
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=none", inst);
 
         assertFalse(ByteRulesAgent.isWatchActive());
