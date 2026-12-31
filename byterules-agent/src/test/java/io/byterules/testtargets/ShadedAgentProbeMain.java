@@ -5,12 +5,9 @@ import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.ByteRulesStatus;
 import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.RuleDispatcher;
-import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import javax.management.MBeanServer;
-import javax.management.ObjectName;
 import javax.naming.InitialContext;
 import javax.naming.NamingException;
 
@@ -49,24 +46,6 @@ public final class ShadedAgentProbeMain {
         AgentStatus status = ByteRulesStatus.current();
         assertIntEquals(1, status.getActiveBundleCount(), "activeBundleCount");
         assertIntEquals(4, status.getActiveRuleCount(), "activeRuleCount");
-
-        MBeanServer mbeanServer = ManagementFactory.getPlatformMBeanServer();
-        ObjectName objectName = new ObjectName("io.byterules:type=Agent");
-        if (!mbeanServer.isRegistered(objectName)) {
-            throw new AssertionError("JMX MBean not registered: " + objectName);
-        }
-        Object activeAttr = mbeanServer.getAttribute(objectName, "Active");
-        if (!Boolean.TRUE.equals(activeAttr)) {
-            throw new AssertionError("Expected JMX Active=true, got: " + activeAttr);
-        }
-        Object ruleCountAttr = mbeanServer.getAttribute(objectName, "ActiveRuleCount");
-        if (!(ruleCountAttr instanceof Integer) || ((Integer) ruleCountAttr).intValue() != 4) {
-            throw new AssertionError("Expected JMX ActiveRuleCount=4, got: " + ruleCountAttr);
-        }
-        int jmxOpCount = mbeanServer.getMBeanInfo(objectName).getOperations().length;
-        if (jmxOpCount != 0) {
-            throw new AssertionError("Expected read-only JMX MBean with 0 operations, got: " + jmxOpCount);
-        }
 
         boolean shellBlocked = false;
         try {

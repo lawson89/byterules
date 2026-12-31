@@ -1,6 +1,5 @@
 package io.byterules.bootstrap;
 
-import java.beans.ConstructorProperties;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -27,16 +26,6 @@ public final class AgentStatus {
     private final boolean lastReloadSuccess;
     private final String lastReloadError;
 
-    @ConstructorProperties({
-        "active",
-        "bundles",
-        "activeBundleCount",
-        "activeRuleCount",
-        "retransformationCount",
-        "lastReloadEpochMillis",
-        "lastReloadSuccess",
-        "lastReloadError"
-    })
     public AgentStatus(
             boolean active,
             List<BundleStatus> bundles,

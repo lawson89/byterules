@@ -1,6 +1,5 @@
 package io.byterules.bootstrap;
 
-import java.beans.ConstructorProperties;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -17,16 +16,6 @@ public final class BundleStatus {
     private final boolean enabled;
     private final int ruleCount;
 
-    @ConstructorProperties({
-        "id",
-        "name",
-        "version",
-        "description",
-        "category",
-        "tags",
-        "enabled",
-        "ruleCount"
-    })
     public BundleStatus(
             String id,
             String name,

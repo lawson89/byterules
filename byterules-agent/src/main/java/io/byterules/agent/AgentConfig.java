@@ -21,8 +21,6 @@ public final class AgentConfig {
     private final List<Path> bundlePaths;
     private final ReloadPolicy reloadPolicy;
     private final boolean reloadPolicyExplicit;
-    private final boolean jmxEnabled;
-    private final boolean jmxExplicit;
     private final long debounceMillis;
     private final int auditUdpPort;
     private final boolean auditUdpPortExplicit;
@@ -33,8 +31,6 @@ public final class AgentConfig {
             List<Path> bundlePaths,
             ReloadPolicy reloadPolicy,
             boolean reloadPolicyExplicit,
-            boolean jmxEnabled,
-            boolean jmxExplicit,
             long debounceMillis,
             int auditUdpPort,
             boolean auditUdpPortExplicit,
@@ -43,8 +39,6 @@ public final class AgentConfig {
         this.bundlePaths = Collections.unmodifiableList(new ArrayList<>(bundlePaths));
         this.reloadPolicy = reloadPolicy;
         this.reloadPolicyExplicit = reloadPolicyExplicit;
-        this.jmxEnabled = jmxEnabled;
-        this.jmxExplicit = jmxExplicit;
         this.debounceMillis = debounceMillis;
         this.auditUdpPort = auditUdpPort;
         this.auditUdpPortExplicit = auditUdpPortExplicit;
@@ -59,8 +53,6 @@ public final class AgentConfig {
         boolean reloadSpecified = false;
         boolean watchSpecified = false;
         boolean watchValue = true;
-        boolean jmxEnabled = true;
-        boolean jmxExplicit = false;
         long debounceMs = DebouncedWatchService.DEFAULT_DEBOUNCE_MS;
         int auditUdpPort = NO_AUDIT_UDP_PORT;
         boolean auditUdpPortExplicit = false;
@@ -94,9 +86,6 @@ public final class AgentConfig {
                         watchValue = parseStrictBoolean("watch", value);
                         watchSpecified = true;
                         reloadPolicyExplicit = true;
-                    } else if ("jmx".equals(key)) {
-                        jmxEnabled = parseStrictBoolean("jmx", value);
-                        jmxExplicit = true;
                     } else if ("debounceMs".equals(key)) {
                         try {
                             debounceMs = Long.parseLong(value);
@@ -156,8 +145,6 @@ public final class AgentConfig {
                 new ArrayList<>(resolved),
                 reloadPolicy,
                 reloadPolicyExplicit,
-                jmxEnabled,
-                jmxExplicit,
                 debounceMs,
                 auditUdpPort,
                 auditUdpPortExplicit,
@@ -224,10 +211,6 @@ public final class AgentConfig {
         return reloadPolicy == ReloadPolicy.WATCH;
     }
 
-    public boolean isJmxEnabled() {
-        return jmxEnabled;
-    }
-
     public long getDebounceMillis() {
         return debounceMillis;
     }
@@ -246,10 +229,6 @@ public final class AgentConfig {
 
     boolean isReloadPolicyExplicit() {
         return reloadPolicyExplicit;
-    }
-
-    boolean isJmxExplicit() {
-        return jmxExplicit;
     }
 
     boolean isAuditUdpPortExplicit() {

@@ -97,19 +97,18 @@ public final class ByteRulesAgent {
             if (config.isAuditUdpEnabled()) {
                 LOGGER.log(
                         Level.INFO,
-                        "ByteRules agent initialized via {0} with bundles {1} (reload={2}, jmx={3}, auditUdpPort={4})",
+                        "ByteRules agent initialized via {0} with bundles {1} (reload={2}, auditUdpPort={3})",
                         new Object[]{
                                 mode,
                                 config.getBundlePaths(),
                                 config.getReloadPolicy(),
-                                config.isJmxEnabled(),
                                 config.getAuditUdpPort()
                         });
             } else {
                 LOGGER.log(
                         Level.INFO,
-                        "ByteRules agent initialized via {0} with bundles {1} (reload={2}, jmx={3})",
-                        new Object[]{mode, config.getBundlePaths(), config.getReloadPolicy(), config.isJmxEnabled()});
+                        "ByteRules agent initialized via {0} with bundles {1} (reload={2})",
+                        new Object[]{mode, config.getBundlePaths(), config.getReloadPolicy()});
             }
         }
     }

@@ -170,7 +170,7 @@ public final class NewBundleDialog extends JDialog {
                 "Version:",
                 versionField,
                 "Bundle version string, typically SemVer (e.g. 1.0.0).",
-                "<html>Recorded in <code>bundle.toml</code> and surfaced in Studio and JMX status.</html>");
+                "<html>Recorded in <code>bundle.toml</code> and surfaced in Studio.</html>");
         row = DialogFormHelper.addRowWithHelp(
                 form,
                 gbc,

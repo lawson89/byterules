@@ -81,7 +81,6 @@ class DemoServerAndServicesTest {
             assertTrue(dashboard.body.contains("hx-vals='{\"username\":\"&#39; OR 1=1 --\"}'"));
             assertFalse(dashboard.body.contains("hx-vals='{\"username\":\"' "));
             assertFalse(dashboard.body.contains("/api/agent/reload"));
-            assertFalse(dashboard.body.contains("Reload Now (JMX)"));
 
             HttpResponse htmx = get(baseUrl + "/static/htmx.min.js");
             assertEquals(200, htmx.status);
@@ -95,7 +94,6 @@ class DemoServerAndServicesTest {
             assertEquals(200, statusPartial.status);
             assertTrue(statusPartial.body.contains("Test Bundle"));
             assertFalse(statusPartial.body.contains("/api/agent/reload"));
-            assertFalse(statusPartial.body.contains("Reload Now (JMX)"));
 
             HttpResponse removedReloadRoute = get(baseUrl + "/api/agent/reload");
             assertEquals(404, removedReloadRoute.status);

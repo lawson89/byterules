@@ -72,9 +72,9 @@ byterules/
 │           └── TextHelpers.java          # Null-safe blank, case-insensitive match, & cached regex helpers
 ├── byterules-agent/                      # Shaded -javaagent / AgentMain implementation
 │   └── src/main/java/io/byterules/agent/
-│       ├── AgentConfig.java              # Parses agent args (bundles, reload, jmx, auditUdpPort, auditAppName) & -Dbyterules.* properties
+│       ├── AgentConfig.java              # Parses agent args (bundles, reload, auditUdpPort, auditAppName) & -Dbyterules.* properties
 │       ├── ByteRulesAgent.java           # premain / agentmain entry points & bootstrap JAR injection
-│       ├── ByteRulesRuntime.java         # Coordinates DynamicRuleManager, read-only JMX, & reload policy
+│       ├── ByteRulesRuntime.java         # Coordinates DynamicRuleManager, UDP audit sink, & reload policy
 │       ├── ReloadPolicy.java             # WATCH | MANUAL | NONE reload policy enum
 │       ├── audit/
 │       │   ├── AuditEventJsonSerializer.java # Bounds-checked schema-v1 JSON datagram serializer
@@ -108,12 +108,9 @@ byterules/
 │       │   └── TargetKey.java / TargetKeyOffsetMapping.java
 │       ├── watch/
 │       │   └── DebouncedWatchService.java# Recursive WatchService for bundle.toml, handlers/, scripts/
-│       ├── cli/
-│       │   ├── ByteRulesCli.java         # Standalone java -jar entrypoint with bootstrap JAR isolation
-│       │   └── BundleValidator.java      # Offline bundle.toml & rule compilation validator
-│       └── jmx/
-│           ├── ByteRulesAgentMXBean.java # Read-only JMX observability interface (io.byterules:type=Agent)
-│           └── ByteRulesJmxRegistrar.java# Registers/unregisters the read-only MXBean
+│       └── cli/
+│           ├── ByteRulesCli.java         # Standalone java -jar entrypoint with bootstrap JAR isolation
+│           └── BundleValidator.java      # Offline bundle.toml & rule compilation validator
 ├── byterules-studio/                     # Opt-in (-Pstudio) Swing + FlatLaf desktop companion
 ├── examples/byterules-demo/              # Opt-in (-Pdemo) vulnerable web app & starter bundles
 └── schemas/bundle.schema.json            # JSON Schema (Draft-07) for bundle.toml IDE autocomplete
@@ -457,7 +454,7 @@ public final class SocketAuditHandler extends AbstractRuleHandler {
 Pass one or more bundle directories, `bundle.toml` manifests, or parent directories of bundles separated by `File.pathSeparator` (`:` on Unix, `;` on Windows):
 
 ```bash
-java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=/opt/byterules/bundles,reload=watch,jmx=true,debounceMs=150 -jar app.jar
+java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=/opt/byterules/bundles,reload=watch,debounceMs=150 -jar app.jar
 ```
 
 Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`. Supported agent arguments:
@@ -465,9 +462,8 @@ Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`. Supported a
 - `bundles=<paths>`: Required bundle directories or `bundle.toml` files (also read from `-Dbyterules.bundles`).
 - `reload=watch|manual|none` *(default `watch`)*:
   - `watch`: Starts `DebouncedWatchService` to recursively monitor `bundle.toml`, `handlers/`, and `scripts/` for live hot-reload and allows dynamic `agentmain` reconfiguration.
-  - `manual`: Disables file watching; allows `agentmain` re-attach only to reload the originally configured `bundles` paths (refusing path, policy, or JMX changes).
+  - `manual`: Disables file watching; allows `agentmain` re-attach only to reload the originally configured `bundles` paths (refusing path, policy, or UDP audit changes).
   - `none`: Disables file watching and rejects all `agentmain` reload or reconfiguration attempts after startup.
-- `jmx=true|false` *(default `true`)*: Controls whether the strictly read-only `io.byterules:type=Agent` MXBean is registered.
 - `debounceMs=<ms>` *(default `150`)*: Positive file-watch debounce interval in milliseconds.
 - `auditUdpPort=<1..65535|off|none>` *(default `off`)*: Opt-in local UDP audit tap port. When set to `1..65535`, the agent streams compact UTF-8 JSON `AuditEvent` envelopes strictly to `127.0.0.1:<port>` on a non-blocking daemon thread alongside `stderr` or any application-configured `AuditSink`.
 - `auditAppName=<name>` *(optional)*: Application label included in UDP JSON audit envelopes (defaults to the main class/command token from `sun.java.command`).
@@ -477,7 +473,7 @@ Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`. Supported a
 
 - **Development / Kubernetes ConfigMap Hot-Reload:** `bundles=/etc/byterules/bundles,reload=watch`
 - **Controlled Production (Explicit Locked-Path Reloads):** `bundles=/etc/byterules/bundles,reload=manual`
-- **Strict Immutable Production:** `bundles=/etc/byterules/bundles,reload=none,jmx=false` (optional `jmx=true` for read-only metrics) with a read-only bundle mount and `-XX:+DisableAttachMechanism`
+- **Strict Immutable Production:** `bundles=/etc/byterules/bundles,reload=none` with a read-only bundle mount and `-XX:+DisableAttachMechanism`
 
 > **Java 21+ Note:** Starting with JDK 21, attaching an agent dynamically after startup (`agentmain`) emits a JVM warning unless `-XX:+EnableDynamicAgentLoading` is passed. Startup attachment via `-javaagent:...` requires no extra flags.
 
@@ -497,7 +493,6 @@ Cross-request state can be stored via `RuleContext.global()`.
 
 - **System Property Marker:** `System.getProperty("byterules.agent.active")` is `"true"` while the agent is initialized.
 - **In-JVM Status API:** `ByteRulesStatus.isActive()` and `ByteRulesStatus.current()` return an immutable `AgentStatus` snapshot (active bundle count, rule count, retransformation count, last reload timestamp/error, and `BundleStatus` metadata).
-- **JMX MXBean:** Registered at `io.byterules:type=Agent` (unless `jmx=false` is set), exposing strictly read-only status and metrics attributes (no `reload` or mutation operations).
 - **Structured Auditing (`AuditEvent` & `AuditSink`):** `RuleDispatcher` and `InvocationContext` emit immutable `AuditEvent` instances (`timestamp`, `bundleId`, `ruleId`, `qualifiedRuleId`, `action`, `signature`, `user`, `message`, and `format()`). Register a custom `AuditSink` via `RuleDispatcher.setAuditSink(...)` to route structured events to your logger or telemetry pipeline:
 
 ```java
@@ -552,7 +547,7 @@ Exit codes: `0` on success, `1` on configuration or compilation errors (or if ze
 - **Not an OS or container sandbox:** ByteRules complements—and does not replace—OS hardening, containers, seccomp, network policies, or IAM/least-privilege controls.
 - **Trusted `.java` handlers vs. restricted JEXL:** Janino-compiled `.java` rule handlers execute as full Java code inside the JVM and must be reviewed and treated as trusted code; JEXL rules run under `JexlPermissions.RESTRICTED` for lighter-weight expressions and scripts.
 - **No JNI or native syscall interception:** ByteRules operates at the Java bytecode layer and does not intercept native library calls, JNI transitions, or direct OS syscalls.
-- **Production hardening defaults:** In production deployments, prefer `reload=none`, `jmx=false`, `-XX:+DisableAttachMechanism`, and restricted filesystem permissions on bundle directories (see [`SECURITY.md`](SECURITY.md)); optional UDP audit streaming is strictly limited to loopback (`127.0.0.1`).
+- **Production hardening defaults:** In production deployments, prefer `reload=none`, `-XX:+DisableAttachMechanism`, and restricted filesystem permissions on bundle directories (see [`SECURITY.md`](SECURITY.md)); optional UDP audit streaming is strictly limited to loopback (`127.0.0.1`).
 
 ## Community & Documentation
 

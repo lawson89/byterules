@@ -1,7 +1,5 @@
 package io.byterules.agent;
 
-import io.byterules.agent.jmx.ByteRulesAgentMXBean;
-import io.byterules.agent.jmx.ByteRulesJmxRegistrar;
 import io.byterules.bootstrap.AuditEvent;
 import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.ByteRulesStatus;
@@ -12,12 +10,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.management.JMX;
-import javax.management.MBeanServer;
-import javax.management.ObjectName;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
-import java.lang.management.ManagementFactory;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -55,7 +49,6 @@ class ByteRulesAgentTest {
         assertEquals(Collections.singletonList(bundleA), bare.getBundlePaths());
         assertEquals(ReloadPolicy.WATCH, bare.getReloadPolicy());
         assertTrue(bare.isWatchEnabled());
-        assertTrue(bare.isJmxEnabled());
         assertEquals(150L, bare.getDebounceMillis());
 
         String multiPath = bundleA + File.pathSeparator + bundleB;
@@ -63,7 +56,6 @@ class ByteRulesAgentTest {
         assertEquals(Arrays.asList(bundleA, bundleB), kv.getBundlePaths());
         assertEquals(ReloadPolicy.MANUAL, kv.getReloadPolicy());
         assertFalse(kv.isWatchEnabled());
-        assertTrue(kv.isJmxEnabled());
         assertEquals(250L, kv.getDebounceMillis());
 
         AgentConfig watchTrue = AgentConfig.parse("bundles=" + bundleA + ",watch=TRUE");
@@ -74,15 +66,13 @@ class ByteRulesAgentTest {
         assertEquals(ReloadPolicy.WATCH, reloadWatch.getReloadPolicy());
         assertTrue(reloadWatch.isWatchEnabled());
 
-        AgentConfig reloadManual = AgentConfig.parse("bundles=" + bundleA + ",reload=manual,jmx=false");
+        AgentConfig reloadManual = AgentConfig.parse("bundles=" + bundleA + ",reload=manual");
         assertEquals(ReloadPolicy.MANUAL, reloadManual.getReloadPolicy());
         assertFalse(reloadManual.isWatchEnabled());
-        assertFalse(reloadManual.isJmxEnabled());
 
-        AgentConfig reloadNone = AgentConfig.parse("bundles=" + bundleA + ",reload=NONE,jmx=TRUE");
+        AgentConfig reloadNone = AgentConfig.parse("bundles=" + bundleA + ",reload=NONE");
         assertEquals(ReloadPolicy.NONE, reloadNone.getReloadPolicy());
         assertFalse(reloadNone.isWatchEnabled());
-        assertTrue(reloadNone.isJmxEnabled());
 
         System.setProperty(AgentConfig.BUNDLES_SYSTEM_PROPERTY, multiPath);
         AgentConfig fromProp = AgentConfig.parse(null);
@@ -99,9 +89,9 @@ class ByteRulesAgentTest {
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",watch=yes"));
         assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=yes"));
+                () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=true"));
         assertThrows(IllegalArgumentException.class,
-                () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=1"));
+                () -> AgentConfig.parse("bundles=" + bundleA + ",jmx=false"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",debounceMs=0"));
 
@@ -146,9 +136,6 @@ class ByteRulesAgentTest {
         assertEquals("true", System.getProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY));
         assertTrue(ByteRulesStatus.isActive());
         assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
-        MBeanServer mbeanServer = ManagementFactory.getPlatformMBeanServer();
-        ObjectName agentObjectName = new ObjectName(ByteRulesJmxRegistrar.OBJECT_NAME);
-        assertTrue(mbeanServer.isRegistered(agentObjectName));
         assertEquals("attached-v1", target.value());
 
         // Duplicate agentmain call reloads updated rules without re-initializing
@@ -156,14 +143,11 @@ class ByteRulesAgentTest {
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=false", inst);
         assertEquals("attached-v2", target.value());
         assertEquals("1.0.1", ByteRulesStatus.current().getBundles().get(0).getVersion());
-        ByteRulesAgentMXBean proxy = JMX.newMXBeanProxy(mbeanServer, agentObjectName, ByteRulesAgentMXBean.class);
-        assertEquals("1.0.1", proxy.getBundles().get(0).getVersion());
 
         ByteRulesAgent.shutdown();
         assertFalse(ByteRulesAgent.isInitialized());
         assertNull(System.getProperty(ByteRulesAgent.ACTIVE_SYSTEM_PROPERTY));
         assertFalse(ByteRulesStatus.isActive());
-        assertFalse(mbeanServer.isRegistered(agentObjectName));
         assertEquals("original", target.value());
     }
 
@@ -221,12 +205,11 @@ class ByteRulesAgentTest {
 
         TestResources.copyTo("fixtures/agent/attach-v2.toml", manifest);
 
-        // Reject attempts to change bundlePaths, policy, watch, or jmx
+        // Reject attempts to change bundlePaths, policy, or watch
         ByteRulesAgent.agentmain("bundles=" + otherBundleDir, inst);
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch", inst);
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",watch=true", inst);
         ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=none", inst);
-        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",jmx=false", inst);
 
         assertFalse(ByteRulesAgent.isWatchActive());
         assertEquals("attached-v1", target.value());
@@ -244,26 +227,6 @@ class ByteRulesAgentTest {
         assertFalse(ByteRulesAgent.isWatchActive());
         assertEquals("attached-v1", target.value());
         assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
-    }
-
-    @Test
-    void jmxFalseSkipsMBeanRegistrationWhileKeepingAgentActive(@TempDir Path tempDir) throws Exception {
-        Instrumentation inst = ByteBuddyAgent.install();
-        Path bundleDir = tempDir.resolve("bundle-no-jmx");
-        Files.createDirectories(bundleDir);
-        TestResources.copyTo(
-                "fixtures/agent/attach-v1.toml",
-                bundleDir.resolve("bundle.toml"));
-
-        TestTargets.AgentAttachTarget target = new TestTargets.AgentAttachTarget();
-        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=none,jmx=false", inst);
-
-        MBeanServer mbeanServer = ManagementFactory.getPlatformMBeanServer();
-        ObjectName agentObjectName = new ObjectName(ByteRulesJmxRegistrar.OBJECT_NAME);
-        assertFalse(mbeanServer.isRegistered(agentObjectName));
-        assertTrue(ByteRulesAgent.isInitialized());
-        assertTrue(ByteRulesStatus.isActive());
-        assertEquals("attached-v1", target.value());
     }
 
     @Test
@@ -382,7 +345,7 @@ class ByteRulesAgentTest {
     }
 
     @Test
-    void failedReconfigurePreservesPolicyWatcherJmxAndUdpSink(@TempDir Path tempDir) throws Exception {
+    void failedReconfigurePreservesPolicyWatcherAndUdpSink(@TempDir Path tempDir) throws Exception {
         Instrumentation inst = ByteBuddyAgent.install();
         Path validDir = tempDir.resolve("valid-watch");
         Files.createDirectories(validDir);
@@ -397,21 +360,17 @@ class ByteRulesAgentTest {
         InetAddress loopback = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
         try (DatagramSocket receiver = new DatagramSocket(0, loopback)) {
             ByteRulesAgent.agentmain(
-                    "bundles=" + validDir + ",reload=watch,jmx=true,auditUdpPort=" + receiver.getLocalPort()
+                    "bundles=" + validDir + ",reload=watch,auditUdpPort=" + receiver.getLocalPort()
                             + ",auditAppName=keep-app",
                     inst);
-            MBeanServer mbeanServer = ManagementFactory.getPlatformMBeanServer();
-            ObjectName agentObjectName = new ObjectName(ByteRulesJmxRegistrar.OBJECT_NAME);
             assertTrue(ByteRulesAgent.isWatchActive());
-            assertTrue(mbeanServer.isRegistered(agentObjectName));
             assertEquals(1, RuleDispatcher.getAuditListeners().size());
 
             ByteRulesAgent.agentmain(
-                    "bundles=" + brokenDir + ",reload=none,jmx=false,auditUdpPort=off",
+                    "bundles=" + brokenDir + ",reload=none,auditUdpPort=off",
                     inst);
 
             assertTrue(ByteRulesAgent.isWatchActive());
-            assertTrue(mbeanServer.isRegistered(agentObjectName));
             assertEquals(1, RuleDispatcher.getAuditListeners().size());
             assertEquals("1.0.0", ByteRulesStatus.current().getBundles().get(0).getVersion());
         }

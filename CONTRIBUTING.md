@@ -23,7 +23,7 @@ mvn -Pstudio -pl byterules-studio -am package
 ## Module Layout
 
 - `byterules-bootstrap`: Minimal classes loaded on the Bootstrap ClassLoader.
-- `byterules-agent`: Core agent, bundle loader, compilers, Byte Buddy runtime, JMX, and watcher.
+- `byterules-agent`: Core agent, bundle loader, compilers, Byte Buddy runtime, and watcher.
 - `byterules-studio`: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion for bundle exploration, rule authoring, dry-run testing, and live UDP audit viewing.
 - `examples/byterules-demo`: Opt-in (`-Pdemo`) interactive web app and starter bundles.
 - `schemas/bundle.schema.json`: JSON Schema Draft-07 for `bundle.toml`.
