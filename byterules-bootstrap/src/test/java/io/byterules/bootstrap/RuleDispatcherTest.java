@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -278,6 +279,8 @@ class RuleDispatcherTest {
             @Override
             public void onEnter(InvocationContext ctx) {
                 secondHandlerCalls.incrementAndGet();
+                assertNotNull(ctx.rule());
+                assertEquals("b1:healthy-audit", ctx.rule().getQualifiedId());
                 ctx.enforce("healthy fired");
             }
         };
@@ -294,7 +297,8 @@ class RuleDispatcherTest {
         assertEquals(2, events.size());
         assertEquals("ERROR", events.get(0).getAction());
         assertEquals("b1:buggy-audit", events.get(0).getQualifiedRuleId());
-        assertTrue(events.get(0).getMessage().contains("NullPointerException"));
+        assertEquals("op()", events.get(0).getSignature());
+        assertEquals("Handler error (java.lang.NullPointerException): npe inside audit", events.get(0).getMessage());
         assertEquals("AUDIT", events.get(1).getAction());
         assertEquals("healthy fired", events.get(1).getMessage());
 
@@ -552,5 +556,51 @@ class RuleDispatcherTest {
         });
         assertEquals("val2", RuleDispatcher.onExit("missing", String.class, "missing()", targetSelf, new Object[0], "val2", null));
         assertEquals(2, calls.get());
+    }
+
+    @Test
+    void dispatchingAuditSinkHandlesNullEventStringFanOutAndSharedDefaultSink() {
+        List<String> primaryMessages = new ArrayList<>();
+        List<String> listenerMessages = new ArrayList<>();
+        List<AuditEvent> primaryEvents = new ArrayList<>();
+        List<AuditEvent> listenerEvents = new ArrayList<>();
+
+        RuleDispatcher.setAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+                primaryMessages.add(message);
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                primaryEvents.add(event);
+            }
+        });
+        RuleDispatcher.addAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+                listenerMessages.add(message);
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                listenerEvents.add(event);
+            }
+        });
+
+        RuleDispatcher.DISPATCHING_AUDIT_SINK.audit("plain-msg");
+        RuleDispatcher.DISPATCHING_AUDIT_SINK.audit((AuditEvent) null);
+
+        assertEquals(Collections.singletonList("plain-msg"), primaryMessages);
+        assertEquals(Collections.singletonList("plain-msg"), listenerMessages);
+        assertTrue(primaryEvents.isEmpty());
+        assertTrue(listenerEvents.isEmpty());
+
+        RuleDispatcher.setAuditSink(null);
+        AuditSink firstDefault = RuleDispatcher.getAuditSink();
+        RuleDispatcher.setAuditSink(null);
+        AuditSink secondDefault = RuleDispatcher.getAuditSink();
+        assertNotNull(firstDefault);
+        assertSame(firstDefault, secondDefault);
     }
 }

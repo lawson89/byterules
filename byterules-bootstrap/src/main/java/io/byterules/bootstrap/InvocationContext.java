@@ -69,7 +69,7 @@ public final class InvocationContext {
         this.returnValueOverrideCount = 0;
         this.thrown = thrown;
         if (auditSink == null) {
-            this.auditSink = RuleDispatcher.effectiveAuditSink();
+            this.auditSink = RuleDispatcher.DISPATCHING_AUDIT_SINK;
         } else {
             this.auditSink = auditSink;
         }

@@ -58,6 +58,7 @@ public final class RuleContext implements AutoCloseable {
     /**
      * Opens a new scoped {@code RuleContext} bound to the current thread, snapshotting any prior
      * thread-local state so {@link #close()} can restore it.
+     * @return new RuleContext
      */
     public static RuleContext open() {
         return new RuleContext(true);
@@ -67,6 +68,7 @@ public final class RuleContext implements AutoCloseable {
      * Returns a zero-allocation, thread-backed view of the active {@code RuleContext} for the
      * current thread. Calling {@link #close()} on this view is a no-op so downstream code cannot
      * prematurely close an enclosing {@link #open()} scope.
+     * @return current RuleContext
      */
     public static RuleContext current() {
         return CURRENT_VIEW;
@@ -74,6 +76,7 @@ public final class RuleContext implements AutoCloseable {
 
     /**
      * Returns the JVM-global shared context store.
+     * @return global context
      */
     public static GlobalContext global() {
         return GLOBAL_CONTEXT;
