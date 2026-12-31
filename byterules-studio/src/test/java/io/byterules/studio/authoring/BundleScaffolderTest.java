@@ -1,6 +1,7 @@
 package io.byterules.studio.authoring;
 
-import io.byterules.agent.cli.BundleValidator;
+import io.byterules.agent.compiler.CompiledRuleSet;
+import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleAction;
@@ -96,11 +97,10 @@ class BundleScaffolderTest {
                 null,
                 "arg0 != null && arg0.startsWith('ldap://')"));
 
-        BundleValidator validator = new BundleValidator();
-        BundleValidator.ValidationResult validation = validator.validate(
-                Collections.singletonList(bundleResult.getBundleDirectory()), true);
-        assertEquals(1, validation.getEnabledBundleCount());
-        assertEquals(4, validation.getTotalCompiledRules());
+        CompiledRuleSet compiled = new RuleSetCompiler().compile(
+                bundleResult.getBundleDirectory(), null, true);
+        assertEquals(1, compiled.getBundleCount());
+        assertEquals(4, compiled.size());
     }
 
     @Test

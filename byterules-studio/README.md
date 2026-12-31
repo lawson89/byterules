@@ -36,7 +36,7 @@ ByteRules Studio binds strictly to `127.0.0.1` on the configured port and receiv
 ## Features
 
 - **Light / Dark Theme**: Toggle between FlatLaf Light and Dark themes from the toolbar or `View` menu (persisted via `java.util.prefs.Preferences`). All open `RSyntaxTextArea` editor tabs synchronize live with `default.xml` / `dark.xml`.
-- **Bundle Explorer**: Add/remove bundle root directories, toggle **Test Mode**, browse bundles and rules in a tree, inspect structured `BundleMetadata`, `RuleDefinition`, and `TargetMatcherSpec` details alongside source previews, double-click or right-click (**Edit in Authoring** / **Test Rule...**), and run asynchronous `BundleValidator` checks.
+- **Bundle Explorer**: Add/remove bundle root directories, toggle **Test Mode**, browse bundles and rules in a tree, inspect structured `BundleMetadata`, `RuleDefinition`, and `TargetMatcherSpec` details alongside source previews, double-click or right-click (**Edit in Authoring** / **Test Rule...**), and run asynchronous bundle and rule compilation checks.
 - **Scaffolding Wizards**:
   - **New Bundle...**: Creates a schema-valid `bundle.toml` (`SECURITY`/`TEST` mode, `BLOCK`/`AUDIT`/`INJECT` action), `handlers/`, `scripts/`, and an optional starter rule with path-traversal and overwrite protection.
   - **New Rule...**: Appends a new `[[rules]]` entry to a loaded bundle and generates starter `handlers/<ClassName>.java` (`AbstractRuleHandler` with Janino explicit-cast notes), `scripts/<ruleId>.jexl`, or inline `expr`.

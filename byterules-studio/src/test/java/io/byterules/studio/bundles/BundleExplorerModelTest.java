@@ -90,5 +90,14 @@ class BundleExplorerModelTest {
         assertEquals(2, mixedSnapshot.getEntries().size());
         assertTrue(mixedSnapshot.getEntries().get(0).isValid());
         assertFalse(mixedSnapshot.getEntries().get(1).isValid());
+
+        Path emptyDir = tempDir.resolve("empty-bundles");
+        Files.createDirectories(emptyDir);
+        BundleWorkspaceSnapshot emptySnapshot = service.loadAndValidate(
+                Collections.singletonList(emptyDir),
+                false);
+        assertFalse(emptySnapshot.isOverallValid());
+        assertNotNull(emptySnapshot.getOverallErrorMessage());
+        assertTrue(emptySnapshot.getOverallErrorMessage().contains("No rule bundles found"));
     }
 }

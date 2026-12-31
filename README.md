@@ -107,11 +107,8 @@ byterules/
 │       │   │   ├── MethodEntryAdvice.java / VoidMethodExitAdvice.java
 │       │   │   ├── NonVoidMethodExitAdvice.java
 │       │   │   └── TargetKey.java / TargetKeyOffsetMapping.java
-│       │   ├── watch/
-│       │   │   └── ReloadTriggerWatcher.java # Polls .reload trigger files at configured bundle roots
-│       │   └── cli/
-│       │       ├── ByteRulesCli.java         # Standalone java -jar entrypoint with bootstrap JAR isolation
-│       │       └── BundleValidator.java      # Offline bundle.toml & rule compilation validator
+│       │   └── watch/
+│       │       └── ReloadTriggerWatcher.java # Polls .reload trigger files at configured bundle roots
 ├── byterules-studio/                     # Opt-in (-Pstudio) Swing + FlatLaf desktop companion
 ├── examples/byterules-demo/              # Opt-in (-Pdemo) vulnerable web app & starter bundles
 └── schemas/bundle.schema.json            # JSON Schema (Draft-07) for bundle.toml IDE autocomplete
@@ -529,17 +526,14 @@ Use [`schemas/bundle.schema.json`](schemas/bundle.schema.json) for autocomplete 
 
 ### Validating Bundles in CI
 
-Run the shaded agent JAR in offline validation mode to verify `bundle.toml` manifests and compile all Java (Janino) and JEXL rules without attaching to a target JVM:
+Validate `bundle.toml` manifests and compile Java (Janino) and JEXL rules without attaching to a target JVM by running a JUnit test using `RuleSetCompiler` (pass `testModeEnabled = true` to also compile `mode = "TEST"` rules):
 
-```bash
-# Validate all bundles in a directory (production rules)
-java -jar byterules-agent-0.1.0.jar --validate ./bundles
-
-# Also compile mode = "TEST" rules
-java -jar byterules-agent-0.1.0.jar --validate --test-mode ./bundles
+```java
+RuleSetCompiler compiler = new RuleSetCompiler();
+CompiledRuleSet compiled = compiler.compile(bundleDir, getClass().getClassLoader(), false);
 ```
 
-Exit codes: `0` on success, `1` on configuration or compilation errors (or if zero bundles are found), and `2` on invalid CLI arguments.
+For interactive exploration, diagnostics, and dry-run testing, open your bundle directory in **ByteRules Studio**.
 
 ## Scope & Non-Goals
 

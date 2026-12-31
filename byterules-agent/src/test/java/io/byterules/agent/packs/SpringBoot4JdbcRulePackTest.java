@@ -1,6 +1,5 @@
 package io.byterules.agent.packs;
 
-import io.byterules.agent.cli.BundleValidator;
 import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleSetCompiler;
@@ -29,7 +28,6 @@ import java.sql.Savepoint;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,13 +65,6 @@ class SpringBoot4JdbcRulePackTest {
                 false);
         assertEquals(1, compiled.getBundleCount());
         assertEquals(6, compiled.size());
-
-        BundleValidator validator = new BundleValidator();
-        BundleValidator.ValidationResult validation = validator.validate(
-                Collections.singletonList(bundleDir),
-                false);
-        assertEquals(1, validation.getEnabledBundleCount());
-        assertEquals(6, validation.getTotalCompiledRules());
 
         assertRuleTarget(
                 compiled,

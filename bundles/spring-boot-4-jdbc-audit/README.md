@@ -37,12 +37,10 @@ java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=bundles
 
 ### Validate the Bundle
 
-```bash
-java -jar byterules-agent/target/byterules-agent-0.1.0.jar validate bundles/spring-boot-4-jdbc-audit
-```
+Open `bundles/spring-boot-4-jdbc-audit` in **ByteRules Studio** to browse, validate, and dry-run its rules, or compile it programmatically via `BundleLoader` and `RuleSetCompiler`.
 
 ## Architecture Notes
 
-- **Zero compile-time Spring/Jakarta dependencies**: All Spring Security and Jakarta Servlet inspections use reflection and `io.byterules.bootstrap.helpers.HttpHelpers`, so this pack compiles cleanly under `BundleValidator`, ByteRules Studio, and CLI tooling without Spring or Servlet JARs on the classpath.
+- **Zero compile-time Spring/Jakarta dependencies**: All Spring Security and Jakarta Servlet inspections use reflection and `io.byterules.bootstrap.helpers.HttpHelpers`, so this pack compiles cleanly under `RuleSetCompiler` and ByteRules Studio without Spring or Servlet JARs on the classpath.
 - **Hot-reload safe SQL cache**: `JdbcSqlCache` stores a synchronized `WeakHashMap<Object, String>` in `RuleContext.global()` using JDK-only types to avoid leaking a `BundleClassLoader` across reloads.
 - **HikariCP / driver proxy deduplication**: Reentrancy depth counters (`jdbc.depth`, `jdbc.tx.depth`, `http.depth`) ensure only the outermost call emits an audit event or clears pooled-thread request context.

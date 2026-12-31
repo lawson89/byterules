@@ -77,34 +77,43 @@ public final class AgentConfig {
                     }
                     String key = token.substring(0, eq).trim();
                     String value = token.substring(eq + 1).trim();
-                    if ("bundles".equals(key)) {
-                        rawBundlePaths.addAll(RuleFiles.splitPathTokens(value));
-                    } else if ("reload".equals(key)) {
-                        reloadPolicy = ReloadPolicy.parse(value);
-                        reloadPolicyExplicit = true;
-                    } else if ("pollMs".equals(key)) {
-                        try {
-                            pollMs = Long.parseLong(value);
-                        } catch (NumberFormatException ex) {
-                            throw new IllegalArgumentException(
-                                    "Invalid pollMs value '" + value + "'", ex);
-                        }
-                        if (pollMs <= 0L) {
-                            throw new IllegalArgumentException(
-                                    "pollMs must be positive, got: " + pollMs);
-                        }
-                        pollMillisExplicit = true;
-                    } else if ("auditUdpPort".equals(key)) {
-                        auditUdpPort = parseAuditUdpPort(value);
-                        auditUdpPortExplicit = true;
-                    } else if ("auditAppName".equals(key)) {
-                        if (value.isEmpty()) {
-                            throw new IllegalArgumentException("auditAppName must not be blank");
-                        }
-                        auditAppName = value;
-                        auditAppNameExplicit = true;
-                    } else {
+                    if (null == key) {
                         throw new IllegalArgumentException("Unknown agent argument key '" + key + "'");
+                    }
+                    switch (key) {
+                        case "bundles":
+                            rawBundlePaths.addAll(RuleFiles.splitPathTokens(value));
+                            break;
+                        case "reload":
+                            reloadPolicy = ReloadPolicy.parse(value);
+                            reloadPolicyExplicit = true;
+                            break;
+                        case "pollMs":
+                            try {
+                                pollMs = Long.parseLong(value);
+                            } catch (NumberFormatException ex) {
+                                throw new IllegalArgumentException(
+                                        "Invalid pollMs value '" + value + "'", ex);
+                            }
+                            if (pollMs <= 0L) {
+                                throw new IllegalArgumentException(
+                                        "pollMs must be positive, got: " + pollMs);
+                            }
+                            pollMillisExplicit = true;
+                            break;
+                        case "auditUdpPort":
+                            auditUdpPort = parseAuditUdpPort(value);
+                            auditUdpPortExplicit = true;
+                            break;
+                        case "auditAppName":
+                            if (value.isEmpty()) {
+                                throw new IllegalArgumentException("auditAppName must not be blank");
+                            }
+                            auditAppName = value;
+                            auditAppNameExplicit = true;
+                            break;
+                        default:
+                            throw new IllegalArgumentException("Unknown agent argument key '" + key + "'");
                     }
                 }
             }
@@ -119,7 +128,7 @@ public final class AgentConfig {
         if (rawBundlePaths.isEmpty()) {
             throw new IllegalArgumentException(
                     "Missing required bundle path(s) (pass bundles=/path/to/bundles or -D"
-                            + BUNDLES_SYSTEM_PROPERTY + "=...)");
+                    + BUNDLES_SYSTEM_PROPERTY + "=...)");
         }
 
         Set<Path> resolved = new LinkedHashSet<>();

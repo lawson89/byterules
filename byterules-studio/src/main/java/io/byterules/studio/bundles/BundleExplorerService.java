@@ -1,9 +1,10 @@
 package io.byterules.studio.bundles;
 
-import io.byterules.agent.cli.BundleValidator;
+import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleCompilationException;
 import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
+import io.byterules.agent.config.BundleSet;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleBundle;
@@ -26,7 +27,7 @@ import java.util.Set;
 public final class BundleExplorerService {
 
     private final BundleLoader bundleLoader;
-    private final BundleValidator bundleValidator;
+    private final RuleSetCompiler ruleSetCompiler;
 
     public BundleExplorerService() {
         this(new BundleLoader(), new RuleSetCompiler());
@@ -34,13 +35,7 @@ public final class BundleExplorerService {
 
     public BundleExplorerService(BundleLoader bundleLoader, RuleSetCompiler ruleSetCompiler) {
         this.bundleLoader = Objects.requireNonNull(bundleLoader, "bundleLoader must not be null");
-        Objects.requireNonNull(ruleSetCompiler, "ruleSetCompiler must not be null");
-        this.bundleValidator = new BundleValidator(bundleLoader, ruleSetCompiler);
-    }
-
-    public BundleExplorerService(BundleLoader bundleLoader, BundleValidator bundleValidator) {
-        this.bundleLoader = Objects.requireNonNull(bundleLoader, "bundleLoader must not be null");
-        this.bundleValidator = Objects.requireNonNull(bundleValidator, "bundleValidator must not be null");
+        this.ruleSetCompiler = Objects.requireNonNull(ruleSetCompiler, "ruleSetCompiler must not be null");
     }
 
     public BundleWorkspaceSnapshot loadAndValidate(List<Path> rootPaths, boolean testModeEnabled) {
@@ -102,11 +97,15 @@ public final class BundleExplorerService {
         int totalCompiledRules = 0;
         String overallError = null;
         try {
-            BundleValidator.ValidationResult aggregate =
-                    bundleValidator.validate(normalizedRoots, testModeEnabled);
+            BundleSet bundleSet = bundleLoader.loadBundles(normalizedRoots, testModeEnabled);
+            if (bundleSet.isEmpty()) {
+                throw new RuleConfigException(
+                        "No rule bundles found in the specified path(s): " + normalizedRoots);
+            }
+            CompiledRuleSet compiled = ruleSetCompiler.compile(bundleSet, null, testModeEnabled);
             overallValid = true;
-            enabledBundleCount = aggregate.getEnabledBundleCount();
-            totalCompiledRules = aggregate.getTotalCompiledRules();
+            enabledBundleCount = compiled.getBundleCount();
+            totalCompiledRules = compiled.size();
         } catch (RuleConfigException | RuleCompilationException ex) {
             overallValid = false;
             overallError = ex.getMessage();
@@ -133,15 +132,16 @@ public final class BundleExplorerService {
         RuleBundle loadedBundle = null;
         try {
             loadedBundle = bundleLoader.loadBundle(targetPath, testModeEnabled);
-            BundleValidator.ValidationResult result = bundleValidator.validate(
-                    Collections.singletonList(targetPath),
+            CompiledRuleSet compiled = ruleSetCompiler.compile(
+                    new BundleSet(Collections.singletonList(loadedBundle), testModeEnabled),
+                    null,
                     testModeEnabled);
             return new BundleEntry(
                     targetPath,
                     loadedBundle.getManifestFile(),
                     loadedBundle,
                     true,
-                    result.getTotalCompiledRules(),
+                    compiled.size(),
                     null,
                     manifestPreview);
         } catch (RuleConfigException | RuleCompilationException ex) {

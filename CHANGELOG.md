@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **Standalone Offline Validation CLI (`io.byterules.agent.cli`):** Removed `ByteRulesCli`, `BundleValidator`, `BundleValidatorTest`, and the `Main-Class` entry from the shaded `byterules-agent` JAR manifest to simplify the agent. Use ByteRules Studio or validate bundles directly via `BundleLoader` and `RuleSetCompiler` instead.
+
 ### Changed
 - **Trigger-File Hot-Reload (`.reload`):** Replaced recursive `DebouncedWatchService` directory watching (`debounceMs`) with `ReloadTriggerWatcher` polling `<bundleRoot>/.reload` trigger files on a configurable `pollMs` interval (default `1000` ms). This makes multi-file edits atomic, works reliably across read-only mounts and multiple JVMs, and avoids recursive `WatchService` complexity.
 - **Demo & Studio Integration:** `examples/byterules-demo` `BundleManager` now touches `<bundlesDir>/.reload` after toggling bundles, and `byterules-studio` adds a **Trigger Reload** toolbar button and `File -> Trigger Reload` (`Ctrl/Cmd+Shift+R`) action backed by `ReloadTriggerHelper` (keeping editor Save / Save All atomic).
