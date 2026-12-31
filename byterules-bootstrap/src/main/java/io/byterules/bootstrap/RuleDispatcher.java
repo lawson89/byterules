@@ -291,6 +291,7 @@ public final class RuleDispatcher {
     }
 
     private static void dispatchHandler(RuleHandler handler, InvocationContext ctx, boolean exit) throws Throwable {
+        RuntimeMetrics.recordEvaluated();
         RuleMetadata meta = handler.metadata();
         RuleMetadata previousRule = ctx.setCurrentRule(meta);
         try {
@@ -300,9 +301,14 @@ public final class RuleDispatcher {
                 handler.onEnter(ctx);
             }
         } catch (Throwable t) {
-            if (t instanceof Error || t instanceof RuleBlockedException || meta == null || !meta.isAudit()) {
+            if (t instanceof RuleBlockedException) {
+                RuntimeMetrics.recordBlocked();
                 throw t;
             }
+            if (t instanceof Error || meta == null || !meta.isAudit()) {
+                throw t;
+            }
+            RuntimeMetrics.recordRuleError();
             ctx.audit("ERROR", "Handler error (" + t.getClass().getName() + "): " + t.getMessage());
         } finally {
             ctx.setCurrentRule(previousRule);
@@ -324,7 +330,7 @@ public final class RuleDispatcher {
         }
         IN_AGENT.set(Boolean.TRUE);
         try {
-            List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, targetClass);
+            List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, targetClass, exit);
             if (handlers == null || handlers.isEmpty()) {
                 return returnValue;
             }

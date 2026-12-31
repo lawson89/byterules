@@ -132,4 +132,89 @@ class ByteRulesStatusTest {
         assertFalse(ByteRulesStatus.isActive());
         assertEquals(AgentStatus.inactive(), ByteRulesStatus.current());
     }
+
+    @Test
+    void agentStatusRuntimeCountersValidationIdentityAndReloadSurvival() {
+        AgentStatus inactive = AgentStatus.inactive();
+        assertSame(inactive, inactive.withRuntimeCounts(0L, 0L, 0L, 0L, 0L));
+        assertSame(inactive, ByteRulesStatus.current());
+
+        AgentStatus withCounts = new AgentStatus(
+                true,
+                Collections.<BundleStatus>emptyList(),
+                1,
+                2,
+                3L,
+                4000L,
+                true,
+                null,
+                10L,
+                4L,
+                2L,
+                1L,
+                3L);
+        assertEquals(10L, withCounts.getEvaluatedCount());
+        assertEquals(4L, withCounts.getAuditCount());
+        assertEquals(2L, withCounts.getBlockedCount());
+        assertEquals(1L, withCounts.getInjectedCount());
+        assertEquals(3L, withCounts.getRuleErrorCount());
+        assertSame(withCounts, withCounts.withRuntimeCounts(10L, 4L, 2L, 1L, 3L));
+
+        AgentStatus sameCounts = withCounts.withRuntimeCounts(10L, 4L, 2L, 1L, 3L);
+        assertEquals(withCounts, sameCounts);
+        assertEquals(withCounts.hashCode(), sameCounts.hashCode());
+
+        AgentStatus differentCounts = withCounts.withRuntimeCounts(11L, 4L, 2L, 1L, 3L);
+        assertFalse(withCounts.equals(differentCounts));
+        assertTrue(differentCounts.toString().contains("evaluatedCount=11"));
+        assertTrue(differentCounts.toString().contains("ruleErrorCount=3"));
+
+        assertThrows(IllegalArgumentException.class, () ->
+                new AgentStatus(true, Collections.<BundleStatus>emptyList(), 0, 0, 0L, 0L, true, null, -1L, 0L, 0L, 0L, 0L));
+        assertThrows(IllegalArgumentException.class, () ->
+                new AgentStatus(true, Collections.<BundleStatus>emptyList(), 0, 0, 0L, 0L, true, null, 0L, -1L, 0L, 0L, 0L));
+        assertThrows(IllegalArgumentException.class, () ->
+                new AgentStatus(true, Collections.<BundleStatus>emptyList(), 0, 0, 0L, 0L, true, null, 0L, 0L, -1L, 0L, 0L));
+        assertThrows(IllegalArgumentException.class, () ->
+                new AgentStatus(true, Collections.<BundleStatus>emptyList(), 0, 0, 0L, 0L, true, null, 0L, 0L, 0L, -1L, 0L));
+        assertThrows(IllegalArgumentException.class, () ->
+                new AgentStatus(true, Collections.<BundleStatus>emptyList(), 0, 0, 0L, 0L, true, null, 0L, 0L, 0L, 0L, -1L));
+
+        RuntimeMetrics.recordEvaluated();
+        RuntimeMetrics.recordAudited();
+        RuntimeMetrics.recordBlocked();
+        RuntimeMetrics.recordInjected();
+        RuntimeMetrics.recordRuleError();
+
+        AgentStatus activeV1 = new AgentStatus(true, Collections.<BundleStatus>emptyList(), 1, 1, 0L, 1L, true, null);
+        ByteRulesStatus.update(activeV1);
+        assertEquals(1L, ByteRulesStatus.current().getEvaluatedCount());
+        assertEquals(1L, ByteRulesStatus.current().getAuditCount());
+        assertEquals(1L, ByteRulesStatus.current().getBlockedCount());
+        assertEquals(1L, ByteRulesStatus.current().getInjectedCount());
+        assertEquals(1L, ByteRulesStatus.current().getRuleErrorCount());
+
+        // Non-null update preserves cumulative counters across hot-reload
+        AgentStatus activeV2 = new AgentStatus(true, Collections.<BundleStatus>emptyList(), 2, 4, 1L, 2L, true, null);
+        ByteRulesStatus.update(activeV2);
+        assertEquals(2, ByteRulesStatus.current().getActiveBundleCount());
+        assertEquals(1L, ByteRulesStatus.current().getEvaluatedCount());
+        assertEquals(1L, ByteRulesStatus.current().getBlockedCount());
+
+        // resetCounters zeroes counters while keeping active status intact
+        ByteRulesStatus.resetCounters();
+        assertTrue(ByteRulesStatus.isActive());
+        assertEquals(2, ByteRulesStatus.current().getActiveBundleCount());
+        assertEquals(0L, ByteRulesStatus.current().getEvaluatedCount());
+        assertEquals(0L, ByteRulesStatus.current().getAuditCount());
+        assertEquals(0L, ByteRulesStatus.current().getBlockedCount());
+        assertEquals(0L, ByteRulesStatus.current().getInjectedCount());
+        assertEquals(0L, ByteRulesStatus.current().getRuleErrorCount());
+
+        // update(null) resets both status and counters
+        RuntimeMetrics.recordEvaluated();
+        ByteRulesStatus.update(null);
+        assertSame(AgentStatus.INACTIVE, ByteRulesStatus.current());
+        assertEquals(0L, ByteRulesStatus.current().getEvaluatedCount());
+    }
 }

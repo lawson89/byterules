@@ -94,6 +94,11 @@ class DemoServerAndServicesTest {
             HttpResponse statusPartial = get(baseUrl + "/partials/status");
             assertEquals(200, statusPartial.status);
             assertTrue(statusPartial.body.contains("Test Bundle"));
+            assertTrue(statusPartial.body.contains("Evaluations"));
+            assertTrue(statusPartial.body.contains("Audits"));
+            assertTrue(statusPartial.body.contains("Blocked"));
+            assertTrue(statusPartial.body.contains("Injected"));
+            assertTrue(statusPartial.body.contains("Rule Errors"));
             assertFalse(statusPartial.body.contains("/api/agent/reload"));
 
             HttpResponse removedReloadRoute = get(baseUrl + "/api/agent/reload");

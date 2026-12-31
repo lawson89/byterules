@@ -107,6 +107,11 @@ public final class HtmlRenderer {
             lastReload = "Never";
         }
         sb.append(metricBox("Last Reload", lastReload));
+        sb.append(metricBox("Evaluations", Long.toString(status.getEvaluatedCount())));
+        sb.append(metricBox("Audits", Long.toString(status.getAuditCount())));
+        sb.append(metricBox("Blocked", Long.toString(status.getBlockedCount())));
+        sb.append(metricBox("Injected", Long.toString(status.getInjectedCount())));
+        sb.append(metricBox("Rule Errors", Long.toString(status.getRuleErrorCount())));
         sb.append("  </div>\n");
 
         if (!status.isLastReloadSuccess() && status.getLastReloadError() != null) {

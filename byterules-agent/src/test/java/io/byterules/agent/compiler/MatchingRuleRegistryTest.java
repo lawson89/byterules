@@ -355,4 +355,102 @@ class MatchingRuleRegistryTest {
         assertEquals(Arrays.asList(hParent, hSuper),
                 slowRegistry.resolveHandlers(inheritedTargetKey, ParentTarget.class));
     }
+
+    @Test
+    void phasePartitionedResolutionWorksAcrossAllThreeTiers() {
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "phase", "Phase", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
+
+        RuleHandler hEnter = new RuleHandler() {};
+        RuleHandler hBoth = new RuleHandler() {};
+        RuleHandler hExit = new RuleHandler() {};
+        RuleHandler hExitOnly = new RuleHandler() {};
+
+        // Tier 1: direct fast-path (no supertype, no params)
+        TargetMatcherSpec directMixed = new TargetMatcherSpec(
+                Collections.singletonList(BaseService.class.getName()), null, "execute");
+        TargetMatcherSpec directExitOnly = new TargetMatcherSpec(
+                Collections.singletonList(BaseService.class.getName()), null, "exitOnly");
+        MatchingRuleRegistry tier1 = MatchingRuleRegistry.fromCompiledRules(Arrays.asList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "e1", true, directMixed, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "e1",
+                        HandlerSource.jexlExpr("true")), hEnter),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "b1", true, directMixed, RuleWhen.BOTH, RuleMode.SECURITY, RuleAction.AUDIT, "b1",
+                        HandlerSource.jexlExpr("true")), hBoth),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "x1", true, directMixed, RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.AUDIT, "x1",
+                        HandlerSource.jexlExpr("true")), hExit),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "xo", true, directExitOnly, RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.AUDIT, "xo",
+                        HandlerSource.jexlExpr("true")), hExitOnly)));
+
+        String execKey = BaseService.class.getName() + "#execute";
+        assertEquals(Arrays.asList(hEnter, hBoth, hExit), tier1.resolveHandlers(execKey, BaseService.class));
+        assertEquals(Arrays.asList(hEnter, hBoth), tier1.resolveHandlers(execKey, BaseService.class, false));
+        assertEquals(Arrays.asList(hBoth, hExit), tier1.resolveHandlers(execKey, BaseService.class, true));
+
+        String exitOnlyKey = BaseService.class.getName() + "#exitOnly";
+        assertEquals(Collections.emptyList(), tier1.resolveHandlers(exitOnlyKey, BaseService.class, false));
+        assertEquals(Collections.singletonList(hExitOnly), tier1.resolveHandlers(exitOnlyKey, BaseService.class, true));
+
+        // Tier 2: params-only resolvedCache
+        TargetMatcherSpec paramsMixed = new TargetMatcherSpec(
+                Collections.singletonList(BaseService.class.getName()),
+                null, "execute", Collections.singletonList("java.lang.String"));
+        TargetMatcherSpec paramsExitOnly = new TargetMatcherSpec(
+                Collections.singletonList(BaseService.class.getName()),
+                null, "exitOnly", Collections.singletonList("int"));
+        MatchingRuleRegistry tier2 = MatchingRuleRegistry.fromCompiledRules(Arrays.asList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "e2", true, paramsMixed, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "e2",
+                        HandlerSource.jexlExpr("true")), hEnter),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "b2", true, paramsMixed, RuleWhen.BOTH, RuleMode.SECURITY, RuleAction.AUDIT, "b2",
+                        HandlerSource.jexlExpr("true")), hBoth),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "x2", true, paramsMixed, RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.AUDIT, "x2",
+                        HandlerSource.jexlExpr("true")), hExit),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "xo2", true, paramsExitOnly, RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.AUDIT, "xo2",
+                        HandlerSource.jexlExpr("true")), hExitOnly)));
+
+        String execStrKey = BaseService.class.getName() + "#execute(java.lang.String)";
+        assertEquals(Arrays.asList(hEnter, hBoth, hExit), tier2.resolveHandlers(execStrKey, null));
+        assertEquals(Arrays.asList(hEnter, hBoth), tier2.resolveHandlers(execStrKey, null, false));
+        assertEquals(Arrays.asList(hBoth, hExit), tier2.resolveHandlers(execStrKey, null, true));
+        assertEquals(Collections.emptyList(),
+                tier2.resolveHandlers(BaseService.class.getName() + "#exitOnly(int)", null, false));
+        assertEquals(Collections.singletonList(hExitOnly),
+                tier2.resolveHandlers(BaseService.class.getName() + "#exitOnly(int)", null, true));
+
+        // Tier 3: supertype perClassCaches
+        TargetMatcherSpec superMixed = new TargetMatcherSpec(
+                Collections.emptyList(), ServiceContract.class.getName(), "execute");
+        TargetMatcherSpec superEnterOnly = new TargetMatcherSpec(
+                Collections.emptyList(), ServiceContract.class.getName(), "enterOnly");
+        MatchingRuleRegistry tier3 = MatchingRuleRegistry.fromCompiledRules(Arrays.asList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "e3", true, superMixed, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "e3",
+                        HandlerSource.jexlExpr("true")), hEnter),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "b3", true, superMixed, RuleWhen.BOTH, RuleMode.SECURITY, RuleAction.AUDIT, "b3",
+                        HandlerSource.jexlExpr("true")), hBoth),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "x3", true, superMixed, RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.AUDIT, "x3",
+                        HandlerSource.jexlExpr("true")), hExit),
+                new CompiledRule(meta, new RuleDefinition(
+                        "phase", "eo3", true, superEnterOnly, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "eo3",
+                        HandlerSource.jexlExpr("true")), hEnter)));
+
+        String orderKey = OrderService.class.getName() + "#execute";
+        assertEquals(Arrays.asList(hEnter, hBoth, hExit), tier3.resolveHandlers(orderKey, OrderService.class));
+        assertEquals(Arrays.asList(hEnter, hBoth), tier3.resolveHandlers(orderKey, OrderService.class, false));
+        assertEquals(Arrays.asList(hBoth, hExit), tier3.resolveHandlers(orderKey, OrderService.class, true));
+        assertEquals(Collections.singletonList(hEnter),
+                tier3.resolveHandlers(OrderService.class.getName() + "#enterOnly", OrderService.class, false));
+        assertEquals(Collections.emptyList(),
+                tier3.resolveHandlers(OrderService.class.getName() + "#enterOnly", OrderService.class, true));
+    }
 }

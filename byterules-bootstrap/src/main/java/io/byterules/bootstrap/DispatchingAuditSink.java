@@ -70,6 +70,12 @@ final class DispatchingAuditSink implements AuditSink {
         if (event == null) {
             return;
         }
+        String action = event.getAction();
+        if (RuleMetadata.ACTION_AUDIT.equals(action)) {
+            RuntimeMetrics.recordAudited();
+        } else if (RuleMetadata.ACTION_INJECT.equals(action)) {
+            RuntimeMetrics.recordInjected();
+        }
         try {
             primarySink.audit(event);
         } catch (RuntimeException ex) {

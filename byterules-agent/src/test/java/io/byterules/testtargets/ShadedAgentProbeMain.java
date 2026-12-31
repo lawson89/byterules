@@ -106,6 +106,13 @@ public final class ShadedAgentProbeMain {
 
         String health = service.testFaultCheck();
         assertEquals("healthy", health, "TEST-mode rule should be dormant in standard mode");
+
+        AgentStatus finalStatus = ByteRulesStatus.current();
+        assertLongEquals(1L, finalStatus.getBlockedCount(), "blockedCount");
+        assertLongEquals(1L, finalStatus.getAuditCount(), "auditCount");
+        assertLongEquals(1L, finalStatus.getInjectedCount(), "injectedCount");
+        assertLongEquals(0L, finalStatus.getRuleErrorCount(), "ruleErrorCount");
+        assertLongEquals(5L, finalStatus.getEvaluatedCount(), "evaluatedCount");
     }
 
     private static void runTestMode() {
@@ -135,6 +142,12 @@ public final class ShadedAgentProbeMain {
     }
 
     private static void assertIntEquals(int expected, int actual, String label) {
+        if (expected != actual) {
+            throw new AssertionError(label + ": expected <" + expected + "> but was <" + actual + ">");
+        }
+    }
+
+    private static void assertLongEquals(long expected, long actual, String label) {
         if (expected != actual) {
             throw new AssertionError(label + ": expected <" + expected + "> but was <" + actual + ">");
         }

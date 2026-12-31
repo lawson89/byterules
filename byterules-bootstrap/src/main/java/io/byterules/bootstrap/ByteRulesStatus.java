@@ -24,16 +24,23 @@ public final class ByteRulesStatus {
     }
 
     /**
-     * Returns the latest published {@link AgentStatus} snapshot.
+     * Returns the latest published {@link AgentStatus} snapshot merged with the live cumulative
+     * runtime observability counters.
      *
-     * <p>Lock-free read backed by an {@link AtomicReference}. Called by host applications, status
-     * endpoints, and tests.
+     * <p>Lock-free read backed by an {@link AtomicReference} and {@code LongAdder} counters. When
+     * all counters are zero, returns the underlying snapshot directly without allocating.
      *
      * @return the current {@link AgentStatus}; never {@code null} (defaults to
      *     {@link AgentStatus#inactive()})
      */
     public static AgentStatus current() {
-        return CURRENT.get();
+        AgentStatus base = CURRENT.get();
+        return base.withRuntimeCounts(
+                RuntimeMetrics.evaluatedCount(),
+                RuntimeMetrics.auditCount(),
+                RuntimeMetrics.blockedCount(),
+                RuntimeMetrics.injectedCount(),
+                RuntimeMetrics.ruleErrorCount());
     }
 
     /**
@@ -51,25 +58,36 @@ public final class ByteRulesStatus {
      * Publishes a new {@link AgentStatus} snapshot atomically.
      *
      * <p>Called by the agent lifecycle (such as {@code DynamicRuleManager} and
-     * {@code ByteRulesAgent}) on startup, reload, failure, and shutdown.
+     * {@code ByteRulesAgent}) on startup, reload, failure, and shutdown. Non-null updates preserve
+     * cumulative runtime observability counters across hot-reloads; {@code null} delegates to
+     * {@link #reset()}.
      *
-     * @param status the new status snapshot; {@code null} resets to
-     *     {@link AgentStatus#inactive()}
+     * @param status the new status snapshot; {@code null} resets status and counters
      */
     public static void update(AgentStatus status) {
         if (status == null) {
-            CURRENT.set(AgentStatus.inactive());
+            reset();
             return;
         }
         CURRENT.set(status);
     }
 
     /**
-     * Resets the published status to {@link AgentStatus#inactive()}.
+     * Resets the published status to {@link AgentStatus#inactive()} and zeroes all runtime
+     * observability counters.
      *
      * <p>Called during agent shutdown or test teardown.
      */
     public static void reset() {
         CURRENT.set(AgentStatus.inactive());
+        RuntimeMetrics.reset();
+    }
+
+    /**
+     * Zeroes all cumulative runtime observability counters without modifying the active
+     * {@link AgentStatus} snapshot.
+     */
+    public static void resetCounters() {
+        RuntimeMetrics.reset();
     }
 }

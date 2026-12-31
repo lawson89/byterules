@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Immutable snapshot describing the runtime state of the ByteRules agent, loaded bundles, and
- * most recent reload attempt.
+ * Immutable snapshot describing the runtime state of the ByteRules agent, loaded bundles, most
+ * recent reload attempt, and cumulative runtime observability counters.
  *
  * <p>Published via {@link ByteRulesStatus#update(AgentStatus)} by the agent lifecycle and read
  * lock-free by host applications or health endpoints via {@link ByteRulesStatus#current()}.
@@ -15,7 +15,8 @@ import java.util.Objects;
 public final class AgentStatus {
 
     /**
-     * Shared singleton snapshot representing an inactive agent with no loaded bundles or rules.
+     * Shared singleton snapshot representing an inactive agent with no loaded bundles, rules, or
+     * runtime activity.
      */
     public static final AgentStatus INACTIVE = new AgentStatus(
             false,
@@ -35,9 +36,14 @@ public final class AgentStatus {
     private final long lastReloadEpochMillis;
     private final boolean lastReloadSuccess;
     private final String lastReloadError;
+    private final long evaluatedCount;
+    private final long auditCount;
+    private final long blockedCount;
+    private final long injectedCount;
+    private final long ruleErrorCount;
 
     /**
-     * Creates an immutable agent status snapshot.
+     * Creates an immutable agent status snapshot with zeroed runtime observability counters.
      *
      * <p>Invoked by the agent runtime (for example, {@code DynamicRuleManager}) after startup,
      * reload, or failure, or by tests constructing expected snapshots. Makes a defensive
@@ -65,14 +71,112 @@ public final class AgentStatus {
             long lastReloadEpochMillis,
             boolean lastReloadSuccess,
             String lastReloadError) {
+        this(
+                active,
+                bundles,
+                activeBundleCount,
+                activeRuleCount,
+                retransformationCount,
+                lastReloadEpochMillis,
+                lastReloadSuccess,
+                lastReloadError,
+                0L,
+                0L,
+                0L,
+                0L,
+                0L);
+    }
+
+    /**
+     * Creates an immutable agent status snapshot including cumulative runtime observability
+     * counters.
+     *
+     * @param active whether the agent is currently active
+     * @param bundles loaded bundle snapshots ({@code null}/empty produces an empty list; elements
+     *     must not be {@code null})
+     * @param activeBundleCount number of currently active bundles (must be {@code >= 0})
+     * @param activeRuleCount number of currently active compiled rules (must be {@code >= 0})
+     * @param retransformationCount cumulative class retransformation count (must be {@code >= 0})
+     * @param lastReloadEpochMillis epoch timestamp in milliseconds of the last reload attempt
+     *     (must be {@code >= 0})
+     * @param lastReloadSuccess whether the most recent reload attempt succeeded
+     * @param lastReloadError error message from the most recent failed reload, or {@code null}
+     * @param evaluatedCount cumulative rule handler evaluations (must be {@code >= 0})
+     * @param auditCount cumulative dispatched {@code AUDIT} events (must be {@code >= 0})
+     * @param blockedCount cumulative blocked invocations (must be {@code >= 0})
+     * @param injectedCount cumulative dispatched {@code INJECT} events (must be {@code >= 0})
+     * @param ruleErrorCount cumulative isolated {@code AUDIT} handler errors (must be {@code >= 0})
+     * @throws IllegalArgumentException if {@code bundles} contains a {@code null} element or any
+     *     numeric count/timestamp is negative
+     */
+    public AgentStatus(
+            boolean active,
+            List<BundleStatus> bundles,
+            int activeBundleCount,
+            int activeRuleCount,
+            long retransformationCount,
+            long lastReloadEpochMillis,
+            boolean lastReloadSuccess,
+            String lastReloadError,
+            long evaluatedCount,
+            long auditCount,
+            long blockedCount,
+            long injectedCount,
+            long ruleErrorCount) {
+        this(
+                active,
+                copyBundles(bundles),
+                activeBundleCount,
+                activeRuleCount,
+                retransformationCount,
+                lastReloadEpochMillis,
+                lastReloadSuccess,
+                lastReloadError,
+                evaluatedCount,
+                auditCount,
+                blockedCount,
+                injectedCount,
+                ruleErrorCount,
+                true);
+    }
+
+    private AgentStatus(
+            boolean active,
+            List<BundleStatus> preValidatedBundles,
+            int activeBundleCount,
+            int activeRuleCount,
+            long retransformationCount,
+            long lastReloadEpochMillis,
+            boolean lastReloadSuccess,
+            String lastReloadError,
+            long evaluatedCount,
+            long auditCount,
+            long blockedCount,
+            long injectedCount,
+            long ruleErrorCount,
+            boolean validateBase) {
         this.active = active;
-        this.bundles = copyBundles(bundles);
-        this.activeBundleCount = BootstrapStrings.requireNonNegativeInt(activeBundleCount, "activeBundleCount");
-        this.activeRuleCount = BootstrapStrings.requireNonNegativeInt(activeRuleCount, "activeRuleCount");
-        this.retransformationCount = BootstrapStrings.requireNonNegativeLong(retransformationCount, "retransformationCount");
-        this.lastReloadEpochMillis = BootstrapStrings.requireNonNegativeLong(lastReloadEpochMillis, "lastReloadEpochMillis");
+        this.bundles = preValidatedBundles;
+        if (validateBase) {
+            this.activeBundleCount = BootstrapStrings.requireNonNegativeInt(activeBundleCount, "activeBundleCount");
+            this.activeRuleCount = BootstrapStrings.requireNonNegativeInt(activeRuleCount, "activeRuleCount");
+            this.retransformationCount = BootstrapStrings.requireNonNegativeLong(
+                    retransformationCount, "retransformationCount");
+            this.lastReloadEpochMillis = BootstrapStrings.requireNonNegativeLong(
+                    lastReloadEpochMillis, "lastReloadEpochMillis");
+        } else {
+            this.activeBundleCount = activeBundleCount;
+            this.activeRuleCount = activeRuleCount;
+            this.retransformationCount = retransformationCount;
+            this.lastReloadEpochMillis = lastReloadEpochMillis;
+        }
         this.lastReloadSuccess = lastReloadSuccess;
         this.lastReloadError = lastReloadError;
+        this.evaluatedCount = BootstrapStrings.requireNonNegativeLong(evaluatedCount, "evaluatedCount");
+        this.auditCount = BootstrapStrings.requireNonNegativeLong(auditCount, "auditCount");
+        this.blockedCount = BootstrapStrings.requireNonNegativeLong(blockedCount, "blockedCount");
+        this.injectedCount = BootstrapStrings.requireNonNegativeLong(injectedCount, "injectedCount");
+        this.ruleErrorCount = BootstrapStrings.requireNonNegativeLong(ruleErrorCount, "ruleErrorCount");
     }
 
     /**
@@ -96,6 +200,57 @@ public final class AgentStatus {
             copy.add(bundle);
         }
         return Collections.unmodifiableList(copy);
+    }
+
+    /**
+     * Returns an {@code AgentStatus} containing this snapshot's lifecycle fields paired with the
+     * supplied runtime observability counters.
+     *
+     * <p>Returns {@code this} without allocating when all five counters already match this
+     * snapshot's values.
+     *
+     * @param evaluatedCount cumulative rule handler evaluations (must be {@code >= 0})
+     * @param auditCount cumulative dispatched {@code AUDIT} events (must be {@code >= 0})
+     * @param blockedCount cumulative blocked invocations (must be {@code >= 0})
+     * @param injectedCount cumulative dispatched {@code INJECT} events (must be {@code >= 0})
+     * @param ruleErrorCount cumulative isolated {@code AUDIT} handler errors (must be {@code >= 0})
+     * @return {@code this} if all counters match, otherwise a new {@link AgentStatus} sharing the
+     *     immutable bundle list
+     * @throws IllegalArgumentException if any counter is negative
+     */
+    public AgentStatus withRuntimeCounts(
+            long evaluatedCount,
+            long auditCount,
+            long blockedCount,
+            long injectedCount,
+            long ruleErrorCount) {
+        BootstrapStrings.requireNonNegativeLong(evaluatedCount, "evaluatedCount");
+        BootstrapStrings.requireNonNegativeLong(auditCount, "auditCount");
+        BootstrapStrings.requireNonNegativeLong(blockedCount, "blockedCount");
+        BootstrapStrings.requireNonNegativeLong(injectedCount, "injectedCount");
+        BootstrapStrings.requireNonNegativeLong(ruleErrorCount, "ruleErrorCount");
+        if (this.evaluatedCount == evaluatedCount
+                && this.auditCount == auditCount
+                && this.blockedCount == blockedCount
+                && this.injectedCount == injectedCount
+                && this.ruleErrorCount == ruleErrorCount) {
+            return this;
+        }
+        return new AgentStatus(
+                this.active,
+                this.bundles,
+                this.activeBundleCount,
+                this.activeRuleCount,
+                this.retransformationCount,
+                this.lastReloadEpochMillis,
+                this.lastReloadSuccess,
+                this.lastReloadError,
+                evaluatedCount,
+                auditCount,
+                blockedCount,
+                injectedCount,
+                ruleErrorCount,
+                false);
     }
 
     /**
@@ -171,6 +326,52 @@ public final class AgentStatus {
     }
 
     /**
+     * Returns the cumulative count of rule handler evaluations performed through
+     * {@link RuleDispatcher}.
+     *
+     * @return rule evaluation count ({@code >= 0})
+     */
+    public long getEvaluatedCount() {
+        return evaluatedCount;
+    }
+
+    /**
+     * Returns the cumulative count of {@code AUDIT} events dispatched through the audit sink.
+     *
+     * @return audit event count ({@code >= 0})
+     */
+    public long getAuditCount() {
+        return auditCount;
+    }
+
+    /**
+     * Returns the cumulative count of invocations blocked by {@link RuleBlockedException}.
+     *
+     * @return blocked invocation count ({@code >= 0})
+     */
+    public long getBlockedCount() {
+        return blockedCount;
+    }
+
+    /**
+     * Returns the cumulative count of {@code INJECT} events dispatched through the audit sink.
+     *
+     * @return injected event count ({@code >= 0})
+     */
+    public long getInjectedCount() {
+        return injectedCount;
+    }
+
+    /**
+     * Returns the cumulative count of isolated errors raised by {@code AUDIT} rule handlers.
+     *
+     * @return isolated rule error count ({@code >= 0})
+     */
+    public long getRuleErrorCount() {
+        return ruleErrorCount;
+    }
+
+    /**
      * Compares this snapshot to another object for value equality across all fields.
      *
      * @param o the object to compare with
@@ -191,6 +392,11 @@ public final class AgentStatus {
                 && retransformationCount == that.retransformationCount
                 && lastReloadEpochMillis == that.lastReloadEpochMillis
                 && lastReloadSuccess == that.lastReloadSuccess
+                && evaluatedCount == that.evaluatedCount
+                && auditCount == that.auditCount
+                && blockedCount == that.blockedCount
+                && injectedCount == that.injectedCount
+                && ruleErrorCount == that.ruleErrorCount
                 && Objects.equals(bundles, that.bundles)
                 && Objects.equals(lastReloadError, that.lastReloadError);
     }
@@ -210,7 +416,12 @@ public final class AgentStatus {
                 retransformationCount,
                 lastReloadEpochMillis,
                 lastReloadSuccess,
-                lastReloadError);
+                lastReloadError,
+                evaluatedCount,
+                auditCount,
+                blockedCount,
+                injectedCount,
+                ruleErrorCount);
     }
 
     /**
@@ -228,6 +439,11 @@ public final class AgentStatus {
                 + ", lastReloadEpochMillis=" + lastReloadEpochMillis
                 + ", lastReloadSuccess=" + lastReloadSuccess
                 + ", lastReloadError='" + lastReloadError + "'"
+                + ", evaluatedCount=" + evaluatedCount
+                + ", auditCount=" + auditCount
+                + ", blockedCount=" + blockedCount
+                + ", injectedCount=" + injectedCount
+                + ", ruleErrorCount=" + ruleErrorCount
                 + '}';
     }
 }

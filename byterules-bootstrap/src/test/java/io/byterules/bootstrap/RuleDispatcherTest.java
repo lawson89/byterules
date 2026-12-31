@@ -34,6 +34,7 @@ class RuleDispatcherTest {
         RuleDispatcher.setAuditSink(null);
         RuleDispatcher.clearAuditListeners();
         RuleContext.current().clear();
+        ByteRulesStatus.reset();
     }
 
     private static RuleRegistry mapRegistry(Map<String, List<RuleHandler>> map) {
@@ -601,5 +602,141 @@ class RuleDispatcherTest {
         AuditSink secondDefault = RuleDispatcher.getAuditSink();
         assertNotNull(firstDefault);
         assertSame(firstDefault, secondDefault);
+    }
+
+    @Test
+    void dispatchUsesPhaseAwareResolveHandlersAndShortCircuitsEmptyPhase() throws Throwable {
+        List<Boolean> requestedExits = new ArrayList<>();
+        AtomicInteger enterCalls = new AtomicInteger(0);
+        AtomicInteger exitCalls = new AtomicInteger(0);
+        RuleHandler exitOnly = new RuleHandler() {
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                enterCalls.incrementAndGet();
+            }
+
+            @Override
+            public void onExit(InvocationContext ctx) {
+                exitCalls.incrementAndGet();
+            }
+        };
+
+        RuleDispatcher.setRegistry(new RuleRegistry() {
+            @Override
+            public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass) {
+                throw new AssertionError("2-arg resolveHandlers should not be called by RuleDispatcher");
+            }
+
+            @Override
+            public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass, boolean exit) {
+                requestedExits.add(exit);
+                if (exit) {
+                    return Collections.singletonList(exitOnly);
+                }
+                return Collections.emptyList();
+            }
+        });
+
+        RuleDispatcher.onEnter("mixed", String.class, "mixed()", null, new Object[0]);
+        RuleDispatcher.onExit("mixed", String.class, "mixed()", null, new Object[0], "ok", null);
+
+        assertEquals(2, requestedExits.size());
+        assertFalse(requestedExits.get(0));
+        assertTrue(requestedExits.get(1));
+        assertEquals(0, enterCalls.get());
+        assertEquals(1, exitCalls.get());
+        assertEquals(1L, ByteRulesStatus.current().getEvaluatedCount());
+    }
+
+    @Test
+    void runtimeMetricsTrackEvaluatedAuditBlockedInjectedAndRuleErrorsWithoutDoubleCounting() throws Throwable {
+        RuleDispatcher.setAuditSink(new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+            }
+        });
+
+        RuleHandler auditHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b", "r-audit", RuleMetadata.ACTION_AUDIT, "audit");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                ctx.enforce("audit event");
+            }
+        };
+        RuleHandler blockEnforceHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b", "r-block-enforce", RuleMetadata.ACTION_BLOCK, "blocked");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                ctx.enforce("blocked by enforce");
+            }
+        };
+        RuleHandler blockDirectThrowHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b", "r-block-direct", RuleMetadata.ACTION_BLOCK, "blocked");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                throw new RuleBlockedException("b", "r-block-direct", "blocked directly");
+            }
+        };
+        RuleHandler injectHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b", "r-inject", RuleMetadata.ACTION_INJECT, "inject");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                ctx.enforce("injected fault");
+            }
+        };
+        RuleHandler buggyAuditHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("b", "r-error", RuleMetadata.ACTION_AUDIT, "err");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                throw new IllegalStateException("audit boom");
+            }
+        };
+
+        Map<String, List<RuleHandler>> map = new HashMap<>();
+        map.put("audit", Collections.singletonList(auditHandler));
+        map.put("blockEnforce", Collections.singletonList(blockEnforceHandler));
+        map.put("blockDirect", Collections.singletonList(blockDirectThrowHandler));
+        map.put("inject", Collections.singletonList(injectHandler));
+        map.put("error", Collections.singletonList(buggyAuditHandler));
+        RuleDispatcher.setRegistry(mapRegistry(map));
+
+        RuleDispatcher.onEnter("audit", String.class, "audit()", null, new Object[0]);
+        assertThrows(RuleBlockedException.class, () ->
+                RuleDispatcher.onEnter("blockEnforce", String.class, "blockEnforce()", null, new Object[0]));
+        assertThrows(RuleBlockedException.class, () ->
+                RuleDispatcher.onEnter("blockDirect", String.class, "blockDirect()", null, new Object[0]));
+        RuleDispatcher.onEnter("inject", String.class, "inject()", null, new Object[0]);
+        RuleDispatcher.onEnter("error", String.class, "error()", null, new Object[0]);
+
+        AgentStatus status = ByteRulesStatus.current();
+        assertEquals(5L, status.getEvaluatedCount());
+        assertEquals(1L, status.getAuditCount());
+        assertEquals(2L, status.getBlockedCount());
+        assertEquals(1L, status.getInjectedCount());
+        assertEquals(1L, status.getRuleErrorCount());
     }
 }

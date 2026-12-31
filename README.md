@@ -462,7 +462,7 @@ Cross-request state can be stored via `RuleContext.global()`.
 ## Observability & Runtime Status
 
 - **System Property Marker:** `System.getProperty("byterules.agent.active")` is `"true"` while the agent is initialized.
-- **In-JVM Status API:** `ByteRulesStatus.isActive()` and `ByteRulesStatus.current()` return an immutable `AgentStatus` snapshot (active bundle count, rule count, retransformation count, last reload timestamp/error, and `BundleStatus` metadata).
+- **In-JVM Status API:** `ByteRulesStatus.isActive()` and `ByteRulesStatus.current()` return an immutable `AgentStatus` snapshot (active bundle count, rule count, retransformation count, last reload timestamp/error, and `BundleStatus` metadata) merged with five lock-free `LongAdder`-backed cumulative telemetry counters (`getEvaluatedCount()`, `getAuditCount()`, `getBlockedCount()`, `getInjectedCount()`, and `getRuleErrorCount()`). Counters survive hot-reloads (`ByteRulesStatus.update(...)`) and can be zeroed independently with `ByteRulesStatus.resetCounters()` (or together with status via `ByteRulesStatus.reset()`).
 - **Structured Auditing (`AuditEvent` & `AuditSink`):** `RuleDispatcher` and `InvocationContext` emit immutable `AuditEvent` instances (`timestamp`, `bundleId`, `ruleId`, `qualifiedRuleId`, `action`, `signature`, `user`, `message`, and `format()`). Register a custom `AuditSink` via `RuleDispatcher.setAuditSink(...)` to route structured events to your logger or telemetry pipeline:
 
 ```java
