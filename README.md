@@ -35,11 +35,11 @@ See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for
 
 ## Performance & Runtime Overhead
 
-- **Zero instrumentation on non-matched classes:** `ByteBuddyInstrumentationEngine` only transforms types matching active `class`, `classes`, or `supertype` specs; unmatched JDK and application classes incur zero bytecode overhead.
-- **Phase-aware minimal Byte Buddy advice:** Entry-only rules attach entry-only advice (`MethodEntryAdvice`), and exit-only rules attach exit-only advice—avoiding unnecessary `@Advice.Enter`/`@Advice.Exit` boxing or return-value capture when not needed.
-- **Tiered target resolution caching:** `MatchingRuleRegistry` resolves strictly against the instrumented declaring `targetClass` — serving direct exact-class rules from an immutable `String` map, caching exact `params`-descriptor rules in a bounded `String`-keyed `ConcurrentHashMap`, and using a GC-safe per-instance `WeakHashMap<Class<?>, ConcurrentHashMap<...>>` only when `supertype` matchers are active.
-- **Allocation-free JEXL & bounded helper caches:** `InvocationJexlContext` exposes `self`, `args`, `ret`, `thrown`, `user`, `rule`, and helper bindings directly without per-call `HashMap` allocation; `TextHelpers` uses a bounded regex `Pattern` cache, and `NetHelpers` performs IPv4/IPv6 CIDR checks without DNS lookups.
-- **Delta class retransformation on hot reload:** Reloading a bundle swaps the active `RuleRegistry` atomically and only retransforms classes whose target matchers or phases actually changed.
+- **Zero instrumentation on non-matched classes:** Only types matching active `class`, `classes`, or `supertype` specs are transformed; unmatched JDK and application classes incur zero bytecode overhead.
+- **Phase-aware minimal Byte Buddy advice:** Entry-only rules attach entry-only advice, and exit-only rules attach exit-only advice—avoiding unnecessary `@Advice.Enter`/`@Advice.Exit` boxing or return-value capture when not needed.
+- **Tiered target resolution caching:** Target resolution matches strictly against the instrumented declaring `targetClass` — serving direct exact-class rules from an immutable `String` map, caching exact `params`-descriptor rules in a bounded `String`-keyed `ConcurrentHashMap`, and using a GC-safe per-instance `WeakHashMap` only when `supertype` matchers are active.
+- **Allocation-free JEXL & bounded helper caches:** JEXL invocation contexts expose `self`, `args`, `ret`, `thrown`, `user`, `rule`, and helper bindings directly without per-call `HashMap` allocation; regex pattern caches are bounded, and IPv4/IPv6 CIDR checks run without DNS lookups.
+- **Delta class retransformation on hot reload:** Reloading a bundle swaps the active rule registry atomically and only retransforms classes whose target matchers or phases actually changed.
 
 ## Architecture & Project Structure
 
@@ -47,76 +47,25 @@ ByteRules is organized as a two-module Maven build targeting Java 8 (`--release 
 
 ```text
 byterules/
-├── byterules-bootstrap/                  # Injected onto the Bootstrap ClassLoader
-│   └── src/main/java/io/byterules/bootstrap/
-│       ├── AbstractRuleHandler.java      # Convenience base class with null-safe arg & enforce/audit helpers
-│       ├── AgentStatus.java              # Immutable snapshot of active bundles, rules, & reload state
-│       ├── AuditEvent.java               # Structured audit event (timestamp, rule, action, user, signature)
-│       ├── AuditSink.java                # Functional sink receiving formatted or structured audit events
-│       ├── BundleStatus.java             # Immutable per-bundle status & metadata
-│       ├── ByteRulesStatus.java          # In-JVM status API (isActive(), current())
-│       ├── InvocationContext.java        # Per-call context, return override, audit(), & enforce()
-│       ├── RuleBlockedException.java     # SecurityException carrying bundleId & ruleId on BLOCK
-│       ├── RuleContext.java              # Scoped (AutoCloseable) & global context key/value store
-│       ├── RuleDispatcher.java           # Central Byte Buddy advice target & failure-isolation boundary
-│       ├── RuleHandler.java              # Handler SPI (metadata(), onEnter(), onExit())
-│       ├── RuleMetadata.java             # Immutable rule identity, action, and effective message
-│       └── RuleRegistry.java             # Hot-swappable handler lookup contract
+├── byterules-bootstrap/                  # Zero-dependency runtime SPI injected onto the Bootstrap ClassLoader
+│   └── io.byterules.bootstrap            # Dispatcher, handler SPI, invocation/rule contexts, audit & status APIs
 ├── byterules-agent/                      # Shaded -javaagent / AgentMain implementation
-│   └── src/main/java/
-│       ├── io/byterules/bootstrap/helpers/ # Shared helpers (kept in agent classloader, unshaded for Java & JEXL)
-│       │   ├── HttpHelpers.java          # Duck-typed HTTP method, URI, header, query, & client IP access
-│       │   ├── JdbcHelpers.java          # SQL extraction, write/injection detection, & schema/catalog
-│       │   ├── NetHelpers.java           # Host/port/scheme extraction, loopback/private CIDR, & IMDS checks
-│       │   ├── PiiHelpers.java           # Email, SSN, credit card masking & map key redaction
-│       │   ├── ProcessHelpers.java       # ProcessBuilder/Runtime command extraction & shell detection
-│       │   ├── ReflectHelpers.java       # Shared public reflective method lookup across class hierarchies
-│       │   └── TextHelpers.java          # Null-safe blank, case-insensitive match, & cached regex helpers
-│       └── io/byterules/agent/
-│       │   ├── AgentConfig.java              # Parses agent args (bundles, reload, auditUdpPort, auditAppName) & -Dbyterules.* properties
-│       │   ├── ByteRulesAgent.java           # premain / agentmain entry points & bootstrap JAR injection
-│       │   ├── ByteRulesRuntime.java         # Coordinates DynamicRuleManager, UDP audit sink, & reload policy
-│       │   ├── ReloadPolicy.java             # WATCH | MANUAL | NONE reload policy enum
-│       │   ├── audit/
-│       │   │   ├── AuditEventJsonSerializer.java # Bounds-checked schema-v1 JSON datagram serializer
-│       │   │   └── UdpAuditSink.java         # Non-blocking, loopback-only (127.0.0.1) UDP audit sink
-│       │   ├── config/
-│       │   │   ├── BundleLoader.java         # Parses & validates bundle.toml manifests (TomlJ)
-│       │   │   ├── BundleMetadata.java       # Bundle id, version, defaults, & icon resolution
-│       │   │   ├── BundleSet.java            # Loaded collection of bundles with TEST-mode filtering
-│       │   │   ├── HandlerSource.java        # Discriminated source (.java, inline JEXL expr, .jexl script)
-│       │   │   ├── RuleAction.java           # AUDIT | BLOCK | INJECT
-│       │   │   ├── RuleDefinition.java       # Parsed [[rules]] entry
-│       │   │   ├── RuleMode.java             # SECURITY | TEST
-│       │   │   ├── RuleWhen.java             # ENTRY | EXIT | BOTH
-│       │   │   └── TargetMatcherSpec.java    # mutually exclusive classes / supertype + method / exact params matcher
-│       │   ├── compiler/
-│       │   │   ├── CompiledRule.java         # BundleMetadata + RuleDefinition + compiled RuleHandler
-│       │   │   ├── CompiledRuleSet.java      # Atomic compiled bundle set & MatchingRuleRegistry
-│       │   │   ├── InvocationJexlContext.java# Allocation-free JexlContext backed by InvocationContext
-│       │   │   ├── JavaFileRuleCompiler.java # Multi-file bundle .java compilation in-memory with Janino
-│       │   │   ├── JexlEngineFactory.java    # Restricted JEXL 3 engine (io.byterules.bootstrap.*)
-│       │   │   ├── JexlRuleHandler.java      # Evaluates JEXL expressions/scripts & enforces actions
-│       │   │   ├── MatchingRuleRegistry.java # Tiered String/WeakHashMap matcher for target classes & params
-│       │   │   ├── PhaseAwareRuleHandler.java# Wraps RuleHandler to dispatch only on configured RuleWhen
-│       │   │   └── RuleSetCompiler.java      # Compiles all enabled bundles into a CompiledRuleSet
-│       │   ├── runtime/
-│       │   │   ├── ByteBuddyInstrumentationEngine.java # Phase-aware transformer & delta retransformation
-│       │   │   ├── DynamicRuleManager.java   # Atomic reload, status publishing, & rollback on failure
-│       │   │   ├── ConstructorExitAdvice.java
-│       │   │   ├── MethodEntryAdvice.java / VoidMethodExitAdvice.java
-│       │   │   ├── NonVoidMethodExitAdvice.java
-│       │   │   └── TargetKey.java / TargetKeyOffsetMapping.java
-│       │   └── watch/
-│       │       └── ReloadTriggerWatcher.java # Polls .reload trigger files at configured bundle roots
+│   ├── io.byterules.bootstrap.helpers    # Unshaded shared helpers for Java & JEXL rules (HTTP, JDBC, Net, PII, Process, Reflect, Text)
+│   └── io.byterules.agent                # Agent entry points, runtime coordinator, and reload policy
+│       ├── audit/                        # Loopback-only (127.0.0.1) UDP audit sink & JSON serializer
+│       ├── config/                       # TOML bundle loader, manifest validation, and rule/target models
+│       ├── compiler/                     # Janino .java compiler, restricted JEXL 3 engine, and rule registry
+│       ├── runtime/                      # Phase-aware Byte Buddy engine, advice classes, and atomic reload manager
+│       └── watch/                        # .reload trigger file watcher
 ├── byterules-studio/                     # Opt-in (-Pstudio) Swing + FlatLaf desktop companion
 ├── examples/byterules-demo/              # Opt-in (-Pdemo) vulnerable web app & starter bundles
+├── bundles/spring-boot-4-jdbc-audit/     # Reference Spring Boot 4 / JDBC audit bundle
 └── schemas/bundle.schema.json            # JSON Schema (Draft-07) for bundle.toml IDE autocomplete
 ```
 
-- **`byterules-bootstrap`**: Zero-dependency runtime SPI automatically appended to the Bootstrap ClassLoader so instrumented JDK and application classes can invoke `RuleDispatcher`, `RuleContext`, and `ByteRulesStatus` without classloader leaks.
-- **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) with phase-aware instrumentation (attaching entry-only, exit-only, or entry+exit Byte Buddy advice per matched method), tiered `String`/`WeakHashMap`-cached target resolution in `MatchingRuleRegistry`, and atomic `RuleSetCompiler` swaps.
-- **`byterules-studio`**: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion featuring the Bundle Explorer, Rule Authoring Workbench (`RSyntaxTextArea` + diagnostics), Scaffolding Wizards (`New Bundle` / `New Rule`), In-Process Dry-Run Tester, and Live Loopback UDP Audit Viewer.
+- **`byterules-bootstrap`**: Zero-dependency runtime SPI automatically appended to the Bootstrap ClassLoader so instrumented JDK and application classes can invoke rule dispatch, context, and status APIs without classloader leaks.
+- **`byterules-agent`**: Shaded agent JAR (Byte Buddy, Janino, Apache Commons JEXL 3, TomlJ) providing phase-aware instrumentation (entry-only, exit-only, or entry+exit advice per matched method), tiered cached target resolution, and atomic bundle reloads.
+- **`byterules-studio`**: Opt-in (`-Pstudio`) Swing + FlatLaf desktop companion featuring the Bundle Explorer, Rule Authoring Workbench, Scaffolding Wizards (`New Bundle` / `New Rule`), In-Process Dry-Run Tester, and Live Loopback UDP Audit Viewer.
 - **`examples/byterules-demo`**: Interactive demo application with starter `jvm-security`, `app-policies`, and `test-rules` bundles.
 
 ### ByteRules Studio (Optional Desktop Companion)
