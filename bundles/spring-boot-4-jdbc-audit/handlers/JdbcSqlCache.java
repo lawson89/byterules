@@ -1,4 +1,4 @@
-package io.byterules.packs.springboot4jdbc;
+package io.byterules.bundles.springboot4jdbc;
 
 import io.byterules.bootstrap.RuleContext;
 
@@ -13,7 +13,7 @@ import java.util.WeakHashMap;
  */
 public final class JdbcSqlCache {
 
-    public static final String GLOBAL_CACHE_KEY = "io.byterules.packs.spring-boot-4-jdbc.sqlCache";
+    public static final String GLOBAL_CACHE_KEY = "io.byterules.bundles.spring-boot-4-jdbc-audit.sqlCache";
 
     private JdbcSqlCache() {
     }

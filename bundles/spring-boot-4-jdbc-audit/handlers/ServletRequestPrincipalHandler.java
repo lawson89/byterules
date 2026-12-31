@@ -1,4 +1,4 @@
-package io.byterules.packs.springboot4jdbc;
+package io.byterules.bundles.springboot4jdbc;
 
 import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;

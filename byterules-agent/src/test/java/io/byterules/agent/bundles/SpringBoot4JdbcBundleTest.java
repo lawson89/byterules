@@ -1,4 +1,4 @@
-package io.byterules.agent.packs;
+package io.byterules.agent.bundles;
 
 import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
@@ -36,10 +36,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class SpringBoot4JdbcRulePackTest {
+class SpringBoot4JdbcBundleTest {
 
-    private static final String BUNDLE_ID = "io.byterules.packs.spring-boot-4-jdbc";
-    private static final String GLOBAL_CACHE_KEY = "io.byterules.packs.spring-boot-4-jdbc.sqlCache";
+    private static final String BUNDLE_ID = "io.byterules.bundles.spring-boot-4-jdbc-audit";
+    private static final String GLOBAL_CACHE_KEY = "io.byterules.bundles.spring-boot-4-jdbc-audit.sqlCache";
 
     @AfterEach
     void tearDown() {
@@ -61,7 +61,7 @@ class SpringBoot4JdbcRulePackTest {
         RuleSetCompiler compiler = new RuleSetCompiler();
         CompiledRuleSet compiled = compiler.compile(
                 bundleDir,
-                SpringBoot4JdbcRulePackTest.class.getClassLoader(),
+                SpringBoot4JdbcBundleTest.class.getClassLoader(),
                 false);
         assertEquals(1, compiled.getBundleCount());
         assertEquals(6, compiled.size());
@@ -412,7 +412,7 @@ class SpringBoot4JdbcRulePackTest {
         RuleSetCompiler compiler = new RuleSetCompiler();
         return compiler.compile(
                 resolveBundleDir(),
-                SpringBoot4JdbcRulePackTest.class.getClassLoader(),
+                SpringBoot4JdbcBundleTest.class.getClassLoader(),
                 false);
     }
 
@@ -452,7 +452,7 @@ class SpringBoot4JdbcRulePackTest {
 
     private static Connection createStubConnection(final String schema, final String catalog) {
         return (Connection) Proxy.newProxyInstance(
-                SpringBoot4JdbcRulePackTest.class.getClassLoader(),
+                SpringBoot4JdbcBundleTest.class.getClassLoader(),
                 new Class<?>[]{Connection.class},
                 new InvocationHandler() {
                     @Override
@@ -474,7 +474,7 @@ class SpringBoot4JdbcRulePackTest {
 
     private static Statement createStubStatement(final Connection conn) {
         return (Statement) Proxy.newProxyInstance(
-                SpringBoot4JdbcRulePackTest.class.getClassLoader(),
+                SpringBoot4JdbcBundleTest.class.getClassLoader(),
                 new Class<?>[]{Statement.class},
                 new InvocationHandler() {
                     @Override
@@ -498,7 +498,7 @@ class SpringBoot4JdbcRulePackTest {
 
     private static PreparedStatement createStubPreparedStatement(final Connection conn) {
         return (PreparedStatement) Proxy.newProxyInstance(
-                SpringBoot4JdbcRulePackTest.class.getClassLoader(),
+                SpringBoot4JdbcBundleTest.class.getClassLoader(),
                 new Class<?>[]{PreparedStatement.class},
                 new InvocationHandler() {
                     @Override
@@ -522,7 +522,7 @@ class SpringBoot4JdbcRulePackTest {
 
     private static Savepoint createStubSavepoint() {
         return (Savepoint) Proxy.newProxyInstance(
-                SpringBoot4JdbcRulePackTest.class.getClassLoader(),
+                SpringBoot4JdbcBundleTest.class.getClassLoader(),
                 new Class<?>[]{Savepoint.class},
                 new InvocationHandler() {
                     @Override

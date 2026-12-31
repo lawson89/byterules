@@ -1,7 +1,7 @@
 #:schema ../../schemas/bundle.schema.json
 
 [bundle]
-id = "io.byterules.packs.spring-boot-4-jdbc"
+id = "io.byterules.bundles.spring-boot-4-jdbc-audit"
 name = "Spring Boot 4 JDBC & Principal Audit"
 version = "1.0.0"
 description = "Captures Spring Security 7 and Jakarta Servlet 6.1 user principals into RuleContext and audits all JDBC statement executions and transaction boundaries with proxy-wrapper deduplication."
