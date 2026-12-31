@@ -6,7 +6,32 @@ ByteRules lets you enforce runtime security guardrails, audit sensitive calls, i
 
 ## Quickstart
 
-### Build & Verify
+### Download Pre-Built Release JARs
+
+Download the following assets from the **GitHub Releases** page (no Maven required):
+
+- `byterules-agent-0.1.0.jar` — shaded `-javaagent` JAR (embeds `byterules-bootstrap`)
+- `byterules-demo-0.1.0.jar` — interactive vulnerable demo web app
+- `byterules-studio-0.1.0.jar` — desktop companion (Swing + FlatLaf)
+- `byterules-bundles-0.1.0.zip` — starter demo bundles, `spring-boot-4-jdbc-audit`, and JSON Schema
+- `SHA256SUMS.txt` — SHA-256 checksums for all release assets
+
+Verify checksums, unpack the bundles, and launch the protected demo paired with ByteRules Studio:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+unzip byterules-bundles-0.1.0.zip
+
+# Start the demo app protected by ByteRules (streaming audit events to Studio on 127.0.0.1:41234)
+java -javaagent:byterules-agent-0.1.0.jar=bundles=demo-bundles,auditUdpPort=41234 \
+  -jar byterules-demo-0.1.0.jar \
+  --bundles=demo-bundles
+
+# In a second terminal, launch ByteRules Studio
+java -jar byterules-studio-0.1.0.jar --bundles demo-bundles --port 41234
+```
+
+### Build & Verify from Source
 
 ```bash
 # Build bootstrap + shaded agent JAR, run unit tests, and run forked-JVM -javaagent integration tests

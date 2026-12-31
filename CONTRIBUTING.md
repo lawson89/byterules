@@ -43,3 +43,21 @@ mvn -Pstudio -pl byterules-studio -am package
 - [ ] `mvn -Pstudio -pl byterules-studio -am package` passes
 - [ ] New behavior is covered by focused unit or integration tests
 - [ ] Documentation (`README.md`, `CHANGELOG.md`, or `schemas/bundle.schema.json`) is updated if applicable
+
+## Cutting a Release
+
+ByteRules uses a tag-gated Draft GitHub Release workflow (`.github/workflows/release.yml`) so every release is verified and reviewed by a maintainer before going public:
+
+1. **Verify versions and changelog:** Ensure `pom.xml` (and module parent `<version>` tags) match the target `<version>` (for example, `0.1.0`) and `CHANGELOG.md` has a finalized `## [<version>] - YYYY-MM-DD` section.
+2. **Run full local verification:**
+   ```bash
+   mvn verify
+   mvn -Pdemo -pl examples/byterules-demo -am package
+   mvn -Pstudio -pl byterules-studio -am package
+   ```
+3. **Create and push an annotated tag** (or re-run `.github/workflows/release.yml` manually via `workflow_dispatch` for an existing `v*` tag):
+   ```bash
+   git tag -a v0.1.0 -m "ByteRules v0.1.0"
+   git push origin v0.1.0
+   ```
+4. **Review and publish:** Open the generated **Draft Release** on GitHub, verify the attached JARs, `byterules-bundles-<version>.zip`, `SHA256SUMS.txt`, and extracted release notes, and then click **Publish release**.

@@ -1,0 +1,199 @@
+name: Draft Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing Git tag to build and attach as a Draft Release (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  draft-release:
+    name: Build, Checksum & Draft Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Validate release tag format
+        env:
+          RAW_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${RAW_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Error: tag '${RAW_TAG}' does not match required format v<major>.<minor>.<patch>[suffix]." >&2
+            exit 1
+          fi
+          echo "TAG_NAME=${RAW_TAG}" >> "${GITHUB_ENV}"
+
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Verify tag matches Maven project.version
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${TAG_NAME#v}"
+          POM_VERSION="$(mvn -B help:evaluate -Dexpression=project.version -q -DforceStdout | tr -d '[:space:]')"
+          if [ -z "${POM_VERSION}" ]; then
+            echo "Error: could not resolve project.version from pom.xml." >&2
+            exit 1
+          fi
+          if [ "${TAG_VERSION}" != "${POM_VERSION}" ]; then
+            echo "Error: tag version '${TAG_VERSION}' (from '${TAG_NAME}') does not match pom.xml project.version '${POM_VERSION}'." >&2
+            exit 1
+          fi
+          echo "Version parity verified: ${TAG_NAME} == ${POM_VERSION}"
+          echo "POM_VERSION=${POM_VERSION}" >> "${GITHUB_ENV}"
+
+      - name: Build, unit test, shade, and run -javaagent IT
+        run: mvn -B verify
+
+      - name: Test and package opt-in demo module
+        run: mvn -B -Pdemo -pl examples/byterules-demo -am package
+
+      - name: Test and package opt-in Studio module
+        run: mvn -B -Pstudio -pl byterules-studio -am package
+
+      - name: Assemble release assets and SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          rm -rf dist bundle-stage
+          mkdir -p dist bundle-stage/demo-bundles bundle-stage/reference-bundles bundle-stage/schemas
+
+          cp "byterules-agent/target/byterules-agent-${POM_VERSION}.jar" dist/
+          cp "byterules-bootstrap/target/byterules-bootstrap-${POM_VERSION}.jar" dist/
+          cp "byterules-studio/target/byterules-studio-${POM_VERSION}.jar" dist/
+          cp "examples/byterules-demo/target/byterules-demo-${POM_VERSION}.jar" dist/
+
+          for jar_file in \
+            "dist/byterules-agent-${POM_VERSION}.jar" \
+            "dist/byterules-bootstrap-${POM_VERSION}.jar" \
+            "dist/byterules-studio-${POM_VERSION}.jar" \
+            "dist/byterules-demo-${POM_VERSION}.jar"; do
+            if [ ! -s "${jar_file}" ]; then
+              echo "Error: expected non-empty release artifact missing: ${jar_file}" >&2
+              exit 1
+            fi
+          done
+
+          jar tf "dist/byterules-agent-${POM_VERSION}.jar" | grep -q '^META-INF/byterules-bootstrap\.jar$'
+
+          cp -r examples/byterules-demo/bundles/jvm-security bundle-stage/demo-bundles/
+          cp -r examples/byterules-demo/bundles/app-policies bundle-stage/demo-bundles/
+          cp -r examples/byterules-demo/bundles/test-rules bundle-stage/demo-bundles/
+          cp -r bundles/spring-boot-4-jdbc-audit bundle-stage/reference-bundles/
+          cp schemas/bundle.schema.json bundle-stage/schemas/
+
+          find bundle-stage \( -name '.reload' -o -name '.DS_Store' \) -delete
+          (cd bundle-stage && zip -r "../dist/byterules-bundles-${POM_VERSION}.zip" demo-bundles reference-bundles schemas)
+
+          (
+            cd dist
+            sha256sum \
+              "byterules-agent-${POM_VERSION}.jar" \
+              "byterules-bootstrap-${POM_VERSION}.jar" \
+              "byterules-studio-${POM_VERSION}.jar" \
+              "byterules-demo-${POM_VERSION}.jar" \
+              "byterules-bundles-${POM_VERSION}.zip" \
+              > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+          ls -lh dist/
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          rm -f changelog-section.md release-notes.md
+          awk -v ver="${POM_VERSION}" '
+            index($0, "## [" ver "]") == 1 { in_section = 1; next }
+            in_section && $0 ~ "^## \\[" { exit }
+            in_section { print }
+          ' CHANGELOG.md > changelog-section.md
+
+          if [ -s changelog-section.md ]; then
+            echo "HAS_CHANGELOG_NOTES=true" >> "${GITHUB_ENV}"
+            cat changelog-section.md > release-notes.md
+            printf '\n' >> release-notes.md
+          else
+            echo "HAS_CHANGELOG_NOTES=false" >> "${GITHUB_ENV}"
+            : > release-notes.md
+          fi
+
+          cat >> release-notes.md <<EOF
+          ## Quickstart (Pre-Built Release Assets)
+
+          Verify checksums, unpack the starter & reference bundles, and launch the protected demo alongside ByteRules Studio:
+
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          unzip byterules-bundles-${POM_VERSION}.zip
+
+          # Start the demo app protected by ByteRules (streaming audit events to Studio on 127.0.0.1:41234)
+          java -javaagent:byterules-agent-${POM_VERSION}.jar=bundles=demo-bundles,auditUdpPort=41234 \\
+            -jar byterules-demo-${POM_VERSION}.jar \\
+            --bundles=demo-bundles
+
+          # In a second terminal, launch ByteRules Studio
+          java -jar byterules-studio-${POM_VERSION}.jar --bundles demo-bundles --port 41234
+          \`\`\`
+          EOF
+
+      - name: Create or update Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" --json isDraft -q .isDraft)"
+            if [ "${IS_DRAFT}" != "true" ]; then
+              echo "Error: release '${TAG_NAME}' is already published. Refusing to overwrite a published release." >&2
+              exit 1
+            fi
+            gh release edit "${TAG_NAME}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --draft \
+              --title "ByteRules ${TAG_NAME}" \
+              --notes-file release-notes.md
+            gh release upload "${TAG_NAME}" dist/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --clobber
+          else
+            if [ "${HAS_CHANGELOG_NOTES}" = "true" ]; then
+              gh release create "${TAG_NAME}" dist/* \
+                --repo "${GITHUB_REPOSITORY}" \
+                --draft \
+                --verify-tag \
+                --title "ByteRules ${TAG_NAME}" \
+                --notes-file release-notes.md
+            else
+              gh release create "${TAG_NAME}" dist/* \
+                --repo "${GITHUB_REPOSITORY}" \
+                --draft \
+                --verify-tag \
+                --generate-notes \
+                --title "ByteRules ${TAG_NAME}" \
+                --notes-file release-notes.md
+            fi
+          fi
