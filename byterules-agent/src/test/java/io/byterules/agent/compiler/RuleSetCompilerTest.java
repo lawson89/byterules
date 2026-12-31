@@ -255,4 +255,40 @@ class RuleSetCompilerTest {
 
         assertThrows(RuleCompilationException.class, () -> compiler.compile(bundleDir, null, true));
     }
+
+    @Test
+    void jexlCompileTimeValidationAcceptsAllowedStaticPrefixAndRejectsTypo(@TempDir Path tempDir) throws Exception {
+        Path allowedBundle = java.nio.file.Files.createDirectories(tempDir.resolve("static-allow-bundle"));
+        java.nio.file.Files.write(allowedBundle.resolve("bundle.toml"), String.join("\n",
+                "[bundle]",
+                "id = 'static.allow'",
+                "name = 'Static Allow Bundle'",
+                "version = '1.0.0'",
+                "jexl_allow = ['com.acme.*']",
+                "",
+                "[[rules]]",
+                "id = 'static-prefix'",
+                "class = 'com.example.App'",
+                "method = 'check'",
+                "action = 'AUDIT'",
+                "expr = \"com.acme.Helper.check(arg0)\"").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(1, compiler.compile(allowedBundle, null, false).size());
+
+        Path typoBundle = java.nio.file.Files.createDirectories(tempDir.resolve("typo-bundle"));
+        java.nio.file.Files.write(typoBundle.resolve("bundle.toml"), String.join("\n",
+                "[bundle]",
+                "id = 'typo.bundle'",
+                "name = 'Typo Bundle'",
+                "version = '1.0.0'",
+                "",
+                "[[rules]]",
+                "id = 'typo-var'",
+                "class = 'com.example.App'",
+                "method = 'check'",
+                "action = 'BLOCK'",
+                "expr = \"agr0 == 'bad'\"").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        RuleCompilationException ex = assertThrows(
+                RuleCompilationException.class, () -> compiler.compile(typoBundle, null, false));
+        assertTrue(ex.getMessage().contains("Unknown JEXL variable 'agr0'"), ex.getMessage());
+    }
 }

@@ -6,7 +6,10 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -86,12 +89,11 @@ class InvocationContextTest {
         InvocationContext ctx = new InvocationContext("com.example.Auth#login()", null, new Object[0]);
 
         assertSame(RuleContext.current(), ctx.ruleContext());
-        assertSame(RuleContext.current(), ctx.getRuleContext());
 
         try (RuleContext rc = RuleContext.open().withUser("alice").with("clientIp", "10.0.0.5")) {
             assertEquals("alice", ctx.currentUser());
             assertEquals("alice", ctx.ruleContext().getUser());
-            assertEquals("10.0.0.5", ctx.getRuleContext().get("clientIp", String.class));
+            assertEquals("10.0.0.5", ctx.ruleContext().get("clientIp", String.class));
 
             ctx.ruleContext().put("role", "USER");
             assertEquals("USER", rc.get("role"));
@@ -260,5 +262,82 @@ class InvocationContextTest {
         assertEquals("b1", ex.getBundleId());
         assertEquals("r1", ex.getRuleId());
         assertEquals("denied by policy", ex.getMessage());
+    }
+
+    @Test
+    void concreteNonGenericCollectionAndReturnStringAccessors() throws Throwable {
+        Map<String, Object> sampleMap = Collections.singletonMap("k", "v");
+        List<String> sampleList = Arrays.asList("a", "b");
+
+        InvocationContext ctx = new InvocationContext(
+                "sig", null, new Object[]{sampleMap, sampleList, "not-a-collection", null}, 42, null);
+        assertSame(sampleMap, ctx.argMap(0));
+        assertNull(ctx.argMap(1));
+        assertNull(ctx.argMap(2));
+        assertNull(ctx.argMap(3));
+        assertNull(ctx.argMap(9));
+
+        assertSame(sampleList, ctx.argList(1));
+        assertNull(ctx.argList(0));
+        assertNull(ctx.argList(2));
+        assertNull(ctx.argList(3));
+        assertNull(ctx.argList(-1));
+
+        assertEquals("42", ctx.returnString());
+        assertNull(ctx.returnMap());
+        assertNull(ctx.returnList());
+
+        ctx.setReturnValue(sampleMap);
+        assertSame(sampleMap, ctx.returnMap());
+        assertNull(ctx.returnList());
+        assertEquals("{k=v}", ctx.returnString());
+
+        ctx.setReturnValue(sampleList);
+        assertSame(sampleList, ctx.returnList());
+        assertNull(ctx.returnMap());
+
+        ctx.setReturnValue(null);
+        assertEquals("", ctx.returnString());
+        assertNull(ctx.returnMap());
+        assertNull(ctx.returnList());
+
+        final Map<?, ?>[] capturedArgMap = new Map<?, ?>[1];
+        final List<?>[] capturedArgList = new List<?>[1];
+        final String[] capturedReturnString = new String[1];
+        final Map<?, ?>[] capturedReturnMap = new Map<?, ?>[1];
+        final List<?>[] capturedReturnList = new List<?>[1];
+
+        AbstractRuleHandler handler = new AbstractRuleHandler() {
+            @Override
+            public void onEnter(InvocationContext c) {
+                capturedArgMap[0] = argMap(c, 0);
+                capturedArgList[0] = argList(c, 1);
+                capturedReturnString[0] = returnString(c);
+                capturedReturnMap[0] = returnMap(c);
+                capturedReturnList[0] = returnList(c);
+            }
+        };
+
+        handler.onEnter(null);
+        assertNull(capturedArgMap[0]);
+        assertNull(capturedArgList[0]);
+        assertEquals("", capturedReturnString[0]);
+        assertNull(capturedReturnMap[0]);
+        assertNull(capturedReturnList[0]);
+
+        InvocationContext mapRetCtx = new InvocationContext(
+                "sig", null, new Object[]{sampleMap, sampleList}, sampleMap, null);
+        handler.onEnter(mapRetCtx);
+        assertSame(sampleMap, capturedArgMap[0]);
+        assertSame(sampleList, capturedArgList[0]);
+        assertEquals("{k=v}", capturedReturnString[0]);
+        assertSame(sampleMap, capturedReturnMap[0]);
+        assertNull(capturedReturnList[0]);
+
+        InvocationContext listRetCtx = new InvocationContext(
+                "sig", null, new Object[]{sampleMap, sampleList}, sampleList, null);
+        handler.onEnter(listRetCtx);
+        assertSame(sampleList, capturedReturnList[0]);
+        assertNull(capturedReturnMap[0]);
     }
 }

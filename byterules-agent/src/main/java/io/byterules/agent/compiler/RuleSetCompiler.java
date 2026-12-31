@@ -130,7 +130,7 @@ public final class RuleSetCompiler {
                             }
                         }
                     }
-                    handler = JexlRuleHandler.compile(rule, bundleJexlEngine);
+                    handler = JexlRuleHandler.compile(rule, bundleJexlEngine, metadata.getJexlAllow());
                 }
                 compiledRules.add(new CompiledRule(metadata, rule, handler));
             }

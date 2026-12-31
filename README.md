@@ -183,7 +183,7 @@ JEXL rules run inside a **sandboxed** Apache Commons JEXL 3 engine (`JexlEngineF
 
 | Variable | Type | Description |
 | :--- | :--- | :--- |
-| `ctx` | `InvocationContext` | Full invocation context (`ctx.argOrNull(i)`, `ctx.argString(i)`, `ctx.argDouble(i, def)`, `ctx.audit(...)`, `ctx.enforce(...)`, `ctx.setReturnValue(...)`) |
+| `ctx` | `InvocationContext` | Full invocation context with fluent property access (`ctx.signature`, `ctx.targetClass`, `ctx.self`, `ctx.args`, `ctx.argCount`, `ctx.returnValue`, `ctx.returnValueOverridden`, `ctx.returnValueOverrideCount`, `ctx.thrown`, `ctx.ruleContext`, `ctx.rule`, `ctx.currentUser`) and methods (`ctx.argOrNull(i)`, `ctx.argString(i)`, `ctx.argMap(i)`, `ctx.argList(i)`, `ctx.returnString()`, `ctx.returnMap()`, `ctx.returnList()`, `ctx.argDouble(i, def)`, `ctx.audit(...)`, `ctx.enforce(...)`, `ctx.setReturnValue(...)`) |
 | `self` | `Object` | Target instance (`this`), or `null` for static methods |
 | `args` | `Object[]` | Method or constructor arguments array |
 | `arg0`..`arg3` | `Object` | Null-safe, bounds-safe positional arguments (`null` if out of bounds) |
@@ -298,8 +298,8 @@ For complex logic, collection manipulation, or full Java library access, extend 
 
 - **Java 8 Compatibility:** Handlers are compiled in-memory at load time by Janino—write standard Java 8 syntax (avoid Java 10+ `var`, switch expressions, or records inside handler files).
 - **Multi-File Bundle Compilation:** All `.java` files within a bundle (e.g., `handlers/` and sibling helper classes) are compiled together into a single disposable `ClassLoader` per bundle reload, so handlers can import and share bundle-local helper classes while remaining hot-reload GC-able.
-- **`AbstractRuleHandler` Helpers:** Extend `AbstractRuleHandler` for concise `argOrNull(ctx, i)`, `argString(ctx, i)`, `argAs(ctx, i, type)`, `argLong(ctx, i, def)`, `argDouble(ctx, i, def)`, `returnValueAs(ctx, type)`, `enforce(ctx, msg)`, and `audit(ctx, msg)` helpers. No constructor is required—`RuleDispatcher` automatically binds `RuleMetadata` onto `ctx.rule()`.
-- **Explicit Casts on Generic Helpers (Janino):** Janino does not infer generic return types from method parameters—always add an explicit cast when calling `returnValueAs` or `argAs`, such as `(Map<?, ?>) returnValueAs(ctx, Map.class)` or `(MyType) argAs(ctx, 0, MyType.class)`.
+- **`AbstractRuleHandler` Helpers:** Extend `AbstractRuleHandler` for concise `argOrNull(ctx, i)`, `argString(ctx, i)`, `argMap(ctx, i)`, `argList(ctx, i)`, `argAs(ctx, i, type)`, `argLong(ctx, i, def)`, `argDouble(ctx, i, def)`, `returnString(ctx)`, `returnMap(ctx)`, `returnList(ctx)`, `returnValueAs(ctx, type)`, `enforce(ctx, msg)`, and `audit(ctx, msg)` helpers. No constructor is required—`RuleDispatcher` automatically binds `RuleMetadata` onto `ctx.rule()`.
+- **Cast-Free Common Helpers vs. Generic Helpers (Janino):** Prefer `argString`, `argMap`, `argList`, `returnString`, `returnMap`, and `returnList` to avoid casts for common types. Janino does not infer generic return types from method parameters, so explicit casts are only needed for custom types with `returnValueAs` or `argAs`, such as `(MyType) returnValueAs(ctx, MyType.class)` or `(MyType) argAs(ctx, 0, MyType.class)`.
 - **Action-Aware Enforcement:** Prefer `enforce(ctx, "custom message")` / `ctx.enforce(...)` over throwing exceptions directly. `ctx.enforce(...)` automatically emits an `AuditEvent` and throws `RuleBlockedException` when `action = "BLOCK"`, or logs an audit event without blocking when `action = "AUDIT"` or `"INJECT"`.
 
 ### Java Examples
@@ -372,7 +372,7 @@ public final class RedactPiiHandler extends AbstractRuleHandler {
 
     @Override
     public void onExit(InvocationContext ctx) {
-        Map<?, ?> profile = (Map<?, ?>) returnValueAs(ctx, Map.class);
+        Map<?, ?> profile = returnMap(ctx);
         if (profile == null) {
             return;
         }

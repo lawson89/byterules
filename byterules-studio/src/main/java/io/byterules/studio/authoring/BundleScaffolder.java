@@ -386,9 +386,10 @@ public final class BundleScaffolder {
         java.append("import java.util.Map;\n\n");
         java.append("/**\n");
         java.append(" * Rule handler for '").append(ruleId).append("' (").append(action.name()).append(").\n");
-        java.append(" * Note: Janino requires an explicit cast on generic helpers such as:\n");
-        java.append(" *   Map payload = (Map) returnValueAs(ctx, Map.class);\n");
-        java.append(" *   String arg0 = (String) argAs(ctx, 0, String.class);\n");
+        java.append(" * Use cast-free helpers for common types, for example:\n");
+        java.append(" *   Map<?, ?> payload = returnMap(ctx);\n");
+        java.append(" *   String arg0 = argString(ctx, 0);\n");
+        java.append(" * Explicit casts are only needed for custom types via argAs/returnValueAs.\n");
         java.append(" */\n");
         java.append("public final class ").append(className).append(" extends AbstractRuleHandler {\n\n");
         if (when == RuleWhen.ENTRY || when == RuleWhen.BOTH) {
@@ -409,7 +410,7 @@ public final class BundleScaffolder {
             java.append("    @Override\n");
             java.append("    public void onExit(InvocationContext ctx) {\n");
             if (action == RuleAction.INJECT) {
-                java.append("        // Example: Map value = (Map) returnValueAs(ctx, Map.class);\n");
+                java.append("        // Example: Map<?, ?> value = returnMap(ctx);\n");
                 java.append("        // ctx.setReturnValue(updatedValue);\n");
             }
             java.append("        audit(ctx, \"Evaluated ").append(ruleId).append(" on exit\");\n");

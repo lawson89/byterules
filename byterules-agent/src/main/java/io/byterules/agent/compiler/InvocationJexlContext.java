@@ -99,6 +99,13 @@ public final class InvocationJexlContext implements JexlContext {
         if (locals != null && locals.containsKey(name)) {
             return true;
         }
+        return isBuiltInVariable(name);
+    }
+
+    static boolean isBuiltInVariable(String name) {
+        if (name == null) {
+            return false;
+        }
         switch (name) {
             case "ctx":
             case "self":

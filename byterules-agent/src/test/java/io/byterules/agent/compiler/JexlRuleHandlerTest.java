@@ -483,14 +483,17 @@ class JexlRuleHandlerTest {
         assertEquals("orig", noOpCtx.returnValue());
         assertTrue(audits.isEmpty());
 
-        // Strict mode throws JexlException on undefined variables and misspelled helper methods
+        // Unknown root variables fail at compile time with DiagnosticParser-compatible prefix
         RuleDefinition typoVar = new RuleDefinition(
                 "test-bundle", "typo-var", true, target,
                 RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK, "blocked",
                 HandlerSource.jexlExpr("agr0 == 'bad'"));
-        JexlRuleHandler typoVarHandler = JexlRuleHandler.compile(typoVar, engine);
-        assertThrows(JexlException.class, () ->
-                RuleDispatcher.invokeEnter(typoVarHandler, new InvocationContext("App#op", null, new Object[]{"bad"})));
+        RuleCompilationException typoVarEx = assertThrows(
+                RuleCompilationException.class, () -> JexlRuleHandler.compile(typoVar, engine));
+        assertTrue(
+                typoVarEx.getMessage().contains(
+                        "Failed to compile JEXL expression for rule 'test-bundle:typo-var': Unknown JEXL variable 'agr0'"),
+                typoVarEx.getMessage());
 
         RuleDefinition typoMethod = new RuleDefinition(
                 "test-bundle", "typo-method", true, target,
@@ -499,5 +502,137 @@ class JexlRuleHandlerTest {
         JexlRuleHandler typoMethodHandler = JexlRuleHandler.compile(typoMethod, engine);
         assertThrows(JexlException.class, () ->
                 RuleDispatcher.invokeEnter(typoMethodHandler, new InvocationContext("App#op", null, new Object[]{"' OR 1=1"})));
+    }
+
+    @Test
+    void supportsFluentInvocationContextPropertiesAndRejectsActionMethodsAsProperties(@TempDir Path tempDir) throws Throwable {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.App"), null, "op");
+        Object receiver = new Object();
+        Throwable failure = new IllegalStateException("boom");
+
+        // All 12 fluent/property readers work cleanly across repeated invocations (AST caching / tryInvoke)
+        RuleDefinition allPropsRule = new RuleDefinition(
+                "test-bundle", "all-props", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.AUDIT, "ok",
+                HandlerSource.jexlExpr(
+                        "ctx.signature == 'App#op'"
+                                + " && ctx.targetClass != null"
+                                + " && ctx.self != null"
+                                + " && size(ctx.args) == 1 && ctx.args[0] == 'x'"
+                                + " && ctx.argCount == 1"
+                                + " && ctx.returnValue == 'orig'"
+                                + " && ctx.returnValueOverrideCount == 0"
+                                + " && ctx.returnValueOverridden == false"
+                                + " && ctx.thrown != null"
+                                + " && ctx.ruleContext != null"
+                                + " && ctx.rule.getRuleId() == 'all-props'"
+                                + " && ctx.currentUser == 'alice' ? 'matched' : 'mismatch'"));
+        JexlRuleHandler allPropsHandler = JexlRuleHandler.compile(allPropsRule, engine);
+        List<String> audits = new ArrayList<>();
+        try (io.byterules.bootstrap.RuleContext ignored = io.byterules.bootstrap.RuleContext.open().withUser("alice")) {
+            for (int i = 0; i < 3; i++) {
+                InvocationContext ctx = new InvocationContext(
+                        "App#op", String.class, receiver, new Object[]{"x"}, "orig", failure, audits::add);
+                RuleDispatcher.invokeExit(allPropsHandler, ctx);
+            }
+        }
+        assertEquals(3, audits.size());
+        for (String msg : audits) {
+            assertTrue(msg.endsWith("matched"), msg);
+        }
+
+        // ctx.setReturnValue(...) updates fluent returnValue / override properties;
+        // JEXL 3.7.1's default features reject direct global property assignment (ctx.returnValue = ...)
+        Path assignScript = tempDir.resolve("assign-ret.jexl");
+        java.nio.file.Files.write(assignScript,
+                "ctx.returnValue = 'REDACTED'; return null;".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        RuleDefinition assignReturnRule = new RuleDefinition(
+                "test-bundle", "assign-ret", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, "redacted",
+                HandlerSource.jexlScript("assign-ret.jexl", assignScript));
+        assertThrows(RuleCompilationException.class, () -> JexlRuleHandler.compile(assignReturnRule, engine));
+
+        Path setterScript = tempDir.resolve("setter-ret.jexl");
+        java.nio.file.Files.write(setterScript,
+                "ctx.setReturnValue('REDACTED'); return ctx.returnValue == 'REDACTED' && ctx.returnValueOverridden && ctx.returnValueOverrideCount == 1;"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        RuleDefinition setterRule = new RuleDefinition(
+                "test-bundle", "setter-ret", true, target,
+                RuleWhen.EXIT, RuleMode.SECURITY, RuleAction.INJECT, "redacted",
+                HandlerSource.jexlScript("setter-ret.jexl", setterScript));
+        InvocationContext assignCtx = new InvocationContext("App#op", null, new Object[0], "secret", null, audits::add);
+        RuleDispatcher.invokeExit(JexlRuleHandler.compile(setterRule, engine), assignCtx);
+        assertEquals("REDACTED", assignCtx.returnValue());
+        assertTrue(assignCtx.isReturnValueOverridden());
+        assertEquals(1, assignCtx.returnValueOverrideCount());
+
+        // Void action methods (ctx.enforce) are not exposed as properties
+        RuleDefinition enforceAsProp = new RuleDefinition(
+                "test-bundle", "enforce-prop", true, target,
+                RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK, "blocked",
+                HandlerSource.jexlExpr("ctx.enforce"));
+        JexlRuleHandler enforceAsPropHandler = JexlRuleHandler.compile(enforceAsProp, engine);
+        assertThrows(JexlException.class, () ->
+                RuleDispatcher.invokeEnter(enforceAsPropHandler, new InvocationContext("App#op", null, new Object[0])));
+
+        // Map key lookups (map.ssn, map.size) remain unaffected
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<String, Object>();
+        payload.put("ssn", "123-45-6789");
+        payload.put("size", "large");
+        RuleDefinition mapLookupRule = new RuleDefinition(
+                "test-bundle", "map-prop", true, target,
+                RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "ok",
+                HandlerSource.jexlExpr("arg0.ssn == '123-45-6789' && arg0.size == 'large' ? 'map-ok' : ''"));
+        audits.clear();
+        InvocationContext mapCtx = new InvocationContext("App#op", null, new Object[]{payload}, null, null, audits::add);
+        RuleDispatcher.invokeEnter(JexlRuleHandler.compile(mapLookupRule, engine), mapCtx);
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("map-ok"), audits.get(0));
+    }
+
+    @Test
+    void validatesVariablesAtCompileTimeForScriptsAndAllowedStaticPrefixes(@TempDir Path tempDir) throws Throwable {
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList("com.example.App"), null, "op");
+
+        // Unbound root variable in .jexl script fails at compile time with DiagnosticParser prefix
+        Path badScript = tempDir.resolve("bad-var.jexl");
+        java.nio.file.Files.write(badScript,
+                "var ok = arg0;\nreturn agr0 == 'bad';".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        RuleDefinition badScriptRule = new RuleDefinition(
+                "test-bundle", "bad-script", true, target,
+                RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.BLOCK, "blocked",
+                HandlerSource.jexlScript("bad-var.jexl", badScript));
+        RuleCompilationException scriptEx = assertThrows(
+                RuleCompilationException.class, () -> JexlRuleHandler.compile(badScriptRule, engine));
+        assertTrue(scriptEx.getMessage().contains("Failed to compile JEXL script '"), scriptEx.getMessage());
+        assertTrue(scriptEx.getMessage().contains("for rule 'test-bundle:bad-script': Unknown JEXL variable 'agr0'"),
+                scriptEx.getMessage());
+
+        // Local var declarations in scripts pass compile-time validation and execute cleanly
+        Path goodScript = tempDir.resolve("local-var.jexl");
+        java.nio.file.Files.write(goodScript,
+                "var copied = arg0;\nif (copied == 'flag') { return 'flagged'; }\nreturn null;"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        RuleDefinition goodScriptRule = new RuleDefinition(
+                "test-bundle", "local-var", true, target,
+                RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "audit",
+                HandlerSource.jexlScript("local-var.jexl", goodScript));
+        List<String> audits = new ArrayList<>();
+        RuleDispatcher.invokeEnter(
+                JexlRuleHandler.compile(goodScriptRule, engine),
+                new InvocationContext("App#op", null, new Object[]{"flag"}, null, null, audits::add));
+        assertEquals(1, audits.size());
+        assertTrue(audits.get(0).endsWith("flagged"), audits.get(0));
+
+        // jexl_allow static helper chain is rejected without allowlist, permitted with wildcard or exact class
+        RuleDefinition staticCallRule = new RuleDefinition(
+                "test-bundle", "static-call", true, target,
+                RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "ok",
+                HandlerSource.jexlExpr("com.acme.Helper.check(arg0)"));
+        assertThrows(RuleCompilationException.class, () -> JexlRuleHandler.compile(staticCallRule, engine));
+        JexlRuleHandler.compile(staticCallRule, engine, Collections.singletonList("com.acme.*"));
+        JexlRuleHandler.compile(staticCallRule, engine, Collections.singletonList("com.acme.Helper"));
     }
 }

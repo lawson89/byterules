@@ -9,7 +9,7 @@ public final class RedactPiiHandler extends AbstractRuleHandler {
 
     @Override
     public void onExit(InvocationContext ctx) {
-        Map<?, ?> profile = (Map<?, ?>) returnValueAs(ctx, Map.class);
+        Map<?, ?> profile = returnMap(ctx);
         if (profile == null) {
             return;
         }

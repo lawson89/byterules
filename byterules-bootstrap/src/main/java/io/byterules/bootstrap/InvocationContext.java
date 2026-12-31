@@ -1,7 +1,9 @@
 package io.byterules.bootstrap;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Per-invocation execution context created by {@link RuleDispatcher} for a single intercepted
@@ -13,8 +15,10 @@ import java.util.Locale;
  * {@link #enforce()} support. Request- and thread-scoped metadata is managed separately by
  * {@link RuleContext} and exposed via {@link #ruleContext()}.
  *
- * <p>Most read accessors are exposed in both fluent style (for Java handlers and concise scripts)
- * and JavaBeans {@code get*} style (for JEXL property access).
+ * <p>Read accessors use fluent style (for example, {@link #signature()}, {@link #returnValue()},
+ * and {@link #ruleContext()}); ByteRules' JEXL engine also exposes the same names as properties
+ * (such as {@code ctx.signature} and {@code ctx.returnValue}) via a scoped
+ * {@code PropertyResolver}.
  */
 public final class InvocationContext {
 
@@ -143,18 +147,6 @@ public final class InvocationContext {
     }
 
     /**
-     * Returns the intercepted method or constructor signature.
-     *
-     * <p>JavaBeans getter alias for {@link #signature()}, enabling {@code ctx.signature} property
-     * access in JEXL expressions.
-     *
-     * @return the signature string, or {@code ""} if unspecified (never {@code null})
-     */
-    public String getSignature() {
-        return signature;
-    }
-
-    /**
      * Returns the runtime declaring/target class of the intercepted member.
      *
      * <p>Fluent accessor for Java rule handlers and scripts.
@@ -162,18 +154,6 @@ public final class InvocationContext {
      * @return the target class, or {@code null} if constructed without one
      */
     public Class<?> targetClass() {
-        return targetClass;
-    }
-
-    /**
-     * Returns the runtime declaring/target class of the intercepted member.
-     *
-     * <p>JavaBeans getter alias for {@link #targetClass()}, enabling {@code ctx.targetClass}
-     * property access in JEXL expressions.
-     *
-     * @return the target class, or {@code null} if constructed without one
-     */
-    public Class<?> getTargetClass() {
         return targetClass;
     }
 
@@ -190,18 +170,6 @@ public final class InvocationContext {
     }
 
     /**
-     * Returns the receiver object ({@code this}) on which the intercepted member was invoked.
-     *
-     * <p>JavaBeans getter alias for {@link #self()}, enabling {@code ctx.self} property access in
-     * JEXL expressions.
-     *
-     * @return the receiver instance, or {@code null} if static or not yet constructed
-     */
-    public Object getSelf() {
-        return self;
-    }
-
-    /**
      * Returns the raw array of invocation arguments passed to the intercepted member.
      *
      * <p>Fluent accessor for Java rule handlers and scripts.
@@ -209,18 +177,6 @@ public final class InvocationContext {
      * @return the arguments array (never {@code null}; empty when no arguments were passed)
      */
     public Object[] args() {
-        return args;
-    }
-
-    /**
-     * Returns the raw array of invocation arguments passed to the intercepted member.
-     *
-     * <p>JavaBeans getter alias for {@link #args()}, enabling {@code ctx.args} property access in
-     * JEXL expressions.
-     *
-     * @return the arguments array (never {@code null}; empty when no arguments were passed)
-     */
-    public Object[] getArgs() {
         return args;
     }
 
@@ -330,6 +286,42 @@ public final class InvocationContext {
     }
 
     /**
+     * Returns the argument at the given zero-based index if it is a {@link Map}.
+     *
+     * <p>Non-generic convenience accessor that avoids explicit casts in Janino-compiled
+     * {@code .java} rule handlers.
+     *
+     * @param index the zero-based argument index
+     * @return the {@link Map} argument, or {@code null} if {@code index} is out of bounds or the
+     *     argument is {@code null} or not a {@link Map}
+     */
+    public Map<?, ?> argMap(int index) {
+        Object value = argOrNull(index);
+        if (value instanceof Map) {
+            return (Map<?, ?>) value;
+        }
+        return null;
+    }
+
+    /**
+     * Returns the argument at the given zero-based index if it is a {@link List}.
+     *
+     * <p>Non-generic convenience accessor that avoids explicit casts in Janino-compiled
+     * {@code .java} rule handlers.
+     *
+     * @param index the zero-based argument index
+     * @return the {@link List} argument, or {@code null} if {@code index} is out of bounds or the
+     *     argument is {@code null} or not a {@link List}
+     */
+    public List<?> argList(int index) {
+        Object value = argOrNull(index);
+        if (value instanceof List) {
+            return (List<?>) value;
+        }
+        return null;
+    }
+
+    /**
      * Converts the argument at the given zero-based index to a {@code long}.
      *
      * <p>Accepts {@link Number} instances (via {@link Number#longValue()}) or trimmed decimal
@@ -411,15 +403,50 @@ public final class InvocationContext {
     }
 
     /**
-     * Returns the current return value associated with this invocation (original or overridden).
+     * Returns the string representation of the current return value.
      *
-     * <p>JavaBeans getter alias for {@link #returnValue()}, enabling {@code ctx.returnValue}
-     * property access in JEXL expressions.
+     * <p>Mirrors {@link #argString(int)} for {@code onExit} handlers.
      *
-     * @return the return value (may be {@code null})
+     * @return {@link String#valueOf(Object)} for the return value, or {@code ""} if the return
+     *     value is {@code null}
      */
-    public Object getReturnValue() {
-        return returnValue;
+    public String returnString() {
+        if (returnValue == null) {
+            return "";
+        }
+        return String.valueOf(returnValue);
+    }
+
+    /**
+     * Returns the current return value if it is a {@link Map}.
+     *
+     * <p>Non-generic convenience accessor that avoids explicit casts in Janino-compiled
+     * {@code .java} rule handlers.
+     *
+     * @return the {@link Map} return value, or {@code null} if the return value is {@code null}
+     *     or not a {@link Map}
+     */
+    public Map<?, ?> returnMap() {
+        if (returnValue instanceof Map) {
+            return (Map<?, ?>) returnValue;
+        }
+        return null;
+    }
+
+    /**
+     * Returns the current return value if it is a {@link List}.
+     *
+     * <p>Non-generic convenience accessor that avoids explicit casts in Janino-compiled
+     * {@code .java} rule handlers.
+     *
+     * @return the {@link List} return value, or {@code null} if the return value is {@code null}
+     *     or not a {@link List}
+     */
+    public List<?> returnList() {
+        if (returnValue instanceof List) {
+            return (List<?>) returnValue;
+        }
+        return null;
     }
 
     /**
@@ -484,18 +511,6 @@ public final class InvocationContext {
     }
 
     /**
-     * Returns the exception thrown by the intercepted method, if it exited exceptionally.
-     *
-     * <p>JavaBeans getter alias for {@link #thrown()}, enabling {@code ctx.thrown} property access
-     * in JEXL expressions.
-     *
-     * @return the thrown {@link Throwable}, or {@code null} on normal exit or {@code onEnter}
-     */
-    public Throwable getThrown() {
-        return thrown;
-    }
-
-    /**
      * Returns the non-owning thread-backed {@link RuleContext} view for the current thread.
      *
      * <p>Fluent accessor delegating to {@link RuleContext#current()}.
@@ -507,18 +522,6 @@ public final class InvocationContext {
     }
 
     /**
-     * Returns the non-owning thread-backed {@link RuleContext} view for the current thread.
-     *
-     * <p>JavaBeans getter alias for {@link #ruleContext()}, enabling {@code ctx.ruleContext}
-     * property access in JEXL expressions.
-     *
-     * @return the current thread's {@link RuleContext} view (never {@code null})
-     */
-    public RuleContext getRuleContext() {
-        return RuleContext.current();
-    }
-
-    /**
      * Returns the {@link RuleMetadata} bound to the currently executing handler.
      *
      * <p>Fluent accessor for Java rule handlers and scripts.
@@ -526,18 +529,6 @@ public final class InvocationContext {
      * @return the active {@link RuleMetadata}, or {@code null} if no metadata is bound
      */
     public RuleMetadata rule() {
-        return currentRule;
-    }
-
-    /**
-     * Returns the {@link RuleMetadata} bound to the currently executing handler.
-     *
-     * <p>JavaBeans getter alias for {@link #rule()}, enabling {@code ctx.rule} property access in
-     * JEXL expressions.
-     *
-     * @return the active {@link RuleMetadata}, or {@code null} if no metadata is bound
-     */
-    public RuleMetadata getRule() {
         return currentRule;
     }
 

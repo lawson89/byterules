@@ -16,7 +16,10 @@ import org.apache.commons.jexl3.JexlExpression;
 import org.apache.commons.jexl3.JexlScript;
 
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 public final class JexlRuleHandler implements RuleHandler {
 
@@ -39,6 +42,10 @@ public final class JexlRuleHandler implements RuleHandler {
     }
 
     public static JexlRuleHandler compile(RuleDefinition rule, JexlEngine engine) {
+        return compile(rule, engine, Collections.<String>emptyList());
+    }
+
+    public static JexlRuleHandler compile(RuleDefinition rule, JexlEngine engine, List<String> jexlAllow) {
         if (rule == null) {
             throw new RuleCompilationException("RuleDefinition must not be null");
         }
@@ -47,13 +54,19 @@ public final class JexlRuleHandler implements RuleHandler {
         }
         HandlerSource source = rule.getHandlerSource();
         if (source.getType() == HandlerSourceType.JEXL_EXPR) {
+            String messagePrefix = "Failed to compile JEXL expression for rule '" + rule.getQualifiedId() + "': ";
             try {
                 JexlExpression expr = engine.createExpression(source.getRawValue());
+                Set<List<String>> variableChains;
+                if (expr instanceof JexlScript) {
+                    variableChains = ((JexlScript) expr).getVariables();
+                } else {
+                    variableChains = engine.createScript(source.getRawValue()).getVariables();
+                }
+                validateVariables(variableChains, jexlAllow, messagePrefix);
                 return new JexlRuleHandler(rule, engine.getArithmetic(), expr, null);
             } catch (JexlException e) {
-                throw new RuleCompilationException(
-                        "Failed to compile JEXL expression for rule '" + rule.getQualifiedId() + "': " + e.getMessage(),
-                        e);
+                throw new RuleCompilationException(messagePrefix + e.getMessage(), e);
             }
         }
         if (source.getType() == HandlerSourceType.JEXL_SCRIPT) {
@@ -67,18 +80,85 @@ public final class JexlRuleHandler implements RuleHandler {
                     normalized,
                     "JEXL script file for rule '" + rule.getQualifiedId() + "'",
                     RuleCompilationException::new);
+            String messagePrefix = "Failed to compile JEXL script '" + normalized
+                    + "' for rule '" + rule.getQualifiedId() + "': ";
             try {
                 JexlScript compiledScript = engine.createScript(scriptText);
+                validateVariables(compiledScript.getVariables(), jexlAllow, messagePrefix);
                 return new JexlRuleHandler(rule, engine.getArithmetic(), null, compiledScript);
             } catch (JexlException e) {
-                throw new RuleCompilationException(
-                        "Failed to compile JEXL script '" + normalized + "' for rule '"
-                                + rule.getQualifiedId() + "': " + e.getMessage(),
-                        e);
+                throw new RuleCompilationException(messagePrefix + e.getMessage(), e);
             }
         }
         throw new RuleCompilationException(
                 "Rule '" + rule.getQualifiedId() + "' is not a JEXL handler: " + source.getType());
+    }
+
+    private static void validateVariables(
+            Set<List<String>> variableChains,
+            List<String> jexlAllow,
+            String messagePrefix) {
+        if (variableChains == null || variableChains.isEmpty()) {
+            return;
+        }
+        for (List<String> chain : variableChains) {
+            if (chain == null || chain.isEmpty()) {
+                continue;
+            }
+            String root = chain.get(0);
+            if (InvocationJexlContext.isBuiltInVariable(root)) {
+                continue;
+            }
+            if (chain.size() > 1 && matchesAllowedStaticPrefix(chain, jexlAllow)) {
+                continue;
+            }
+            throw new RuleCompilationException(messagePrefix + "Unknown JEXL variable '" + root + "'");
+        }
+    }
+
+    private static boolean matchesAllowedStaticPrefix(List<String> chain, List<String> jexlAllow) {
+        if (jexlAllow == null || jexlAllow.isEmpty()) {
+            return false;
+        }
+        for (String rawEntry : jexlAllow) {
+            if (rawEntry == null) {
+                continue;
+            }
+            String entry = rawEntry.trim();
+            if (entry.isEmpty()) {
+                continue;
+            }
+            boolean wildcard = entry.endsWith(".*");
+            String pattern;
+            if (wildcard) {
+                pattern = entry.substring(0, entry.length() - 2);
+            } else {
+                pattern = entry;
+            }
+            if (pattern.isEmpty()) {
+                continue;
+            }
+            String[] segments = pattern.split("\\.");
+            if (wildcard) {
+                if (chain.size() > segments.length && startsWithSegments(chain, segments)) {
+                    return true;
+                }
+            } else {
+                if (chain.size() >= segments.length && startsWithSegments(chain, segments)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean startsWithSegments(List<String> chain, String[] segments) {
+        for (int i = 0; i < segments.length; i++) {
+            if (!segments[i].equals(chain.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

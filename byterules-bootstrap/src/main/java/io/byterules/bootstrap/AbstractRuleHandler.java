@@ -1,5 +1,8 @@
 package io.byterules.bootstrap;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * Optional base class for Java {@link RuleHandler} implementations providing concise,
  * null-safe argument accessors, return-value casting, enforcement, and audit helpers.
@@ -77,9 +80,11 @@ public abstract class AbstractRuleHandler implements RuleHandler {
     /**
      * Safely retrieves the argument at the given zero-based index cast to the requested type.
      *
-     * <p>Called by subclass handlers expecting a specific argument type. Note: when compiling
-     * {@code .java} rule handlers with Janino, add an explicit cast on the call site
-     * (for example, {@code (Map) argAs(ctx, 0, Map.class)}).
+     * <p>Called by subclass handlers expecting a specific argument type. For common types, prefer
+     * the cast-free helpers {@link #argString(InvocationContext, int)},
+     * {@link #argMap(InvocationContext, int)}, and {@link #argList(InvocationContext, int)}. When
+     * compiling {@code .java} rule handlers with Janino, add an explicit cast on custom
+     * {@code argAs} call sites (for example, {@code (MyType) argAs(ctx, 0, MyType.class)}).
      *
      * @param <T> the expected argument type
      * @param ctx the current invocation context (may be {@code null})
@@ -94,6 +99,42 @@ public abstract class AbstractRuleHandler implements RuleHandler {
             return null;
         }
         return ctx.argAs(index, type);
+    }
+
+    /**
+     * Safely retrieves the argument at the given zero-based index if it is a {@link Map}.
+     *
+     * <p>Non-generic convenience helper that avoids explicit casts in Janino-compiled
+     * {@code .java} rule handlers.
+     *
+     * @param ctx the current invocation context (may be {@code null})
+     * @param index the zero-based argument index
+     * @return the {@link Map} argument, or {@code null} if {@code ctx} is {@code null},
+     *     {@code index} is out of bounds, or the argument is not a {@link Map}
+     */
+    protected Map<?, ?> argMap(InvocationContext ctx, int index) {
+        if (ctx == null) {
+            return null;
+        }
+        return ctx.argMap(index);
+    }
+
+    /**
+     * Safely retrieves the argument at the given zero-based index if it is a {@link List}.
+     *
+     * <p>Non-generic convenience helper that avoids explicit casts in Janino-compiled
+     * {@code .java} rule handlers.
+     *
+     * @param ctx the current invocation context (may be {@code null})
+     * @param index the zero-based argument index
+     * @return the {@link List} argument, or {@code null} if {@code ctx} is {@code null},
+     *     {@code index} is out of bounds, or the argument is not a {@link List}
+     */
+    protected List<?> argList(InvocationContext ctx, int index) {
+        if (ctx == null) {
+            return null;
+        }
+        return ctx.argList(index);
     }
 
     /**
@@ -138,9 +179,11 @@ public abstract class AbstractRuleHandler implements RuleHandler {
      * Safely retrieves the intercepted call's return value cast to the requested type.
      *
      * <p>Called by subclass handlers inside {@link #onExit(InvocationContext)} to inspect or
-     * transform the target method's return value. Note: when compiling {@code .java} rule handlers
-     * with Janino, add an explicit cast on the call site
-     * (for example, {@code (Map) returnValueAs(ctx, Map.class)}).
+     * transform the target method's return value. For common types, prefer the cast-free helpers
+     * {@link #returnString(InvocationContext)}, {@link #returnMap(InvocationContext)}, and
+     * {@link #returnList(InvocationContext)}. When compiling {@code .java} rule handlers with
+     * Janino, add an explicit cast on custom {@code returnValueAs} call sites
+     * (for example, {@code (MyType) returnValueAs(ctx, MyType.class)}).
      *
      * @param <T> the expected return type
      * @param ctx the current invocation context (may be {@code null})
@@ -154,6 +197,54 @@ public abstract class AbstractRuleHandler implements RuleHandler {
             return null;
         }
         return ctx.returnValueAs(type);
+    }
+
+    /**
+     * Safely retrieves the string representation of the intercepted call's return value.
+     *
+     * @param ctx the current invocation context (may be {@code null})
+     * @return {@link String#valueOf(Object)} for the return value, or {@code ""} if {@code ctx}
+     *     or the return value is {@code null}
+     */
+    protected String returnString(InvocationContext ctx) {
+        if (ctx == null) {
+            return "";
+        }
+        return ctx.returnString();
+    }
+
+    /**
+     * Safely retrieves the intercepted call's return value if it is a {@link Map}.
+     *
+     * <p>Non-generic convenience helper that avoids explicit casts in Janino-compiled
+     * {@code .java} rule handlers.
+     *
+     * @param ctx the current invocation context (may be {@code null})
+     * @return the {@link Map} return value, or {@code null} if {@code ctx} is {@code null} or
+     *     the return value is not a {@link Map}
+     */
+    protected Map<?, ?> returnMap(InvocationContext ctx) {
+        if (ctx == null) {
+            return null;
+        }
+        return ctx.returnMap();
+    }
+
+    /**
+     * Safely retrieves the intercepted call's return value if it is a {@link List}.
+     *
+     * <p>Non-generic convenience helper that avoids explicit casts in Janino-compiled
+     * {@code .java} rule handlers.
+     *
+     * @param ctx the current invocation context (may be {@code null})
+     * @return the {@link List} return value, or {@code null} if {@code ctx} is {@code null} or
+     *     the return value is not a {@link List}
+     */
+    protected List<?> returnList(InvocationContext ctx) {
+        if (ctx == null) {
+            return null;
+        }
+        return ctx.returnList();
     }
 
     /**
