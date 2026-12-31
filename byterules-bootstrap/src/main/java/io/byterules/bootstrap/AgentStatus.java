@@ -37,10 +37,10 @@ public final class AgentStatus {
             String lastReloadError) {
         this.active = active;
         this.bundles = copyBundles(bundles);
-        this.activeBundleCount = requireNonNegativeInt(activeBundleCount, "activeBundleCount");
-        this.activeRuleCount = requireNonNegativeInt(activeRuleCount, "activeRuleCount");
-        this.retransformationCount = requireNonNegativeLong(retransformationCount, "retransformationCount");
-        this.lastReloadEpochMillis = requireNonNegativeLong(lastReloadEpochMillis, "lastReloadEpochMillis");
+        this.activeBundleCount = BootstrapStrings.requireNonNegativeInt(activeBundleCount, "activeBundleCount");
+        this.activeRuleCount = BootstrapStrings.requireNonNegativeInt(activeRuleCount, "activeRuleCount");
+        this.retransformationCount = BootstrapStrings.requireNonNegativeLong(retransformationCount, "retransformationCount");
+        this.lastReloadEpochMillis = BootstrapStrings.requireNonNegativeLong(lastReloadEpochMillis, "lastReloadEpochMillis");
         this.lastReloadSuccess = lastReloadSuccess;
         this.lastReloadError = lastReloadError;
     }
@@ -61,20 +61,6 @@ public final class AgentStatus {
             copy.add(bundle);
         }
         return Collections.unmodifiableList(copy);
-    }
-
-    private static int requireNonNegativeInt(int value, String fieldName) {
-        if (value < 0) {
-            throw new IllegalArgumentException(fieldName + " must not be negative: " + value);
-        }
-        return value;
-    }
-
-    private static long requireNonNegativeLong(long value, String fieldName) {
-        if (value < 0L) {
-            throw new IllegalArgumentException(fieldName + " must not be negative: " + value);
-        }
-        return value;
     }
 
     public boolean isActive() {

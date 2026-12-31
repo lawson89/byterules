@@ -25,24 +25,14 @@ public final class BundleStatus {
             List<String> tags,
             boolean enabled,
             int ruleCount) {
-        this.id = requireNonBlank(id, "id");
-        this.name = requireNonBlank(name, "name");
-        this.version = requireNonBlank(version, "version");
+        this.id = BootstrapStrings.requireNonBlank(id, "id");
+        this.name = BootstrapStrings.requireNonBlank(name, "name");
+        this.version = BootstrapStrings.requireNonBlank(version, "version");
         this.description = BootstrapStrings.normalizeNullable(description);
         this.category = BootstrapStrings.normalizeNullable(category);
         this.tags = copyTags(tags);
         this.enabled = enabled;
-        if (ruleCount < 0) {
-            throw new IllegalArgumentException("ruleCount must not be negative: " + ruleCount);
-        }
-        this.ruleCount = ruleCount;
-    }
-
-    private static String requireNonBlank(String value, String fieldName) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(fieldName + " must not be null or blank");
-        }
-        return value.trim();
+        this.ruleCount = BootstrapStrings.requireNonNegativeInt(ruleCount, "ruleCount");
     }
 
     private static List<String> copyTags(List<String> tags) {

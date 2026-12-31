@@ -81,12 +81,14 @@ class MatchingRuleRegistryTest {
 
         List<RuleHandler> resolved = ruleSet.getRegistry().resolveHandlers(
                 OrderService.class.getName() + "#execute",
-                ctx);
+                OrderService.class,
+                instance);
         assertEquals(3, resolved.size());
 
         List<RuleHandler> cached = ruleSet.getRegistry().resolveHandlers(
                 OrderService.class.getName() + "#execute",
-                ctx);
+                OrderService.class,
+                instance);
         assertEquals(3, cached.size());
 
         for (RuleHandler handler : resolved) {
@@ -143,20 +145,21 @@ class MatchingRuleRegistryTest {
 
         MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiled);
 
-        InvocationContext staticCtx = new InvocationContext(
-                "OrderService.staticOp", OrderService.class, null, new Object[0], null, null, null);
         List<RuleHandler> staticMatched = registry.resolveHandlers(
-                OrderService.class.getName() + "#staticOp()", staticCtx);
+                OrderService.class.getName() + "#staticOp()", OrderService.class, null);
         assertEquals(Collections.singletonList(hStatic), staticMatched);
 
+        BaseService baseService = new BaseService();
         List<RuleHandler> oneArgMatched = registry.resolveHandlers(
                 BaseService.class.getName() + "#execute(java.lang.String)",
-                new InvocationContext("sig", new BaseService(), new Object[]{"x"}));
+                BaseService.class,
+                baseService);
         assertEquals(Collections.singletonList(h1), oneArgMatched);
 
         List<RuleHandler> twoArgMatched = registry.resolveHandlers(
                 BaseService.class.getName() + "#execute(java.lang.String,int)",
-                new InvocationContext("sig", new BaseService(), new Object[]{"x", 1}));
+                BaseService.class,
+                baseService);
         assertEquals(Collections.singletonList(h2), twoArgMatched);
 
         // Multi-ClassLoader isolation: same class name 'dynamic.SameNameTarget' in two ClassLoaders
@@ -174,14 +177,8 @@ class MatchingRuleRegistryTest {
                 "package dynamic; public class SameNameTarget { public static void staticOp() {} }");
         Class<?> clsWithoutSupertype = c2.getClassLoader().loadClass("dynamic.SameNameTarget");
 
-        assertTrue(registry.supportsContextFreeResolution());
         assertEquals(1, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithSupertype, null).size());
         assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithoutSupertype, null).size());
-
-        assertEquals(1, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()",
-                new InvocationContext("sig", clsWithSupertype, null, new Object[0], null, null, null)).size());
-        assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()",
-                new InvocationContext("sig", clsWithoutSupertype, null, new Object[0], null, null, null)).size());
     }
 
     @Test
@@ -208,20 +205,20 @@ class MatchingRuleRegistryTest {
                         "b", "r2", true, supertypeMulti, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                         HandlerSource.jexlExpr("true")), hSuper)));
 
-        InvocationContext baseCtx = new InvocationContext("sig", new BaseService(), new Object[0]);
+        BaseService baseService = new BaseService();
         assertEquals(Arrays.asList(hDirect, hSuper),
-                registry.resolveHandlers(BaseService.class.getName() + "#execute", baseCtx));
+                registry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
         assertEquals(Collections.singletonList(hDirect),
-                registry.resolveHandlers(BaseService.class.getName() + "#query", baseCtx));
+                registry.resolveHandlers(BaseService.class.getName() + "#query", BaseService.class, baseService));
         assertEquals(Arrays.asList(hDirect, hSuper),
-                registry.resolveHandlers(BaseService.class.getName() + "#update", baseCtx));
-        assertTrue(registry.resolveHandlers(BaseService.class.getName() + "#other", baseCtx).isEmpty());
+                registry.resolveHandlers(BaseService.class.getName() + "#update", BaseService.class, baseService));
+        assertTrue(registry.resolveHandlers(BaseService.class.getName() + "#other", BaseService.class, baseService).isEmpty());
     }
 
     @Test
     void staticClassValueDoesNotPinRetiredRegistriesOrHandlerClassLoaders() throws Exception {
         WeakReference<MatchingRuleRegistry> retiredRegistryRef = createAndResolveDynamicRegistry();
-        InvocationContext ctx = new InvocationContext("sig", new BaseService(), new Object[]{"hello"});
+        BaseService baseService = new BaseService();
 
         // Create and use a newer registry on the same target class so the static ClassValue slot advances
         TargetMatcherSpec supertypeTarget = new TargetMatcherSpec(
@@ -237,7 +234,7 @@ class MatchingRuleRegistryTest {
                         "b2", "r2", true, supertypeTarget, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                         HandlerSource.jexlExpr("true")), latestHandler)));
         assertEquals(Collections.singletonList(latestHandler),
-                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", ctx));
+                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
 
         // Bounded GC check confirming the retired registry is not pinned by ClassValue on BaseService.class
         boolean collected = false;
@@ -251,7 +248,7 @@ class MatchingRuleRegistryTest {
         }
         assertTrue(collected, "Retired MatchingRuleRegistry should be eligible for GC");
         assertEquals(Collections.singletonList(latestHandler),
-                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", ctx));
+                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
     }
 
     private WeakReference<MatchingRuleRegistry> createAndResolveDynamicRegistry() throws Exception {
@@ -274,9 +271,9 @@ class MatchingRuleRegistryTest {
                 new CompiledRule(meta, new RuleDefinition(
                         "b1", "r1", true, supertypeTarget, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                         HandlerSource.jexlExpr("true")), handler)));
-        InvocationContext ctx = new InvocationContext("sig", new BaseService(), new Object[]{"hello"});
+        BaseService baseService = new BaseService();
         assertEquals(Collections.singletonList(handler),
-                registry.resolveHandlers(BaseService.class.getName() + "#execute", ctx));
+                registry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
         return new WeakReference<>(registry);
     }
 
@@ -322,10 +319,11 @@ class MatchingRuleRegistryTest {
         MatchingRuleRegistry slowRegistry = MatchingRuleRegistry.fromCompiledRules(slowRules);
 
         ChildTarget childInstance = new ChildTarget();
-        InvocationContext inheritedCtx = new InvocationContext("ParentTarget#execute", childInstance, new Object[]{"x"});
         String inheritedTargetKey = ParentTarget.class.getName() + "#execute";
 
-        assertEquals(Collections.singletonList(hParent), fastRegistry.resolveHandlers(inheritedTargetKey, inheritedCtx));
-        assertEquals(Arrays.asList(hParent, hSuper), slowRegistry.resolveHandlers(inheritedTargetKey, inheritedCtx));
+        assertEquals(Collections.singletonList(hParent),
+                fastRegistry.resolveHandlers(inheritedTargetKey, ParentTarget.class, childInstance));
+        assertEquals(Arrays.asList(hParent, hSuper),
+                slowRegistry.resolveHandlers(inheritedTargetKey, ParentTarget.class, childInstance));
     }
 }

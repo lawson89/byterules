@@ -55,62 +55,63 @@ byterules/
 │       ├── AuditSink.java                # Functional sink receiving formatted or structured audit events
 │       ├── BundleStatus.java             # Immutable per-bundle status & metadata
 │       ├── ByteRulesStatus.java          # In-JVM status API (isActive(), current())
-│       ├── CompositeAuditSink.java       # Fan-out AuditSink delegating to multiple sinks safely
 │       ├── InvocationContext.java        # Per-call context, return override, audit(), & enforce()
 │       ├── RuleBlockedException.java     # SecurityException carrying bundleId & ruleId on BLOCK
 │       ├── RuleContext.java              # Scoped (AutoCloseable) & global context key/value store
 │       ├── RuleDispatcher.java           # Central Byte Buddy advice target & failure-isolation boundary
 │       ├── RuleHandler.java              # Handler SPI (metadata(), onEnter(), onExit())
 │       ├── RuleMetadata.java             # Immutable rule identity, action, and effective message
-│       ├── RuleRegistry.java             # Hot-swappable handler lookup contract
-│       └── helpers/                      # Shared zero-dependency helpers (Java & JEXL)
-│           ├── HttpHelpers.java          # Duck-typed HTTP method, URI, header, query, & client IP access
-│           ├── JdbcHelpers.java          # SQL extraction, write/injection detection, & schema/catalog
-│           ├── NetHelpers.java           # Host/port/scheme extraction, loopback/private CIDR, & IMDS checks
-│           ├── PiiHelpers.java           # Email, SSN, credit card masking & map key redaction
-│           ├── ProcessHelpers.java       # ProcessBuilder/Runtime command extraction & shell detection
-│           └── TextHelpers.java          # Null-safe blank, case-insensitive match, & cached regex helpers
+│       └── RuleRegistry.java             # Hot-swappable handler lookup contract
 ├── byterules-agent/                      # Shaded -javaagent / AgentMain implementation
-│   └── src/main/java/io/byterules/agent/
-│       ├── AgentConfig.java              # Parses agent args (bundles, reload, auditUdpPort, auditAppName) & -Dbyterules.* properties
-│       ├── ByteRulesAgent.java           # premain / agentmain entry points & bootstrap JAR injection
-│       ├── ByteRulesRuntime.java         # Coordinates DynamicRuleManager, UDP audit sink, & reload policy
-│       ├── ReloadPolicy.java             # WATCH | MANUAL | NONE reload policy enum
-│       ├── audit/
-│       │   ├── AuditEventJsonSerializer.java # Bounds-checked schema-v1 JSON datagram serializer
-│       │   └── UdpAuditSink.java         # Non-blocking, loopback-only (127.0.0.1) UDP audit sink
-│       ├── config/
-│       │   ├── BundleLoader.java         # Parses & validates bundle.toml manifests (TomlJ)
-│       │   ├── BundleMetadata.java       # Bundle id, version, defaults, & icon resolution
-│       │   ├── BundleSet.java            # Loaded collection of bundles with TEST-mode filtering
-│       │   ├── HandlerSource.java        # Discriminated source (.java, inline JEXL expr, .jexl script)
-│       │   ├── RuleAction.java           # AUDIT | BLOCK | INJECT
-│       │   ├── RuleDefinition.java       # Parsed [[rules]] entry
-│       │   ├── RuleMode.java             # SECURITY | TEST
-│       │   ├── RuleWhen.java             # ENTRY | EXIT | BOTH
-│       │   └── TargetMatcherSpec.java    # classes / supertype / class_regex / method / params matcher
-│       ├── compiler/
-│       │   ├── CompiledRule.java         # BundleMetadata + RuleDefinition + compiled RuleHandler
-│       │   ├── CompiledRuleSet.java      # Atomic compiled bundle set & MatchingRuleRegistry
-│       │   ├── InvocationJexlContext.java# Allocation-free JexlContext backed by InvocationContext
-│       │   ├── JavaFileRuleCompiler.java # Multi-file bundle .java compilation in-memory with Janino
-│       │   ├── JexlEngineFactory.java    # Restricted JEXL 3 engine (io.byterules.bootstrap.*)
-│       │   ├── JexlRuleHandler.java      # Evaluates JEXL expressions/scripts & enforces actions
-│       │   ├── MatchingRuleRegistry.java # ClassValue-cached runtime matcher for target classes & params
-│       │   ├── PhaseAwareRuleHandler.java# Wraps RuleHandler to dispatch only on configured RuleWhen
-│       │   └── RuleSetCompiler.java      # Compiles all enabled bundles into a CompiledRuleSet
-│       ├── runtime/
-│       │   ├── ByteBuddyInstrumentationEngine.java # Phase-aware transformer & delta retransformation
-│       │   ├── DynamicRuleManager.java   # Atomic reload, status publishing, & rollback on failure
-│       │   ├── ConstructorAdvice.java / ConstructorExitAdvice.java
-│       │   ├── MethodEntryAdvice.java / VoidMethodAdvice.java / VoidMethodExitAdvice.java
-│       │   ├── NonVoidMethodAdvice.java / NonVoidMethodExitAdvice.java
-│       │   └── TargetKey.java / TargetKeyOffsetMapping.java
-│       ├── watch/
-│       │   └── ReloadTriggerWatcher.java # Polls .reload trigger files at configured bundle roots
-│       └── cli/
-│           ├── ByteRulesCli.java         # Standalone java -jar entrypoint with bootstrap JAR isolation
-│           └── BundleValidator.java      # Offline bundle.toml & rule compilation validator
+│   └── src/main/java/
+│       ├── io/byterules/bootstrap/helpers/ # Shared helpers (kept in agent classloader, unshaded for Java & JEXL)
+│       │   ├── HttpHelpers.java          # Duck-typed HTTP method, URI, header, query, & client IP access
+│       │   ├── JdbcHelpers.java          # SQL extraction, write/injection detection, & schema/catalog
+│       │   ├── NetHelpers.java           # Host/port/scheme extraction, loopback/private CIDR, & IMDS checks
+│       │   ├── PiiHelpers.java           # Email, SSN, credit card masking & map key redaction
+│       │   ├── ProcessHelpers.java       # ProcessBuilder/Runtime command extraction & shell detection
+│       │   ├── ReflectHelpers.java       # Shared public reflective method lookup across class hierarchies
+│       │   └── TextHelpers.java          # Null-safe blank, case-insensitive match, & cached regex helpers
+│       └── io/byterules/agent/
+│       │   ├── AgentConfig.java              # Parses agent args (bundles, reload, auditUdpPort, auditAppName) & -Dbyterules.* properties
+│       │   ├── ByteRulesAgent.java           # premain / agentmain entry points & bootstrap JAR injection
+│       │   ├── ByteRulesRuntime.java         # Coordinates DynamicRuleManager, UDP audit sink, & reload policy
+│       │   ├── ReloadPolicy.java             # WATCH | MANUAL | NONE reload policy enum
+│       │   ├── audit/
+│       │   │   ├── AuditEventJsonSerializer.java # Bounds-checked schema-v1 JSON datagram serializer
+│       │   │   └── UdpAuditSink.java         # Non-blocking, loopback-only (127.0.0.1) UDP audit sink
+│       │   ├── config/
+│       │   │   ├── BundleLoader.java         # Parses & validates bundle.toml manifests (TomlJ)
+│       │   │   ├── BundleMetadata.java       # Bundle id, version, defaults, & icon resolution
+│       │   │   ├── BundleSet.java            # Loaded collection of bundles with TEST-mode filtering
+│       │   │   ├── HandlerSource.java        # Discriminated source (.java, inline JEXL expr, .jexl script)
+│       │   │   ├── RuleAction.java           # AUDIT | BLOCK | INJECT
+│       │   │   ├── RuleDefinition.java       # Parsed [[rules]] entry
+│       │   │   ├── RuleMode.java             # SECURITY | TEST
+│       │   │   ├── RuleWhen.java             # ENTRY | EXIT | BOTH
+│       │   │   └── TargetMatcherSpec.java    # classes / supertype / class_regex / method / params matcher
+│       │   ├── compiler/
+│       │   │   ├── CompiledRule.java         # BundleMetadata + RuleDefinition + compiled RuleHandler
+│       │   │   ├── CompiledRuleSet.java      # Atomic compiled bundle set & MatchingRuleRegistry
+│       │   │   ├── InvocationJexlContext.java# Allocation-free JexlContext backed by InvocationContext
+│       │   │   ├── JavaFileRuleCompiler.java # Multi-file bundle .java compilation in-memory with Janino
+│       │   │   ├── JexlEngineFactory.java    # Restricted JEXL 3 engine (io.byterules.bootstrap.*)
+│       │   │   ├── JexlRuleHandler.java      # Evaluates JEXL expressions/scripts & enforces actions
+│       │   │   ├── MatchingRuleRegistry.java # ClassValue-cached runtime matcher for target classes & params
+│       │   │   ├── PhaseAwareRuleHandler.java# Wraps RuleHandler to dispatch only on configured RuleWhen
+│       │   │   └── RuleSetCompiler.java      # Compiles all enabled bundles into a CompiledRuleSet
+│       │   ├── runtime/
+│       │   │   ├── ByteBuddyInstrumentationEngine.java # Phase-aware transformer & delta retransformation
+│       │   │   ├── DynamicRuleManager.java   # Atomic reload, status publishing, & rollback on failure
+│       │   │   ├── ConstructorAdvice.java / ConstructorExitAdvice.java
+│       │   │   ├── MethodEntryAdvice.java / VoidMethodAdvice.java / VoidMethodExitAdvice.java
+│       │   │   ├── NonVoidMethodAdvice.java / NonVoidMethodExitAdvice.java
+│       │   │   └── TargetKey.java / TargetKeyOffsetMapping.java
+│       │   ├── watch/
+│       │   │   └── ReloadTriggerWatcher.java # Polls .reload trigger files at configured bundle roots
+│       │   └── cli/
+│       │       ├── ByteRulesCli.java         # Standalone java -jar entrypoint with bootstrap JAR isolation
+│       │       └── BundleValidator.java      # Offline bundle.toml & rule compilation validator
 ├── byterules-studio/                     # Opt-in (-Pstudio) Swing + FlatLaf desktop companion
 ├── examples/byterules-demo/              # Opt-in (-Pdemo) vulnerable web app & starter bundles
 └── schemas/bundle.schema.json            # JSON Schema (Draft-07) for bundle.toml IDE autocomplete
@@ -514,7 +515,7 @@ RuleDispatcher.setAuditSink(new AuditSink() {
 });
 ```
 
-- **Loopback UDP Audit Tap (`auditUdpPort`):** Enable `auditUdpPort=41234` (and optionally `auditAppName=my-service`) to stream structured `AuditEvent` JSON datagrams strictly to `127.0.0.1:41234`. The UDP sink registers via `RuleDispatcher.addAuditSink(...)` (or `CompositeAuditSink` for manual fan-out), so `stderr` and application `RuleDispatcher.setAuditSink(...)` sinks remain active without interference. Each datagram is a single-line UTF-8 JSON object (`schemaVersion: 1`, `pid`, `appName`, `timestamp`, `bundleId`, `ruleId`, `qualifiedRuleId`, `action`, `user`, `signature`, `message`, `truncated`) capped at `8192` bytes for loopback MTU safety.
+- **Loopback UDP Audit Tap (`auditUdpPort`):** Enable `auditUdpPort=41234` (and optionally `auditAppName=my-service`) to stream structured `AuditEvent` JSON datagrams strictly to `127.0.0.1:41234`. The UDP sink registers via `RuleDispatcher.addAuditSink(...)`, so `stderr` and application `RuleDispatcher.setAuditSink(...)` sinks remain active without interference. Each datagram is a single-line UTF-8 JSON object (`schemaVersion: 1`, `pid`, `appName`, `timestamp`, `bundleId`, `ruleId`, `qualifiedRuleId`, `action`, `user`, `signature`, `message`, `truncated`) capped at `8192` bytes for loopback MTU safety.
 
 ### IDE Autocomplete & Validation
 

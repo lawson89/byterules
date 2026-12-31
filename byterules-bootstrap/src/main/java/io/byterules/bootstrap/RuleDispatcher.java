@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /**
  * Static runtime bridge invoked by instrumented bytecode on method entry and exit.
@@ -23,21 +24,7 @@ public final class RuleDispatcher {
     private static final AuditSink DISPATCHING_AUDIT_SINK = new AuditSink() {
         @Override
         public void audit(String message) {
-            AuditSink primary = AUDIT_SINK.get();
-            if (primary != null) {
-                try {
-                    primary.audit(message);
-                } catch (RuntimeException ex) {
-                    reportAuditSinkFailure(ex, message);
-                }
-            }
-            for (AuditSink listener : AUDIT_LISTENERS) {
-                try {
-                    listener.audit(message);
-                } catch (RuntimeException ignored) {
-                    // Secondary listener failures must not disrupt primary sink or rule enforcement.
-                }
-            }
+            dispatchToAuditSinks(sink -> sink.audit(message), message);
         }
 
         @Override
@@ -45,23 +32,27 @@ public final class RuleDispatcher {
             if (event == null) {
                 return;
             }
-            AuditSink primary = AUDIT_SINK.get();
-            if (primary != null) {
-                try {
-                    primary.audit(event);
-                } catch (RuntimeException ex) {
-                    reportAuditSinkFailure(ex, event.format());
-                }
-            }
-            for (AuditSink listener : AUDIT_LISTENERS) {
-                try {
-                    listener.audit(event);
-                } catch (RuntimeException ignored) {
-                    // Secondary listener failures must not disrupt primary sink or rule enforcement.
-                }
-            }
+            dispatchToAuditSinks(sink -> sink.audit(event), event.format());
         }
     };
+
+    private static void dispatchToAuditSinks(Consumer<AuditSink> action, String fallbackMessage) {
+        AuditSink primary = AUDIT_SINK.get();
+        if (primary != null) {
+            try {
+                action.accept(primary);
+            } catch (RuntimeException ex) {
+                reportAuditSinkFailure(ex, fallbackMessage);
+            }
+        }
+        for (AuditSink listener : AUDIT_LISTENERS) {
+            try {
+                action.accept(listener);
+            } catch (RuntimeException ignored) {
+                // Secondary listener failures must not disrupt primary sink or rule enforcement.
+            }
+        }
+    }
 
     private static void reportAuditSinkFailure(RuntimeException ex, String fallbackMessage) {
         try {
@@ -212,51 +203,41 @@ public final class RuleDispatcher {
         IN_AGENT.set(Boolean.TRUE);
         try {
             AuditSink sink = effectiveAuditSink();
-            InvocationContext ctx;
-            List<RuleHandler> handlers;
-            if (snapshot.supportsContextFreeResolution()) {
-                handlers = snapshot.resolveHandlers(targetKey, targetClass, self);
-                if (handlers == null || handlers.isEmpty()) {
-                    return returnValue;
-                }
-                ctx = new InvocationContext(
-                        signature, targetClass, self, args, returnValue, thrown, sink);
-            } else {
-                ctx = new InvocationContext(
-                        signature, targetClass, self, args, returnValue, thrown, sink);
-                handlers = snapshot.resolveHandlers(targetKey, ctx);
+            List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, targetClass, self);
+            if (handlers == null || handlers.isEmpty()) {
+                return returnValue;
             }
-            if (handlers != null) {
-                for (RuleHandler handler : handlers) {
-                    if (handler == null) {
-                        continue;
-                    }
-                    RuleMetadata meta = handler.metadata();
-                    try {
-                        invokeWithRule(handler, ctx, exit);
-                    } catch (Throwable t) {
-                        if (t instanceof Error) {
-                            throw t;
-                        }
-                        if (t instanceof RuleBlockedException) {
-                            throw t;
-                        }
-                        if (meta != null && meta.isAudit()) {
-                            String bundleId = meta.getBundleId();
-                            String ruleId = meta.getRuleId();
-                            String errMsg = "Handler error (" + t.getClass().getName() + "): " + t.getMessage();
-                            sink.audit(new AuditEvent(
-                                    Instant.now(),
-                                    bundleId,
-                                    ruleId,
-                                    "ERROR",
-                                    ctx.signature(),
-                                    ctx.currentUser(),
-                                    errMsg));
-                            continue;
-                        }
+            InvocationContext ctx = new InvocationContext(
+                    signature, targetClass, self, args, returnValue, thrown, sink);
+            for (RuleHandler handler : handlers) {
+                if (handler == null) {
+                    continue;
+                }
+                RuleMetadata meta = handler.metadata();
+                try {
+                    invokeWithRule(handler, ctx, exit);
+                } catch (Throwable t) {
+                    if (t instanceof Error) {
                         throw t;
                     }
+                    if (t instanceof RuleBlockedException) {
+                        throw t;
+                    }
+                    if (meta != null && meta.isAudit()) {
+                        String bundleId = meta.getBundleId();
+                        String ruleId = meta.getRuleId();
+                        String errMsg = "Handler error (" + t.getClass().getName() + "): " + t.getMessage();
+                        sink.audit(new AuditEvent(
+                                Instant.now(),
+                                bundleId,
+                                ruleId,
+                                "ERROR",
+                                ctx.signature(),
+                                ctx.currentUser(),
+                                errMsg));
+                        continue;
+                    }
+                    throw t;
                 }
             }
             if (exit && ctx.isReturnValueOverridden()) {

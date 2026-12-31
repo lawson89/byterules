@@ -3,7 +3,6 @@ package io.byterules.packs.springboot4jdbc;
 import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleContext;
-import io.byterules.bootstrap.RuleMetadata;
 import io.byterules.bootstrap.helpers.JdbcHelpers;
 
 import java.sql.Connection;
@@ -18,14 +17,6 @@ public final class AuditJdbcExecutionHandler extends AbstractRuleHandler {
 
     public static final String KEY_JDBC_DEPTH = "jdbc.depth";
     private static final int MAX_LOGGED_SQL_LENGTH = 2000;
-
-    public AuditJdbcExecutionHandler() {
-        super();
-    }
-
-    public AuditJdbcExecutionHandler(RuleMetadata metadata) {
-        super(metadata);
-    }
 
     @Override
     public void onEnter(InvocationContext ctx) {

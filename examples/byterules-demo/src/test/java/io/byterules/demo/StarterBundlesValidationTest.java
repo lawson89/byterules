@@ -169,15 +169,17 @@ class StarterBundlesValidationTest {
         Map<String, String> profile = new LinkedHashMap<>();
         profile.put("id", "cust-1001");
         profile.put("ssn", "123-45-6789");
+        CustomerService customerService = new CustomerService();
         InvocationContext exitCtx = new InvocationContext(
                 "io.byterules.demo.service.CustomerService.getCustomerProfile(String)",
-                new CustomerService(),
+                customerService,
                 new Object[]{"cust-1001"},
                 profile,
                 null);
         List<RuleHandler> resolvedHandlers = ruleSet.getRegistry().resolveHandlers(
                 "io.byterules.demo.service.CustomerService#getCustomerProfile(java.lang.String)",
-                exitCtx);
+                CustomerService.class,
+                customerService);
         assertEquals(1, resolvedHandlers.size());
         assertEquals("io.byterules.demo.app-policies:redact-pii-on-exit", resolvedHandlers.get(0).metadata().getQualifiedId());
         RuleDispatcher.invokeExit(resolvedHandlers.get(0), exitCtx);

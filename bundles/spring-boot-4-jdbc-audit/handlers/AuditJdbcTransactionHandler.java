@@ -3,7 +3,6 @@ package io.byterules.packs.springboot4jdbc;
 import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleContext;
-import io.byterules.bootstrap.RuleMetadata;
 import io.byterules.bootstrap.helpers.JdbcHelpers;
 
 /**
@@ -14,14 +13,6 @@ import io.byterules.bootstrap.helpers.JdbcHelpers;
 public final class AuditJdbcTransactionHandler extends AbstractRuleHandler {
 
     public static final String KEY_JDBC_TX_DEPTH = "jdbc.tx.depth";
-
-    public AuditJdbcTransactionHandler() {
-        super();
-    }
-
-    public AuditJdbcTransactionHandler(RuleMetadata metadata) {
-        super(metadata);
-    }
 
     @Override
     public void onEnter(InvocationContext ctx) {

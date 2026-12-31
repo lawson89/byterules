@@ -2,6 +2,7 @@ package io.byterules.bootstrap.helpers;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URL;
@@ -296,5 +297,47 @@ class HelpersTest {
         assertEquals("", HttpHelpers.method(null));
         assertNull(HttpHelpers.header(null, "Host"));
         assertNull(HttpHelpers.queryParam(null, "q"));
+    }
+
+    public interface PublicGreeting {
+        String greet();
+    }
+
+    static class NonPublicBase {
+        public String baseOnly() {
+            return "hidden";
+        }
+    }
+
+    static class NonPublicImpl extends NonPublicBase implements PublicGreeting {
+        @Override
+        public String greet() {
+            return "hello";
+        }
+
+        public String implOnly() {
+            return "private-type";
+        }
+    }
+
+    @Test
+    void reflectHelpersFindAndInvokeOnlyPublicDeclaredMembers() {
+        Method greetMethod = ReflectHelpers.findPublicMethod(NonPublicImpl.class, "greet");
+        assertEquals(PublicGreeting.class, greetMethod.getDeclaringClass());
+        assertEquals("greet", greetMethod.getName());
+
+        assertNull(ReflectHelpers.findPublicMethod(NonPublicImpl.class, "baseOnly"));
+        assertNull(ReflectHelpers.findPublicMethod(NonPublicImpl.class, "implOnly"));
+        assertNull(ReflectHelpers.findPublicMethod(NonPublicImpl.class, "missing"));
+        assertNull(ReflectHelpers.findPublicMethod(null, "greet"));
+        assertNull(ReflectHelpers.findPublicMethod(NonPublicImpl.class, null));
+
+        NonPublicImpl target = new NonPublicImpl();
+        assertEquals("hello", ReflectHelpers.invokePublicNoArg(target, "greet"));
+        assertNull(ReflectHelpers.invokePublicNoArg(target, "baseOnly"));
+        assertNull(ReflectHelpers.invokePublicNoArg(target, "implOnly"));
+        assertNull(ReflectHelpers.invokePublicNoArg(target, "missing"));
+        assertNull(ReflectHelpers.invokePublicNoArg(null, "greet"));
+        assertNull(ReflectHelpers.invokePublicNoArg(target, null));
     }
 }

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.Collections;
 import java.util.jar.JarEntry;
+import java.util.jar.JarInputStream;
 import io.byterules.agent.TestResources;
 import io.byterules.testtargets.ShadedAgentProbeMain;
 import java.util.jar.JarFile;
@@ -104,6 +105,9 @@ class ShadedAgentJavaAgentIT {
         boolean hasUnshadedByteBuddy = false;
         boolean hasUnshadedTomlj = false;
         boolean hasRootBootstrapClass = false;
+        boolean hasRootHelperClass = false;
+        boolean embeddedHasRuleDispatcher = false;
+        boolean embeddedHasHelpers = false;
 
         String mainClass = null;
         try (JarFile jarFile = new JarFile(shadedJar.toFile())) {
@@ -113,9 +117,23 @@ class ShadedAgentJavaAgentIT {
             }
             Enumeration<JarEntry> entries = jarFile.entries();
             while (entries.hasMoreElements()) {
-                String name = entries.nextElement().getName();
+                JarEntry entry = entries.nextElement();
+                String name = entry.getName();
                 if ("META-INF/byterules-bootstrap.jar".equals(name)) {
                     hasBootstrapJar = true;
+                    try (InputStream is = jarFile.getInputStream(entry);
+                            JarInputStream bootstrapStream = new JarInputStream(is)) {
+                        JarEntry inner;
+                        while ((inner = bootstrapStream.getNextJarEntry()) != null) {
+                            String innerName = inner.getName();
+                            if ("io/byterules/bootstrap/RuleDispatcher.class".equals(innerName)) {
+                                embeddedHasRuleDispatcher = true;
+                            }
+                            if (innerName.startsWith("io/byterules/bootstrap/helpers/")) {
+                                embeddedHasHelpers = true;
+                            }
+                        }
+                    }
                 }
                 if (name.startsWith("io/byterules/shaded/")) {
                     hasShadedEntries = true;
@@ -129,10 +147,16 @@ class ShadedAgentJavaAgentIT {
                 if ("io/byterules/bootstrap/RuleDispatcher.class".equals(name)) {
                     hasRootBootstrapClass = true;
                 }
+                if ("io/byterules/bootstrap/helpers/TextHelpers.class".equals(name)) {
+                    hasRootHelperClass = true;
+                }
             }
         }
 
         assertTrue(hasBootstrapJar, "Missing META-INF/byterules-bootstrap.jar in " + shadedJar);
+        assertTrue(embeddedHasRuleDispatcher, "Missing io/byterules/bootstrap/RuleDispatcher.class in embedded bootstrap JAR");
+        assertFalse(embeddedHasHelpers, "Found io/byterules/bootstrap/helpers/ inside embedded META-INF/byterules-bootstrap.jar");
+        assertTrue(hasRootHelperClass, "Missing unshaded io/byterules/bootstrap/helpers/TextHelpers.class at shaded agent JAR root");
         assertTrue(hasShadedEntries, "Missing relocated io/byterules/shaded/ entries in " + shadedJar);
         assertFalse(hasUnshadedByteBuddy, "Found unshaded net/bytebuddy/ entries in " + shadedJar);
         assertFalse(hasUnshadedTomlj, "Found unshaded org/tomlj/ entries in " + shadedJar);

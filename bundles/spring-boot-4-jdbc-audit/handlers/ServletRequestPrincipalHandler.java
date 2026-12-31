@@ -3,7 +3,6 @@ package io.byterules.packs.springboot4jdbc;
 import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleContext;
-import io.byterules.bootstrap.RuleMetadata;
 import io.byterules.bootstrap.helpers.HttpHelpers;
 
 /**
@@ -17,14 +16,6 @@ public final class ServletRequestPrincipalHandler extends AbstractRuleHandler {
     public static final String KEY_HTTP_CLIENT_IP = "http.clientIp";
     public static final String KEY_HTTP_DEPTH = "http.depth";
     public static final String SOURCE_JAKARTA_SERVLET = "jakarta-servlet";
-
-    public ServletRequestPrincipalHandler() {
-        super();
-    }
-
-    public ServletRequestPrincipalHandler(RuleMetadata metadata) {
-        super(metadata);
-    }
 
     @Override
     public void onEnter(InvocationContext ctx) {

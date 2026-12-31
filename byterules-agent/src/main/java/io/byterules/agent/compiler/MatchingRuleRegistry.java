@@ -1,7 +1,6 @@
 package io.byterules.agent.compiler;
 
 import io.byterules.agent.config.TargetMatcherSpec;
-import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleHandler;
 import io.byterules.bootstrap.RuleRegistry;
 
@@ -104,22 +103,6 @@ public final class MatchingRuleRegistry implements RuleRegistry {
                 Collections.unmodifiableMap(safeDirect),
                 dynamic,
                 params);
-    }
-
-    @Override
-    public boolean supportsContextFreeResolution() {
-        return true;
-    }
-
-    @Override
-    public List<RuleHandler> resolveHandlers(String targetKey, InvocationContext ctx) {
-        Class<?> targetClass = null;
-        Object self = null;
-        if (ctx != null) {
-            targetClass = ctx.targetClass();
-            self = ctx.self();
-        }
-        return resolveHandlers(targetKey, targetClass, self);
     }
 
     @Override

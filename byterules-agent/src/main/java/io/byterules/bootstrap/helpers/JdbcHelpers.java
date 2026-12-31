@@ -1,7 +1,6 @@
 package io.byterules.bootstrap.helpers;
 
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -9,9 +8,8 @@ import java.util.regex.Pattern;
  * Stateless, null-tolerant JDBC and SQL inspection helpers shared between JEXL rules ({@code sql.*})
  * and Java handlers.
  *
- * <p>Uses interface-name checks and reflection instead of direct {@code java.sql.*} imports so this
- * class works safely when {@code byterules-bootstrap} is appended to the bootstrap classloader on
- * Java 9+ (where {@code java.sql} lives on the platform classloader rather than {@code java.base}).
+ * <p>Uses interface-name checks and reflection instead of direct {@code java.sql.*} imports to avoid
+ * compile-time driver coupling and allow safe inspection across classloader boundaries.
  */
 public final class JdbcHelpers {
 
@@ -88,7 +86,7 @@ public final class JdbcHelpers {
         if (connection == null || !isInstanceOfNamedType(connection.getClass(), CONNECTION_CLASS)) {
             return null;
         }
-        Method method = findPublicNoArgMethod(connection.getClass(), methodName);
+        Method method = ReflectHelpers.findPublicMethod(connection.getClass(), methodName);
         if (method == null) {
             return null;
         }
@@ -117,34 +115,6 @@ public final class JdbcHelpers {
             }
         }
         return isInstanceOfNamedType(type.getSuperclass(), targetName);
-    }
-
-    private static Method findPublicNoArgMethod(Class<?> type, String methodName) {
-        if (type == null) {
-            return null;
-        }
-        if (Modifier.isPublic(type.getModifiers())) {
-            try {
-                Method method = type.getMethod(methodName);
-                if (Modifier.isPublic(method.getModifiers())) {
-                    return method;
-                }
-            } catch (NoSuchMethodException ignored) {
-                // Fall through to supertype/interface search.
-            }
-        }
-        Method fromSuper = findPublicNoArgMethod(type.getSuperclass(), methodName);
-        if (fromSuper != null) {
-            return fromSuper;
-        }
-        Class<?>[] interfaces = type.getInterfaces();
-        for (int i = 0; i < interfaces.length; i++) {
-            Method fromInterface = findPublicNoArgMethod(interfaces[i], methodName);
-            if (fromInterface != null) {
-                return fromInterface;
-            }
-        }
-        return null;
     }
 
     private static String stripComments(String sql) {

@@ -16,7 +16,6 @@ import org.codehaus.janino.ClassLoaderIClassLoader;
 import org.codehaus.janino.Compiler;
 
 import java.io.IOException;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -236,7 +235,7 @@ public final class JavaFileRuleCompiler {
                             + " found in '" + targetFile + "'");
         }
         Class<? extends RuleHandler> selected = selectHandlerClass(candidates, targetFile, expectedBinaryName);
-        RuleHandler instance = instantiateHandler(selected, metadata, targetFile);
+        RuleHandler instance = instantiateHandler(selected, targetFile);
         return new PhaseAwareRuleHandler(instance, when, metadata);
     }
 
@@ -390,21 +389,7 @@ public final class JavaFileRuleCompiler {
 
     private static RuleHandler instantiateHandler(
             Class<? extends RuleHandler> selected,
-            RuleMetadata metadata,
             Path normalized) {
-        if (metadata != null) {
-            try {
-                Constructor<? extends RuleHandler> metaCtor = selected.getDeclaredConstructor(RuleMetadata.class);
-                return metaCtor.newInstance(metadata);
-            } catch (NoSuchMethodException ignored) {
-                // Fall back to no-arg constructor
-            } catch (ReflectiveOperationException e) {
-                throw new RuleCompilationException(
-                        "Failed to instantiate RuleHandler '" + selected.getName()
-                                + "' with RuleMetadata constructor from '" + normalized + "'",
-                        e);
-            }
-        }
         try {
             return selected.getDeclaredConstructor().newInstance();
         } catch (ReflectiveOperationException e) {

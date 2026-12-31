@@ -196,7 +196,7 @@ class InvocationContextTest {
 
         List<String> audits = new ArrayList<>();
         RuleMetadata meta = new RuleMetadata("b", "r", "BLOCK", "default");
-        AbstractRuleHandler handler = new AbstractRuleHandler(meta) {
+        AbstractRuleHandler handler = new AbstractRuleHandler() {
             @Override
             public void onEnter(InvocationContext c) {
                 audit(c, "seen:" + argStringLower(c, 0) + ":" + argLong(c, 1, 0L) + ":" + argDouble(c, 3, 0.0));
@@ -205,9 +205,10 @@ class InvocationContextTest {
                 }
             }
         };
-        assertSame(meta, handler.metadata());
+        assertNull(handler.metadata());
         InvocationContext blockCtx = new InvocationContext(
                 "sig", null, new Object[]{"User", 5, null, "15.5"}, "retVal", null, audits::add);
+        blockCtx.setCurrentRule(meta);
         assertEquals("retVal", blockCtx.returnValueAs(String.class));
         assertNull(blockCtx.returnValueAs(Integer.class));
         assertNull(blockCtx.returnValueAs(null));

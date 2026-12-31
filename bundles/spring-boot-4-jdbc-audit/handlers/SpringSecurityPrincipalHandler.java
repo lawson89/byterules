@@ -4,9 +4,8 @@ import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.RuleMetadata;
+import io.byterules.bootstrap.helpers.ReflectHelpers;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.Collection;
 
 /**
@@ -21,14 +20,6 @@ public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
     public static final String SOURCE_SPRING_SECURITY = "spring-security";
 
     private static final String CLEAR_RULE_ID = "clear-spring-security-principal";
-
-    public SpringSecurityPrincipalHandler() {
-        super();
-    }
-
-    public SpringSecurityPrincipalHandler(RuleMetadata metadata) {
-        super(metadata);
-    }
 
     @Override
     public void onEnter(InvocationContext ctx) {
@@ -85,56 +76,11 @@ public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
     }
 
     public static Object invokePublicNoArg(Object target, String methodName) {
-        if (target == null || methodName == null) {
-            return null;
-        }
-        Method method = findPublicNoArgMethod(target.getClass(), methodName);
-        if (method == null) {
-            return null;
-        }
-        try {
-            return method.invoke(target);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static Method findPublicNoArgMethod(Class<?> type, String methodName) {
-        if (type == null) {
-            return null;
-        }
-        if (Modifier.isPublic(type.getModifiers())) {
-            try {
-                Method m = type.getMethod(methodName);
-                if (Modifier.isPublic(m.getModifiers())) {
-                    return m;
-                }
-            } catch (NoSuchMethodException ignored) {
-                // Fall through to supertype/interface search.
-            }
-        }
-        Class<?> superClass = type.getSuperclass();
-        if (superClass != null && superClass != Object.class) {
-            Method found = findPublicNoArgMethod(superClass, methodName);
-            if (found != null) {
-                return found;
-            }
-        }
-        Class<?>[] interfaces = type.getInterfaces();
-        for (int i = 0; i < interfaces.length; i++) {
-            Method found = findPublicNoArgMethod(interfaces[i], methodName);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
+        return ReflectHelpers.invokePublicNoArg(target, methodName);
     }
 
     private boolean isClearInvocation(InvocationContext ctx) {
         RuleMetadata rule = ctx.rule();
-        if (rule == null) {
-            rule = metadata();
-        }
         if (rule != null && CLEAR_RULE_ID.equals(rule.getRuleId())) {
             return true;
         }

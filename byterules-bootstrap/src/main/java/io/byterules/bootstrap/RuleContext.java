@@ -125,21 +125,36 @@ public final class RuleContext implements AutoCloseable {
         return map.put(key, value);
     }
 
-    private RuleContext runWithScopeRollback(Runnable action) {
-        ensureOpen();
-        try {
-            action.run();
-        } catch (RuntimeException | Error e) {
-            if (scoped) {
-                close();
-            }
-            throw e;
+    private void rollbackIfScoped() {
+        if (scoped) {
+            close();
         }
-        return this;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T valueOrDefault(Object value, T defaultValue) {
+        if (value == null) {
+            return defaultValue;
+        }
+        return (T) value;
+    }
+
+    private static Map<String, Object> snapshotMap(Map<String, Object> map) {
+        if (map == null || map.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return Collections.unmodifiableMap(new HashMap<>(map));
     }
 
     public RuleContext with(String key, Object value) {
-        return runWithScopeRollback(() -> put(key, value));
+        ensureOpen();
+        try {
+            put(key, value);
+        } catch (RuntimeException | Error e) {
+            rollbackIfScoped();
+            throw e;
+        }
+        return this;
     }
 
     public Object get(String key) {
@@ -157,13 +172,8 @@ public final class RuleContext implements AutoCloseable {
         return castValue(key, get(key), type);
     }
 
-    @SuppressWarnings("unchecked")
     public <T> T getOrDefault(String key, T defaultValue) {
-        Object value = get(key);
-        if (value == null) {
-            return defaultValue;
-        }
-        return (T) value;
+        return valueOrDefault(get(key), defaultValue);
     }
 
     public boolean containsKey(String key) {
@@ -194,11 +204,7 @@ public final class RuleContext implements AutoCloseable {
     }
 
     public Map<String, Object> snapshot() {
-        Map<String, Object> map = THREAD_LOCAL.get();
-        if (map == null || map.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        return Collections.unmodifiableMap(new HashMap<>(map));
+        return snapshotMap(THREAD_LOCAL.get());
     }
 
     public void clear() {
@@ -216,7 +222,14 @@ public final class RuleContext implements AutoCloseable {
     }
 
     public RuleContext withUser(String user) {
-        return runWithScopeRollback(() -> setUser(user));
+        ensureOpen();
+        try {
+            setUser(user);
+        } catch (RuntimeException | Error e) {
+            rollbackIfScoped();
+            throw e;
+        }
+        return this;
     }
 
     public String getUser() {
@@ -298,13 +311,8 @@ public final class RuleContext implements AutoCloseable {
             return castValue(key, get(key), type);
         }
 
-        @SuppressWarnings("unchecked")
         public <T> T getOrDefault(String key, T defaultValue) {
-            Object value = get(key);
-            if (value == null) {
-                return defaultValue;
-            }
-            return (T) value;
+            return valueOrDefault(get(key), defaultValue);
         }
 
         public boolean containsKey(String key) {
@@ -322,10 +330,7 @@ public final class RuleContext implements AutoCloseable {
         }
 
         public Map<String, Object> snapshot() {
-            if (store.isEmpty()) {
-                return Collections.emptyMap();
-            }
-            return Collections.unmodifiableMap(new HashMap<>(store));
+            return snapshotMap(store);
         }
 
         public void clear() {

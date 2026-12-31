@@ -2,7 +2,6 @@ package io.byterules.bootstrap.helpers;
 
 import java.io.UnsupportedEncodingException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -291,36 +290,12 @@ public final class HttpHelpers {
 
         private static Method findFirstPublicMethod(Class<?> type, String[] names, Class<?>... paramTypes) {
             for (String name : names) {
-                Method found = findPublicMethod(type, name, paramTypes);
+                Method found = ReflectHelpers.findPublicMethod(type, name, paramTypes);
                 if (found != null) {
                     return found;
                 }
             }
             return null;
-        }
-
-        private static Method findPublicMethod(Class<?> type, String name, Class<?>... paramTypes) {
-            if (type == null || type == Object.class) {
-                return null;
-            }
-            if (Modifier.isPublic(type.getModifiers())) {
-                try {
-                    Method m = type.getMethod(name, paramTypes);
-                    if (Modifier.isPublic(m.getModifiers())
-                            && Modifier.isPublic(m.getDeclaringClass().getModifiers())) {
-                        return m;
-                    }
-                } catch (NoSuchMethodException ignored) {
-                    // Search interfaces and superclass
-                }
-            }
-            for (Class<?> iface : type.getInterfaces()) {
-                Method fromIface = findPublicMethod(iface, name, paramTypes);
-                if (fromIface != null) {
-                    return fromIface;
-                }
-            }
-            return findPublicMethod(type.getSuperclass(), name, paramTypes);
         }
     }
 }

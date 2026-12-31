@@ -36,7 +36,7 @@ class RuleDispatcherTest {
     }
 
     private static RuleRegistry mapRegistry(Map<String, List<RuleHandler>> map) {
-        return (targetKey, ctx) -> map.getOrDefault(targetKey, Collections.emptyList());
+        return (targetKey, targetClass, self) -> map.getOrDefault(targetKey, Collections.emptyList());
     }
 
     @Test
@@ -366,58 +366,6 @@ class RuleDispatcherTest {
     }
 
     @Test
-    void compositeAuditSinkForwardsInOrderFiltersNullsAndIsolatesRuntimeExceptions() {
-        List<String> calls = new ArrayList<>();
-        AuditSink first = new AuditSink() {
-            @Override
-            public void audit(String message) {
-                calls.add("first-msg:" + message);
-            }
-
-            @Override
-            public void audit(AuditEvent event) {
-                calls.add("first-evt:" + event.getMessage());
-            }
-        };
-        AuditSink throwing = new AuditSink() {
-            @Override
-            public void audit(String message) {
-                throw new IllegalStateException("sink boom");
-            }
-
-            @Override
-            public void audit(AuditEvent event) {
-                throw new IllegalStateException("event boom");
-            }
-        };
-        AuditSink third = new AuditSink() {
-            @Override
-            public void audit(String message) {
-                calls.add("third-msg:" + message);
-            }
-
-            @Override
-            public void audit(AuditEvent event) {
-                calls.add("third-evt:" + event.getMessage());
-            }
-        };
-
-        CompositeAuditSink composite = new CompositeAuditSink(null, first, throwing, null, third);
-        assertEquals(3, composite.getSinks().size());
-
-        composite.audit("hello");
-        AuditEvent evt = new AuditEvent(
-                java.time.Instant.now(), "b1", "r1", RuleMetadata.ACTION_AUDIT, "sig()", "alice", "evt-msg");
-        composite.audit(evt);
-
-        assertEquals(4, calls.size());
-        assertEquals("first-msg:hello", calls.get(0));
-        assertEquals("third-msg:hello", calls.get(1));
-        assertEquals("first-evt:evt-msg", calls.get(2));
-        assertEquals("third-evt:evt-msg", calls.get(3));
-    }
-
-    @Test
     void secondaryAuditListenersCoexistWithPrimarySinkAndDoNotBreakBlock() throws Throwable {
         List<AuditEvent> primaryEvents = new ArrayList<>();
         List<AuditEvent> secondaryEvents = new ArrayList<>();
@@ -584,42 +532,25 @@ class RuleDispatcherTest {
     }
 
     @Test
-    void contextFreeRegistrySkipsInvocationContextWhenEmptyWhileLegacyRegistryStillReceivesContext() throws Throwable {
-        AtomicInteger contextFreeCalls = new AtomicInteger(0);
-        AtomicInteger legacyCalls = new AtomicInteger(0);
-        RuleRegistry contextFreeEmpty = new RuleRegistry() {
-            @Override
-            public List<RuleHandler> resolveHandlers(String targetKey, InvocationContext ctx) {
-                legacyCalls.incrementAndGet();
-                return Collections.emptyList();
-            }
+    void registryResolvesWithTargetClassAndSelfAndShortCircuitsWhenEmpty() throws Throwable {
+        AtomicInteger calls = new AtomicInteger(0);
+        Object targetSelf = new Object();
 
-            @Override
-            public boolean supportsContextFreeResolution() {
-                return true;
-            }
-
-            @Override
-            public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass, Object self) {
-                contextFreeCalls.incrementAndGet();
-                return Collections.emptyList();
-            }
-        };
-
-        RuleDispatcher.setRegistry(contextFreeEmpty);
-        Object unchanged = RuleDispatcher.onExit("missing", String.class, "missing()", null, new Object[0], "val", null);
-        assertEquals("val", unchanged);
-        assertEquals(1, contextFreeCalls.get());
-        assertEquals(0, legacyCalls.get());
-
-        // Legacy 2-arg RuleRegistry lambda continues to receive InvocationContext
-        RuleDispatcher.setRegistry((targetKey, ctx) -> {
-            assertEquals("legacy()", ctx.signature());
-            assertSame(String.class, ctx.targetClass());
-            legacyCalls.incrementAndGet();
+        RuleDispatcher.setRegistry((targetKey, targetClass, self) -> {
+            assertEquals("missing", targetKey);
+            assertSame(String.class, targetClass);
+            assertSame(targetSelf, self);
+            calls.incrementAndGet();
             return Collections.emptyList();
         });
-        assertEquals("val2", RuleDispatcher.onExit("legacy", String.class, "legacy()", null, new Object[0], "val2", null));
-        assertEquals(1, legacyCalls.get());
+        assertEquals("val", RuleDispatcher.onExit("missing", String.class, "missing()", targetSelf, new Object[0], "val", null));
+        assertEquals(1, calls.get());
+
+        RuleDispatcher.setRegistry((targetKey, targetClass, self) -> {
+            calls.incrementAndGet();
+            return null;
+        });
+        assertEquals("val2", RuleDispatcher.onExit("missing", String.class, "missing()", targetSelf, new Object[0], "val2", null));
+        assertEquals(2, calls.get());
     }
 }

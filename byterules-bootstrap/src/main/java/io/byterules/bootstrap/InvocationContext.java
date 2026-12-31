@@ -165,18 +165,15 @@ public final class InvocationContext {
         if (value instanceof Number) {
             return ((Number) value).longValue();
         }
-        if (value instanceof CharSequence) {
-            String trimmed = value.toString().trim();
-            if (trimmed.isEmpty()) {
-                return defaultValue;
-            }
-            try {
-                return Long.parseLong(trimmed);
-            } catch (NumberFormatException ignored) {
-                return defaultValue;
-            }
+        String trimmed = trimmedCharSequenceArg(value);
+        if (trimmed == null) {
+            return defaultValue;
         }
-        return defaultValue;
+        try {
+            return Long.parseLong(trimmed);
+        } catch (NumberFormatException ignored) {
+            return defaultValue;
+        }
     }
 
     public double argDouble(int index, double defaultValue) {
@@ -187,18 +184,26 @@ public final class InvocationContext {
         if (value instanceof Number) {
             return ((Number) value).doubleValue();
         }
-        if (value instanceof CharSequence) {
-            String trimmed = value.toString().trim();
-            if (trimmed.isEmpty()) {
-                return defaultValue;
-            }
-            try {
-                return Double.parseDouble(trimmed);
-            } catch (NumberFormatException ignored) {
-                return defaultValue;
-            }
+        String trimmed = trimmedCharSequenceArg(value);
+        if (trimmed == null) {
+            return defaultValue;
         }
-        return defaultValue;
+        try {
+            return Double.parseDouble(trimmed);
+        } catch (NumberFormatException ignored) {
+            return defaultValue;
+        }
+    }
+
+    private static String trimmedCharSequenceArg(Object value) {
+        if (!(value instanceof CharSequence)) {
+            return null;
+        }
+        String trimmed = value.toString().trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed;
     }
 
     public Object returnValue() {

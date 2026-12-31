@@ -6,19 +6,7 @@ package io.byterules.bootstrap;
  */
 public abstract class AbstractRuleHandler implements RuleHandler {
 
-    private final RuleMetadata metadata;
-
     protected AbstractRuleHandler() {
-        this(null);
-    }
-
-    protected AbstractRuleHandler(RuleMetadata metadata) {
-        this.metadata = metadata;
-    }
-
-    @Override
-    public RuleMetadata metadata() {
-        return metadata;
     }
 
     protected Object argOrNull(InvocationContext ctx, int index) {
