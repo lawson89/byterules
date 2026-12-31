@@ -178,8 +178,7 @@ class StarterBundlesValidationTest {
                 null);
         List<RuleHandler> resolvedHandlers = ruleSet.getRegistry().resolveHandlers(
                 "io.byterules.demo.service.CustomerService#getCustomerProfile(java.lang.String)",
-                CustomerService.class,
-                customerService);
+                CustomerService.class);
         assertEquals(1, resolvedHandlers.size());
         assertEquals("io.byterules.demo.app-policies:redact-pii-on-exit", resolvedHandlers.get(0).metadata().getQualifiedId());
         RuleDispatcher.invokeExit(resolvedHandlers.get(0), exitCtx);

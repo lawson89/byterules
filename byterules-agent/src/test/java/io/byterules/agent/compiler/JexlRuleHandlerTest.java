@@ -42,7 +42,7 @@ class JexlRuleHandlerTest {
     @Test
     void evaluatesLogBlockAndInjectActionsWithBoundVariables() throws Throwable {
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.Pay"), null, null, null, "pay");
+                Collections.singletonList("com.example.Pay"), null, "pay");
 
         List<String> audits = new ArrayList<>();
 
@@ -121,7 +121,7 @@ class JexlRuleHandlerTest {
                 tempDir.resolve("check.jexl"));
 
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.Calc"), null, null, null, "sum");
+                Collections.singletonList("com.example.Calc"), null, "sum");
         RuleDefinition rule = new RuleDefinition(
                 "test-bundle",
                 "script-rule",
@@ -155,7 +155,7 @@ class JexlRuleHandlerTest {
     })
     void blocksDangerousJdkCallsViaRestrictedPermissions(String expr) {
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.Sec"), null, null, null, "test");
+                Collections.singletonList("com.example.Sec"), null, "test");
         RuleDefinition captureRule = new RuleDefinition(
                 "test-bundle",
                 "sec-capture",
@@ -183,7 +183,7 @@ class JexlRuleHandlerTest {
     @Test
     void verifiesJexlArithmeticTruthiness() throws Throwable {
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.Truth"), null, null, null, "check");
+                Collections.singletonList("com.example.Truth"), null, "check");
         List<String> audits = new ArrayList<>();
 
         String[] falsyExprs = { "null", "false", "0", "0.0", "''", "'   '" };
@@ -229,7 +229,7 @@ class JexlRuleHandlerTest {
     @Test
     void supportsCustomStringReturnMessageForAuditAndBlock(@TempDir Path tempDir) throws Throwable {
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.Sql"), null, null, null, "query");
+                Collections.singletonList("com.example.Sql"), null, "query");
         Path scriptFile = TestResources.copyTo(
                 "fixtures/compiler/jexl/custom-audit.jexl",
                 tempDir.resolve("custom-audit.jexl"));
@@ -301,7 +301,7 @@ class JexlRuleHandlerTest {
     @Test
     void reportsCompilationErrorOnInvalidSyntaxOrMissingScript(@TempDir Path tempDir) {
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, null, null, "run");
+                Collections.singletonList("com.example.App"), null, "run");
 
         RuleDefinition badExpr = new RuleDefinition(
                 "test-bundle",
@@ -331,7 +331,7 @@ class JexlRuleHandlerTest {
     @Test
     void exposesArgShortcutsAndSharedHelpersInJexl() throws Throwable {
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.Gateway"), null, null, null, "call");
+                Collections.singletonList("com.example.Gateway"), null, "call");
         List<String> audits = new ArrayList<>();
 
         RuleDefinition helperRule = new RuleDefinition(
@@ -375,7 +375,7 @@ class JexlRuleHandlerTest {
     @Test
     void exposesGlobalContextAndAutoReturnsOnExitInject(@TempDir Path tempDir) throws Throwable {
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, null, null, "op");
+                Collections.singletonList("com.example.App"), null, "op");
 
         // 1. globalContext access
         Path globalScript = tempDir.resolve("global.jexl");
@@ -439,7 +439,7 @@ class JexlRuleHandlerTest {
     @Test
     void emitsInjectAuditEventsOnExitOverridesAndFailsStrictOnTypos(@TempDir Path tempDir) throws Throwable {
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, null, null, "op");
+                Collections.singletonList("com.example.App"), null, "op");
         List<String> audits = new ArrayList<>();
 
         // Auto-return override emits INJECT audit event

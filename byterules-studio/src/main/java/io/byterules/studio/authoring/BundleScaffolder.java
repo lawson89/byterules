@@ -234,7 +234,7 @@ public final class BundleScaffolder {
         }
         List<String> targetValues = cleanNonBlankList(request.getTargetValues());
         if (targetValues.isEmpty()) {
-            throw new IllegalArgumentException("At least one target class, supertype, or class_regex value is required.");
+            throw new IllegalArgumentException("At least one target class or supertype value is required.");
         }
         if (targetKind != NewRuleRequest.TargetKind.CLASSES && targetValues.size() > 1) {
             throw new IllegalArgumentException(targetKind.name() + " requires a single value.");
@@ -245,6 +245,12 @@ public final class BundleScaffolder {
             throw new IllegalArgumentException("At least one target method name is required.");
         }
         List<String> params = cleanNonBlankList(request.getParams());
+        for (String paramType : params) {
+            if ("*".equals(paramType)) {
+                throw new IllegalArgumentException(
+                        "Wildcard '*' is not supported in params; specify exact erased Java parameter types.");
+            }
+        }
 
         HandlerSourceType sourceType = request.getHandlerSourceType();
         if (sourceType == null) {
@@ -472,10 +478,8 @@ public final class BundleScaffolder {
                 } else {
                     updated.append("classes = ").append(formatTomlArray(targetValues)).append("\n");
                 }
-            } else if (targetKind == NewRuleRequest.TargetKind.SUPERTYPE) {
-                updated.append("supertype = ").append(quoteTomlString(targetValues.get(0))).append("\n");
             } else {
-                updated.append("class_regex = ").append(quoteTomlString(targetValues.get(0))).append("\n");
+                updated.append("supertype = ").append(quoteTomlString(targetValues.get(0))).append("\n");
             }
             if (methods.size() == 1) {
                 updated.append("method = ").append(quoteTomlString(methods.get(0))).append("\n");

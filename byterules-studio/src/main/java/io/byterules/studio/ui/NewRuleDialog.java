@@ -174,9 +174,8 @@ public final class NewRuleDialog extends JDialog {
                 null,
                 "<html>Choose how ByteRules selects target classes:<br>"
                         + "<b>CLASSES</b>: Exact class name(s).<br>"
-                        + "<b>SUPERTYPE</b>: Subtypes/implementations of a base class or interface.<br>"
-                        + "<b>CLASS_REGEX</b>: Regular expression matching FQCN.</html>");
-        DialogFormHelper.addRow(form, gbc, row++, "Target Class(es) / Regex:", targetValuesField);
+                        + "<b>SUPERTYPE</b>: Subtypes/implementations of a base class or interface.</html>");
+        DialogFormHelper.addRow(form, gbc, row++, "Target Class(es) / Supertype:", targetValuesField);
         gbc.gridx = 1;
         gbc.gridy = row++;
         gbc.weightx = 1.0;
@@ -346,18 +345,12 @@ public final class NewRuleDialog extends JDialog {
         if (kind == NewRuleRequest.TargetKind.SUPERTYPE) {
             return "java.sql.Statement";
         }
-        if (kind == NewRuleRequest.TargetKind.CLASS_REGEX) {
-            return "com\\.acme\\..*Service";
-        }
         return "java.lang.ProcessBuilder, com.acme.SampleService";
     }
 
     static String targetHintForKind(NewRuleRequest.TargetKind kind) {
         if (kind == NewRuleRequest.TargetKind.SUPERTYPE) {
             return "Matches any class extending or implementing this interface/base class.";
-        }
-        if (kind == NewRuleRequest.TargetKind.CLASS_REGEX) {
-            return "Java regex matched against the fully qualified class name (FQCN).";
         }
         return "Comma-separated exact fully qualified class names.";
     }

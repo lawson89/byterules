@@ -3,20 +3,20 @@ package io.byterules.agent.compiler;
 import io.byterules.agent.TestResources;
 import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.BundleSet;
-import io.byterules.agent.config.RuleBundle;
-import io.byterules.bootstrap.InvocationContext;
-import io.byterules.bootstrap.RuleDispatcher;
-import io.byterules.bootstrap.RuleHandler;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.RuleAction;
+import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleMode;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
+import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleDispatcher;
+import io.byterules.bootstrap.RuleHandler;
 import org.codehaus.janino.SimpleCompiler;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -59,7 +59,7 @@ class MatchingRuleRegistryTest {
     }
 
     @Test
-    void resolvesExactSupertypeAndRegexInDeterministicOrder(@TempDir Path tempDir) throws Exception {
+    void resolvesExactSupertypeAndOverloadInDeterministicOrder(@TempDir Path tempDir) throws Exception {
         String toml = TestResources.readString("fixtures/compiler/registry/bundle.toml");
 
         BundleLoader loader = new BundleLoader();
@@ -79,16 +79,15 @@ class MatchingRuleRegistryTest {
                 null,
                 audits::add);
 
+        String matchingKey = OrderService.class.getName() + "#execute(java.lang.String)";
         List<RuleHandler> resolved = ruleSet.getRegistry().resolveHandlers(
-                OrderService.class.getName() + "#execute",
-                OrderService.class,
-                instance);
+                matchingKey,
+                OrderService.class);
         assertEquals(3, resolved.size());
 
         List<RuleHandler> cached = ruleSet.getRegistry().resolveHandlers(
-                OrderService.class.getName() + "#execute",
-                OrderService.class,
-                instance);
+                matchingKey,
+                OrderService.class);
         assertEquals(3, cached.size());
 
         for (RuleHandler handler : resolved) {
@@ -101,7 +100,12 @@ class MatchingRuleRegistryTest {
         assertEquals(3, audits.size());
         assertTrue(audits.get(0).endsWith("] exact"));
         assertTrue(audits.get(1).endsWith("] supertype"));
-        assertTrue(audits.get(2).endsWith("] regex"));
+        assertTrue(audits.get(2).endsWith("] overload"));
+
+        List<RuleHandler> otherOverload = ruleSet.getRegistry().resolveHandlers(
+                OrderService.class.getName() + "#execute(int)",
+                OrderService.class);
+        assertEquals(2, otherOverload.size());
     }
 
     @Test
@@ -116,14 +120,14 @@ class MatchingRuleRegistryTest {
     void matchesOverloadsStaticTargetClassAndIsolatesClassLoaders() throws Exception {
         TargetMatcherSpec oneArg = new TargetMatcherSpec(
                 Collections.singletonList(BaseService.class.getName()),
-                null, null, null, "execute", Collections.singletonList("java.lang.String"));
-        TargetMatcherSpec twoArgWildcard = new TargetMatcherSpec(
+                null, "execute", Collections.singletonList("java.lang.String"));
+        TargetMatcherSpec twoArgExact = new TargetMatcherSpec(
                 Collections.singletonList(BaseService.class.getName()),
-                null, null, null, "execute", Arrays.asList("java.lang.String", "*"));
+                null, "execute", Arrays.asList("java.lang.String", "int"));
         TargetMatcherSpec supertypeStatic = new TargetMatcherSpec(
                 Collections.emptyList(),
                 ServiceContract.class.getName(),
-                null, null, "staticOp", null);
+                "staticOp", null);
 
         List<CompiledRule> compiled = new ArrayList<>();
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
@@ -137,7 +141,7 @@ class MatchingRuleRegistryTest {
                 "b", "r1", true, oneArg, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                 HandlerSource.jexlExpr("true")), h1));
         compiled.add(new CompiledRule(meta, new RuleDefinition(
-                "b", "r2", true, twoArgWildcard, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                "b", "r2", true, twoArgExact, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                 HandlerSource.jexlExpr("true")), h2));
         compiled.add(new CompiledRule(meta, new RuleDefinition(
                 "b", "r3", true, supertypeStatic, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
@@ -146,21 +150,22 @@ class MatchingRuleRegistryTest {
         MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(compiled);
 
         List<RuleHandler> staticMatched = registry.resolveHandlers(
-                OrderService.class.getName() + "#staticOp()", OrderService.class, null);
+                OrderService.class.getName() + "#staticOp()", OrderService.class);
         assertEquals(Collections.singletonList(hStatic), staticMatched);
 
-        BaseService baseService = new BaseService();
         List<RuleHandler> oneArgMatched = registry.resolveHandlers(
                 BaseService.class.getName() + "#execute(java.lang.String)",
-                BaseService.class,
-                baseService);
+                BaseService.class);
         assertEquals(Collections.singletonList(h1), oneArgMatched);
 
         List<RuleHandler> twoArgMatched = registry.resolveHandlers(
                 BaseService.class.getName() + "#execute(java.lang.String,int)",
-                BaseService.class,
-                baseService);
+                BaseService.class);
         assertEquals(Collections.singletonList(h2), twoArgMatched);
+
+        assertTrue(registry.resolveHandlers(
+                BaseService.class.getName() + "#execute(java.lang.String,long)",
+                BaseService.class).isEmpty());
 
         // Multi-ClassLoader isolation: same class name 'dynamic.SameNameTarget' in two ClassLoaders
         SimpleCompiler c1 = new SimpleCompiler();
@@ -177,19 +182,19 @@ class MatchingRuleRegistryTest {
                 "package dynamic; public class SameNameTarget { public static void staticOp() {} }");
         Class<?> clsWithoutSupertype = c2.getClassLoader().loadClass("dynamic.SameNameTarget");
 
-        assertEquals(1, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithSupertype, null).size());
-        assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithoutSupertype, null).size());
+        assertEquals(1, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithSupertype).size());
+        assertEquals(0, registry.resolveHandlers("dynamic.SameNameTarget#staticOp()", clsWithoutSupertype).size());
     }
 
     @Test
     void resolvesMultiMethodTargetsViaDirectAndDynamicPaths() {
         TargetMatcherSpec directMulti = new TargetMatcherSpec(
                 Collections.singletonList(BaseService.class.getName()),
-                null, null, null, Arrays.asList("execute", "query", "update"), null);
+                null, Arrays.asList("execute", "query", "update"), null);
         TargetMatcherSpec supertypeMulti = new TargetMatcherSpec(
                 Collections.emptyList(),
                 ServiceContract.class.getName(),
-                null, null, Arrays.asList("execute", "update"), null);
+                Arrays.asList("execute", "update"), null);
 
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "b", "B", "1.0.0", null, null, null, null, null, null, null, null, null, null,
@@ -205,58 +210,64 @@ class MatchingRuleRegistryTest {
                         "b", "r2", true, supertypeMulti, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                         HandlerSource.jexlExpr("true")), hSuper)));
 
-        BaseService baseService = new BaseService();
         assertEquals(Arrays.asList(hDirect, hSuper),
-                registry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
+                registry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class));
         assertEquals(Collections.singletonList(hDirect),
-                registry.resolveHandlers(BaseService.class.getName() + "#query", BaseService.class, baseService));
+                registry.resolveHandlers(BaseService.class.getName() + "#query", BaseService.class));
         assertEquals(Arrays.asList(hDirect, hSuper),
-                registry.resolveHandlers(BaseService.class.getName() + "#update", BaseService.class, baseService));
-        assertTrue(registry.resolveHandlers(BaseService.class.getName() + "#other", BaseService.class, baseService).isEmpty());
+                registry.resolveHandlers(BaseService.class.getName() + "#update", BaseService.class));
+        assertTrue(registry.resolveHandlers(BaseService.class.getName() + "#other", BaseService.class).isEmpty());
     }
 
     @Test
-    void resolvesAndCachesParamsOnlyRulesWithoutDynamicMatchers() {
+    void resolvesAndCachesParamsOnlyRulesWithoutSupertypeMatchers() {
         String missingClassName = "com.example.doesnotexist.MissingOverloadTarget";
+        TargetMatcherSpec zeroArg = new TargetMatcherSpec(
+                Collections.singletonList(missingClassName),
+                null, "execute", Collections.emptyList());
         TargetMatcherSpec oneArg = new TargetMatcherSpec(
                 Collections.singletonList(missingClassName),
-                null, null, null, "execute", Collections.singletonList("java.lang.String"));
-        TargetMatcherSpec twoArgWildcard = new TargetMatcherSpec(
+                null, "execute", Collections.singletonList("java.lang.String"));
+        TargetMatcherSpec twoArgExact = new TargetMatcherSpec(
                 Collections.singletonList(missingClassName),
-                null, null, null, "execute", Arrays.asList("java.lang.String", "*"));
+                null, "execute", Arrays.asList("java.lang.String", "int"));
 
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "params-only", "ParamsOnly", "1.0.0", null, null, null, null, null, null, null, null, null, null,
                 true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
+        RuleHandler h0 = new RuleHandler() {};
         RuleHandler h1 = new RuleHandler() {};
         RuleHandler h2 = new RuleHandler() {};
 
         MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(Arrays.asList(
                 new CompiledRule(meta, new RuleDefinition(
+                        "params-only", "r0", true, zeroArg, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), h0),
+                new CompiledRule(meta, new RuleDefinition(
                         "params-only", "r1", true, oneArg, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                         HandlerSource.jexlExpr("true")), h1),
                 new CompiledRule(meta, new RuleDefinition(
-                        "params-only", "r2", true, twoArgWildcard, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        "params-only", "r2", true, twoArgExact, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                         HandlerSource.jexlExpr("true")), h2)));
 
+        String zeroArgKey = missingClassName + "#execute()";
         String oneArgKey = missingClassName + "#execute(java.lang.String)";
         String twoArgKey = missingClassName + "#execute(java.lang.String,int)";
         String nonMatchingIntKey = missingClassName + "#execute(int)";
-        String nonMatchingNoArgKey = missingClassName + "#execute()";
+        String nonMatchingLongKey = missingClassName + "#execute(java.lang.String,long)";
 
-        List<RuleHandler> firstOneArg = registry.resolveHandlers(oneArgKey, null, null);
-        List<RuleHandler> cachedOneArg = registry.resolveHandlers(oneArgKey, null, null);
-        assertEquals(Collections.singletonList(h1), firstOneArg);
-        assertEquals(Collections.singletonList(h1), cachedOneArg);
+        assertEquals(Collections.singletonList(h0), registry.resolveHandlers(zeroArgKey, null));
+        assertEquals(Collections.singletonList(h0), registry.resolveHandlers(zeroArgKey, null));
 
-        List<RuleHandler> firstTwoArg = registry.resolveHandlers(twoArgKey, null, null);
-        List<RuleHandler> cachedTwoArg = registry.resolveHandlers(twoArgKey, null, null);
-        assertEquals(Collections.singletonList(h2), firstTwoArg);
-        assertEquals(Collections.singletonList(h2), cachedTwoArg);
+        assertEquals(Collections.singletonList(h1), registry.resolveHandlers(oneArgKey, null));
+        assertEquals(Collections.singletonList(h1), registry.resolveHandlers(oneArgKey, null));
 
-        assertTrue(registry.resolveHandlers(nonMatchingIntKey, null, null).isEmpty());
-        assertTrue(registry.resolveHandlers(nonMatchingIntKey, null, null).isEmpty());
-        assertTrue(registry.resolveHandlers(nonMatchingNoArgKey, null, null).isEmpty());
+        assertEquals(Collections.singletonList(h2), registry.resolveHandlers(twoArgKey, null));
+        assertEquals(Collections.singletonList(h2), registry.resolveHandlers(twoArgKey, null));
+
+        assertTrue(registry.resolveHandlers(nonMatchingIntKey, null).isEmpty());
+        assertTrue(registry.resolveHandlers(nonMatchingIntKey, null).isEmpty());
+        assertTrue(registry.resolveHandlers(nonMatchingLongKey, null).isEmpty());
     }
 
     @Test
@@ -280,11 +291,10 @@ class MatchingRuleRegistryTest {
         assertTrue(collected);
 
         // Reloading with a new registry on the same target class resolves cleanly
-        BaseService baseService = new BaseService();
         TargetMatcherSpec supertypeTarget = new TargetMatcherSpec(
                 Collections.emptyList(),
                 ServiceContract.class.getName(),
-                null, null, "execute", null);
+                "execute", null);
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "b2", "B2", "2.0.0", null, null, null, null, null, null, null, null, null, null,
                 true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
@@ -294,7 +304,7 @@ class MatchingRuleRegistryTest {
                         "b2", "r2", true, supertypeTarget, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                         HandlerSource.jexlExpr("true")), latestHandler)));
         assertEquals(Collections.singletonList(latestHandler),
-                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
+                latestRegistry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class));
     }
 
     private WeakReference<?>[] createAndResolveDynamicRegistry() throws Exception {
@@ -310,7 +320,7 @@ class MatchingRuleRegistryTest {
         TargetMatcherSpec supertypeTarget = new TargetMatcherSpec(
                 Collections.emptyList(),
                 ServiceContract.class.getName(),
-                null, null, "execute", null);
+                "execute", null);
         io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
                 "b1", "B1", "1.0.0", null, null, null, null, null, null, null, null, null, null,
                 true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
@@ -318,9 +328,8 @@ class MatchingRuleRegistryTest {
                 new CompiledRule(meta, new RuleDefinition(
                         "b1", "r1", true, supertypeTarget, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
                         HandlerSource.jexlExpr("true")), handler)));
-        BaseService baseService = new BaseService();
         assertEquals(Collections.singletonList(handler),
-                registry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class, baseService));
+                registry.resolveHandlers(BaseService.class.getName() + "#execute", BaseService.class));
         return new WeakReference<?>[]{new WeakReference<>(registry), new WeakReference<>(handlerClassLoader)};
     }
 
@@ -331,14 +340,14 @@ class MatchingRuleRegistryTest {
                 true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
 
         TargetMatcherSpec childOnly = new TargetMatcherSpec(
-                Collections.singletonList(ChildTarget.class.getName()), null, null, null, "execute");
+                Collections.singletonList(ChildTarget.class.getName()), null, "execute");
         TargetMatcherSpec parentOnly = new TargetMatcherSpec(
-                Collections.singletonList(ParentTarget.class.getName()), null, null, null, "execute");
+                Collections.singletonList(ParentTarget.class.getName()), null, "execute");
         TargetMatcherSpec contractSuper = new TargetMatcherSpec(
-                Collections.emptyList(), ServiceContract.class.getName(), null, null, "execute");
+                Collections.emptyList(), ServiceContract.class.getName(), "execute");
         TargetMatcherSpec unrelatedParams = new TargetMatcherSpec(
                 Collections.singletonList("com.example.Unrelated"),
-                null, null, null, "other", Collections.singletonList("int"));
+                null, "other", Collections.singletonList("int"));
 
         RuleHandler hChild = new RuleHandler() {};
         RuleHandler hParent = new RuleHandler() {};
@@ -365,12 +374,11 @@ class MatchingRuleRegistryTest {
                         HandlerSource.jexlExpr("true")), hUnrelated));
         MatchingRuleRegistry slowRegistry = MatchingRuleRegistry.fromCompiledRules(slowRules);
 
-        ChildTarget childInstance = new ChildTarget();
         String inheritedTargetKey = ParentTarget.class.getName() + "#execute";
 
         assertEquals(Collections.singletonList(hParent),
-                fastRegistry.resolveHandlers(inheritedTargetKey, ParentTarget.class, childInstance));
+                fastRegistry.resolveHandlers(inheritedTargetKey, ParentTarget.class));
         assertEquals(Arrays.asList(hParent, hSuper),
-                slowRegistry.resolveHandlers(inheritedTargetKey, ParentTarget.class, childInstance));
+                slowRegistry.resolveHandlers(inheritedTargetKey, ParentTarget.class));
     }
 }

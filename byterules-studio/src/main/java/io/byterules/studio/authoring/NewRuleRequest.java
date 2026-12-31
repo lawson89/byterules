@@ -17,8 +17,7 @@ public final class NewRuleRequest {
 
     public enum TargetKind {
         CLASSES,
-        SUPERTYPE,
-        CLASS_REGEX
+        SUPERTYPE
     }
 
     private final Path bundleDirectory;

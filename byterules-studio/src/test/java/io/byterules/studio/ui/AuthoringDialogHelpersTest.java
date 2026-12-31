@@ -39,10 +39,8 @@ class AuthoringDialogHelpersTest {
     void providesDynamicTargetAndHandlerHints() {
         assertTrue(NewRuleDialog.targetPlaceholderForKind(NewRuleRequest.TargetKind.CLASSES).contains("ProcessBuilder"));
         assertTrue(NewRuleDialog.targetPlaceholderForKind(NewRuleRequest.TargetKind.SUPERTYPE).contains("Statement"));
-        assertTrue(NewRuleDialog.targetPlaceholderForKind(NewRuleRequest.TargetKind.CLASS_REGEX).contains("Service"));
 
         assertTrue(NewRuleDialog.targetHintForKind(NewRuleRequest.TargetKind.SUPERTYPE).contains("implementing"));
-        assertTrue(NewRuleDialog.targetHintForKind(NewRuleRequest.TargetKind.CLASS_REGEX).contains("regex"));
         assertTrue(NewRuleDialog.targetHintForKind(NewRuleRequest.TargetKind.CLASSES).contains("exact"));
 
         assertTrue(NewRuleDialog.handlerHintForType(HandlerSourceType.JEXL_EXPR).contains("Inline"));

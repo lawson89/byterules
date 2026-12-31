@@ -37,7 +37,7 @@ class RuleDispatcherTest {
     }
 
     private static RuleRegistry mapRegistry(Map<String, List<RuleHandler>> map) {
-        return (targetKey, targetClass, self) -> map.getOrDefault(targetKey, Collections.emptyList());
+        return (targetKey, targetClass) -> map.getOrDefault(targetKey, Collections.emptyList());
     }
 
     @Test
@@ -536,21 +536,20 @@ class RuleDispatcherTest {
     }
 
     @Test
-    void registryResolvesWithTargetClassAndSelfAndShortCircuitsWhenEmpty() throws Throwable {
+    void registryResolvesWithTargetClassAndShortCircuitsWhenEmpty() throws Throwable {
         AtomicInteger calls = new AtomicInteger(0);
         Object targetSelf = new Object();
 
-        RuleDispatcher.setRegistry((targetKey, targetClass, self) -> {
+        RuleDispatcher.setRegistry((targetKey, targetClass) -> {
             assertEquals("missing", targetKey);
             assertSame(String.class, targetClass);
-            assertSame(targetSelf, self);
             calls.incrementAndGet();
             return Collections.emptyList();
         });
         assertEquals("val", RuleDispatcher.onExit("missing", String.class, "missing()", targetSelf, new Object[0], "val", null));
         assertEquals(1, calls.get());
 
-        RuleDispatcher.setRegistry((targetKey, targetClass, self) -> {
+        RuleDispatcher.setRegistry((targetKey, targetClass) -> {
             calls.incrementAndGet();
             return null;
         });

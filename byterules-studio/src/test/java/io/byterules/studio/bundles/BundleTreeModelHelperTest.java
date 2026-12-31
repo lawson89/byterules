@@ -55,8 +55,6 @@ class BundleTreeModelHelperTest {
                 new TargetMatcherSpec(
                         Collections.singletonList("java.lang.ProcessBuilder"),
                         null,
-                        null,
-                        null,
                         Collections.singletonList("start"),
                         Collections.<String>emptyList()),
                 RuleWhen.ENTRY,

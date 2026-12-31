@@ -33,9 +33,10 @@ message = 'Audited SQL'
 expr = 'args[0] != null'
 
 [[rules]]
-id = 'regex-rule'
-class_regex = 'com\.example\..*Service'
+id = 'exact-params-rule'
+class = 'com.example.PaymentService'
 method = 'transfer'
+params = ['java.lang.String', 'double']
 when = 'BOTH'
 action = 'INJECT'
 script = 'scripts/check.jexl'

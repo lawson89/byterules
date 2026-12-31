@@ -17,8 +17,8 @@ when = 'EXIT'
 handler = 'handlers/OverrideReturnHandler.java'
 
 [[rules]]
-id = 'block-static-regex'
-class_regex = '.*\$AuditSampleTarget$'
+id = 'block-static-greet'
+class = 'io.byterules.testtargets.TestTargets$AuditSampleTarget'
 method = 'greet'
 action = 'BLOCK'
 message = 'Static greet blocked'

@@ -55,8 +55,6 @@ class ParameterTypeMapperTest {
         TargetMatcherSpec target = new TargetMatcherSpec(
                 Collections.singletonList("com.acme.PaymentService"),
                 null,
-                null,
-                null,
                 Collections.singletonList("transfer"),
                 Arrays.asList("double", "java.lang.String", "java.util.List<String>"));
 

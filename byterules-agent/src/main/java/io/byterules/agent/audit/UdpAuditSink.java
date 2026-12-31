@@ -96,12 +96,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         this.socket = opened[0];
         this.forceStop.set(false);
         this.running.set(true);
-        Thread thread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                runSenderLoop();
-            }
-        }, "byterules-audit-udp-sender");
+        Thread thread = new Thread(this::runSenderLoop, "byterules-audit-udp-sender");
         thread.setDaemon(true);
         this.senderThread = thread;
         thread.start();

@@ -141,7 +141,7 @@ class JavaFileRuleCompilerTest {
         Files.write(javaFile, src.getBytes(StandardCharsets.UTF_8));
 
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, null, null, "run");
+                Collections.singletonList("com.example.App"), null, "run");
 
         RuleDefinition auditRule = new RuleDefinition(
                 "sec", "guard", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
@@ -208,7 +208,7 @@ class JavaFileRuleCompilerTest {
                 "    }",
                 "}").getBytes(StandardCharsets.UTF_8));
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, null, null, "run");
+                Collections.singletonList("com.example.App"), null, "run");
         RuleDefinition r1 = new RuleDefinition(
                 "multi", "first", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
                 "msg1", HandlerSource.javaFile("handlers/FirstHandler.java", handlerFile1));
@@ -261,7 +261,7 @@ class JavaFileRuleCompilerTest {
                 "}").getBytes(StandardCharsets.UTF_8));
 
         TargetMatcherSpec target = new TargetMatcherSpec(
-                Collections.singletonList("com.example.App"), null, null, null, "run");
+                Collections.singletonList("com.example.App"), null, "run");
         RuleDefinition validRule = new RuleDefinition(
                 "strict", "valid", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT,
                 "m1", HandlerSource.javaFile("handlers/ValidHandler.java", validHandler));

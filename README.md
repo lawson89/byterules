@@ -35,9 +35,9 @@ See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for
 
 ## Performance & Runtime Overhead
 
-- **Zero instrumentation on non-matched classes:** `ByteBuddyInstrumentationEngine` only transforms types matching active `classes`, `supertype`, or `class_regex` specs; unmatched JDK and application classes incur zero bytecode overhead.
+- **Zero instrumentation on non-matched classes:** `ByteBuddyInstrumentationEngine` only transforms types matching active `class`, `classes`, or `supertype` specs; unmatched JDK and application classes incur zero bytecode overhead.
 - **Phase-aware minimal Byte Buddy advice:** Entry-only rules attach entry-only advice (`MethodEntryAdvice`), and exit-only rules attach exit-only advice—avoiding unnecessary `@Advice.Enter`/`@Advice.Exit` boxing or return-value capture when not needed.
-- **Tiered target resolution caching:** `MatchingRuleRegistry` serves direct exact-class rules from an immutable `String` map, caches `params`-only rules in a bounded `String`-keyed `ConcurrentHashMap`, and uses a GC-safe per-instance `WeakHashMap<Class<?>, ConcurrentHashMap<...>>` only when `supertype` or `class_regex` matchers are active.
+- **Tiered target resolution caching:** `MatchingRuleRegistry` resolves strictly against the instrumented declaring `targetClass` — serving direct exact-class rules from an immutable `String` map, caching exact `params`-descriptor rules in a bounded `String`-keyed `ConcurrentHashMap`, and using a GC-safe per-instance `WeakHashMap<Class<?>, ConcurrentHashMap<...>>` only when `supertype` matchers are active.
 - **Allocation-free JEXL & bounded helper caches:** `InvocationJexlContext` exposes `self`, `args`, `ret`, `thrown`, `user`, `rule`, and helper bindings directly without per-call `HashMap` allocation; `TextHelpers` uses a bounded regex `Pattern` cache, and `NetHelpers` performs IPv4/IPv6 CIDR checks without DNS lookups.
 - **Delta class retransformation on hot reload:** Reloading a bundle swaps the active `RuleRegistry` atomically and only retransforms classes whose target matchers or phases actually changed.
 
@@ -89,7 +89,7 @@ byterules/
 │       │   │   ├── RuleDefinition.java       # Parsed [[rules]] entry
 │       │   │   ├── RuleMode.java             # SECURITY | TEST
 │       │   │   ├── RuleWhen.java             # ENTRY | EXIT | BOTH
-│       │   │   └── TargetMatcherSpec.java    # classes / supertype / class_regex / method / params matcher
+│       │   │   └── TargetMatcherSpec.java    # mutually exclusive classes / supertype + method / exact params matcher
 │       │   ├── compiler/
 │       │   │   ├── CompiledRule.java         # BundleMetadata + RuleDefinition + compiled RuleHandler
 │       │   │   ├── CompiledRuleSet.java      # Atomic compiled bundle set & MatchingRuleRegistry
@@ -180,15 +180,14 @@ expr = "args[0] != null && args[0] > 500"
 
 Each `[[rules]]` entry specifies what to instrument and when:
 
-- **Class Targeting** (at least one required):
-  - `class = "com.example.Foo"` — Single exact fully-qualified class name (mutually exclusive with `classes`).
-  - `classes = ["com.example.Foo", ...]` — Exact fully-qualified class names (mutually exclusive with `class`).
-  - `supertype = "javax.naming.Context"` — Matches any class or interface assignable to the given supertype.
-  - `class_regex = 'com\.example\.service\..*Service'` — Matches class names against a Java regular expression.
+- **Class Targeting** (specify **exactly one** of `class`, `classes`, or `supertype` — mutually exclusive):
+  - `class = "com.example.Foo"` — Single exact fully-qualified class name.
+  - `classes = ["com.example.Foo", ...]` — Exact fully-qualified class names.
+  - `supertype = "javax.naming.Context"` — Matches any class or interface assignable to the given declaring supertype.
 - **Method & Constructor Targeting** (specify either `method` or `methods`):
   - `method = "transfer"` — Exact method name, or `"<init>"` to instrument constructors.
   - `methods = ["execute", "executeQuery", "executeUpdate"]` — Non-empty list of method names (and/or `"<init>"`) sharing the same rule handler.
-  - `params = [...]` *(optional)* — Exact parameter type list for overload disambiguation (e.g., `[]` for a no-arg method, `["java.lang.String", "*"]` where `"*"` acts as a single-parameter wildcard). Omit `params` to match all overloads.
+  - `params = [...]` *(optional)* — Exact erased parameter type list for overload disambiguation (e.g., `[]` for a no-arg method, `["java.lang.String", "int"]`; `"*"` wildcards are not supported). Omit `params` to match all overloads.
 - **Hook Phases (`when`):** `ENTRY` (before method/constructor body), `EXIT` (after method/constructor returns or throws), or `BOTH`. Byte Buddy installs only the minimal advice needed for the matched phase(s).
 - **Handler Source** (exactly one required per rule):
   - `expr = "..."` — Inline JEXL 3 expression.

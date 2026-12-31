@@ -89,7 +89,9 @@ class BundleLoaderTest {
         assertNull(r2.getHandlerSource().getResolvedPath());
 
         RuleDefinition r3 = bundle.getRules().get(2);
-        assertTrue(r3.getTarget().hasClassRegex());
+        assertEquals(Collections.singletonList("com.example.PaymentService"), r3.getTarget().getClasses());
+        assertEquals(Arrays.asList("java.lang.String", "double"), r3.getTarget().getParams());
+        assertEquals("(java.lang.String,double)", r3.getTarget().getParamsDescriptor());
         assertTrue(r3.getTarget().matchesClassName("com.example.PaymentService"));
         assertFalse(r3.getTarget().matchesClassName("org.other.Service"));
         assertEquals(RuleWhen.BOTH, r3.getWhen());
@@ -366,10 +368,26 @@ class BundleLoaderTest {
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
                         "[[rules]]", "id = 'bad-action'", "classes = ['A']", "method = 'm'", "action = 'LOG'", "expr = 'true'"
                 ), "Invalid 'action' value 'LOG'"),
-                Arguments.of("invalid regex", String.join("\n",
+                Arguments.of("class_regex removed as unknown key", String.join("\n",
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
-                        "[[rules]]", "id = 'bad-regex'", "class_regex = '[unclosed'", "method = 'm'", "expr = 'true'"
-                ), "Invalid 'class_regex' pattern"),
+                        "[[rules]]", "id = 'old-regex'", "class_regex = 'com\\.example\\..*'", "method = 'm'", "expr = 'true'"
+                ), "Unknown key 'class_regex'"),
+                Arguments.of("mutually exclusive class and supertype", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'class-and-super'", "class = 'A'", "supertype = 'S'", "method = 'm'", "expr = 'true'"
+                ), "mutually exclusive"),
+                Arguments.of("mutually exclusive classes and supertype", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'classes-and-super'", "classes = ['A']", "supertype = 'S'", "method = 'm'", "expr = 'true'"
+                ), "mutually exclusive"),
+                Arguments.of("missing target matcher", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'no-target'", "method = 'm'", "expr = 'true'"
+                ), "Specify exactly one of 'class', 'classes', or 'supertype'"),
+                Arguments.of("wildcard params rejected", String.join("\n",
+                        "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
+                        "[[rules]]", "id = 'wildcard-param'", "class = 'A'", "method = 'm'", "params = ['java.lang.String', '*']", "expr = 'true'"
+                ), "Wildcard '*' is not supported in 'params'"),
                 Arguments.of("unknown rule key", String.join("\n",
                         "[bundle]", "id = 'b'", "name = 'B'", "version = '1.0.0'",
                         "[[rules]]", "id = 'unknown'", "classes = ['A']", "method = 'm'", "expr = 'true'", "extra_key = 123"
@@ -425,10 +443,10 @@ class BundleLoaderTest {
                 "expr = 'true'",
                 "",
                 "[[rules]]",
-                "id = 'wildcard-ctor'",
+                "id = 'exact-ctor'",
                 "classes = ['com.example.Svc']",
                 "method = '<init>'",
-                "params = ['java.lang.String', '*']",
+                "params = ['java.lang.String', 'int']",
                 "expr = 'true'"
         );
         RuleBundle bundle = loader.parseBundle(toml, tempDir, false);
@@ -437,12 +455,18 @@ class BundleLoaderTest {
         TargetMatcherSpec zeroArg = bundle.getRules().get(0).getTarget();
         assertTrue(zeroArg.hasParams());
         assertTrue(zeroArg.getParams().isEmpty());
+        assertEquals("()", zeroArg.getParamsDescriptor());
+        assertTrue(zeroArg.matchesParamsDescriptor("()"));
+        assertFalse(zeroArg.matchesParamsDescriptor("(int)"));
         assertFalse(zeroArg.hasConstructor());
         assertTrue(zeroArg.matchesParameters(java.util.Collections.emptyList()));
         assertFalse(zeroArg.matchesParameters(java.util.Collections.singletonList("int")));
 
         TargetMatcherSpec ctor = bundle.getRules().get(1).getTarget();
         assertTrue(ctor.hasConstructor());
+        assertEquals("(java.lang.String,int)", ctor.getParamsDescriptor());
+        assertTrue(ctor.matchesParamsDescriptor("(java.lang.String,int)"));
+        assertFalse(ctor.matchesParamsDescriptor("(java.lang.String,long)"));
         assertTrue(ctor.matchesParameters(java.util.Arrays.asList("java.lang.String", "int")));
         assertFalse(ctor.matchesParameters(java.util.Arrays.asList("int", "int")));
     }

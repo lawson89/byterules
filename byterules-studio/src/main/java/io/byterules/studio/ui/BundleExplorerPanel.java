@@ -785,9 +785,6 @@ public final class BundleExplorerPanel extends JPanel {
             if (t.hasSupertype()) {
                 appendKvRow(body, "Supertype", t.getSupertype());
             }
-            if (t.hasClassRegex()) {
-                appendKvRow(body, "Class Regex", t.getClassRegex());
-            }
             if (t.getMethods() != null && !t.getMethods().isEmpty()) {
                 appendKvRow(body, "Methods", joinStrings(t.getMethods()));
             }

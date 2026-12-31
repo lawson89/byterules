@@ -324,7 +324,7 @@ public final class RuleDispatcher {
         }
         IN_AGENT.set(Boolean.TRUE);
         try {
-            List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, targetClass, self);
+            List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, targetClass);
             if (handlers == null || handlers.isEmpty()) {
                 return returnValue;
             }

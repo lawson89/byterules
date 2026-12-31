@@ -455,9 +455,6 @@ final class ByteBuddyInstrumentationEngine {
             if (spec.hasSupertype()) {
                 matcher = matcher.or(ElementMatchers.hasSuperType(ElementMatchers.named(spec.getSupertype())));
             }
-            if (spec.hasClassRegex()) {
-                matcher = matcher.or(ElementMatchers.nameMatches(spec.getClassRegex()));
-            }
         }
         return matcher;
     }

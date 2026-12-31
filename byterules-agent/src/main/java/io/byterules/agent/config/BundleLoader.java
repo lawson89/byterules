@@ -24,8 +24,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 import java.util.stream.Stream;
 
 public final class BundleLoader {
@@ -67,7 +65,6 @@ public final class BundleLoader {
                     "class",
                     "classes",
                     "supertype",
-                    "class_regex",
                     "method",
                     "methods",
                     "params",
@@ -427,10 +424,27 @@ public final class BundleLoader {
     private TargetMatcherSpec parseTargetMatcher(TomlTable table, String ruleLabel) {
         boolean hasClass = table.contains("class");
         boolean hasClasses = table.contains("classes");
-        if (hasClass && hasClasses) {
-            throw new RuleConfigException(
-                    "Keys 'class' and 'classes' are mutually exclusive in " + ruleLabel);
+        boolean hasSupertype = table.contains("supertype");
+        int targetCount = 0;
+        if (hasClass) {
+            targetCount++;
         }
+        if (hasClasses) {
+            targetCount++;
+        }
+        if (hasSupertype) {
+            targetCount++;
+        }
+        if (targetCount == 0) {
+            throw new RuleConfigException(
+                    "Missing target matcher in " + ruleLabel
+                            + ". Specify exactly one of 'class', 'classes', or 'supertype'.");
+        }
+        if (targetCount > 1) {
+            throw new RuleConfigException(
+                    "Keys 'class', 'classes', and 'supertype' are mutually exclusive in " + ruleLabel);
+        }
+
         List<String> classes = new ArrayList<>();
         if (hasClass) {
             classes.add(requireNonBlankString(table, "class", ruleLabel));
@@ -443,27 +457,8 @@ public final class BundleLoader {
         }
 
         String supertype = null;
-        if (table.contains("supertype")) {
+        if (hasSupertype) {
             supertype = requireNonBlankString(table, "supertype", ruleLabel);
-        }
-
-        String classRegex = null;
-        Pattern classRegexPattern = null;
-        if (table.contains("class_regex")) {
-            classRegex = requireNonBlankString(table, "class_regex", ruleLabel);
-            try {
-                classRegexPattern = Pattern.compile(classRegex);
-            } catch (PatternSyntaxException e) {
-                throw new RuleConfigException(
-                        "Invalid 'class_regex' pattern '" + classRegex + "' in " + ruleLabel + ": " + e.getMessage(),
-                        e);
-            }
-        }
-
-        if (classes.isEmpty() && supertype == null && classRegexPattern == null) {
-            throw new RuleConfigException(
-                    "Missing target matcher in " + ruleLabel
-                            + ". Specify at least one of 'class', 'classes', 'supertype', or 'class_regex'.");
         }
 
         boolean hasMethod = table.contains("method");
@@ -490,8 +485,15 @@ public final class BundleLoader {
         List<String> params = null;
         if (table.contains("params")) {
             params = parseStringArray(table, "params", ruleLabel);
+            for (String paramType : params) {
+                if ("*".equals(paramType)) {
+                    throw new RuleConfigException(
+                            "Wildcard '*' is not supported in 'params' in " + ruleLabel
+                                    + "; specify exact erased Java parameter types.");
+                }
+            }
         }
-        return new TargetMatcherSpec(classes, supertype, classRegex, classRegexPattern, methods, params);
+        return new TargetMatcherSpec(classes, supertype, methods, params);
     }
 
     private HandlerSource parseHandlerSource(TomlTable table, String ruleLabel, Path baseDirectory) {

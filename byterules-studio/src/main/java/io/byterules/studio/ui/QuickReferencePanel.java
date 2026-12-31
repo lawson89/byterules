@@ -318,14 +318,15 @@ public final class QuickReferencePanel extends JPanel {
                         + "params = [\"java.lang.String\"]\n"
                         + "expr = \"sql.hasInjectionPattern(arg0)\""));
         list.add(new RefEntry(
-                "[[rules]] class_regex + script",
-                "Match classes via regex using an external .jexl script.",
+                "[[rules]] classes + params + script",
+                "Match exact classes and exact erased params using an external .jexl script.",
                 "[[rules]]\n"
                         + "id = \"check-service\"\n"
                         + "when = \"EXIT\"\n"
                         + "action = \"AUDIT\"\n"
-                        + "class_regex = \"com\\\\.acme\\\\..*Service\"\n"
+                        + "classes = [\"com.acme.OrderService\", \"com.acme.BillingService\"]\n"
                         + "methods = [\"handle\"]\n"
+                        + "params = [\"java.lang.String\", \"int\"]\n"
                         + "script = \"scripts/check-service.jexl\""));
         list.add(new RefEntry(
                 "[[rules]] Java handler",

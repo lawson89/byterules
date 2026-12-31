@@ -16,7 +16,8 @@ method = 'execute'
 expr = 'ctx.audit("supertype")'
 
 [[rules]]
-id = 'rule-3-regex'
-class_regex = '.*\$OrderService$'
+id = 'rule-3-overload'
+class = 'io.byterules.agent.compiler.MatchingRuleRegistryTest$OrderService'
 method = 'execute'
-expr = 'ctx.audit("regex")'
+params = ['java.lang.String']
+expr = 'ctx.audit("overload")'

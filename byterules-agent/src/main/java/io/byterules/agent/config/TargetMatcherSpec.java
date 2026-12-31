@@ -4,63 +4,57 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.Objects;
-import java.util.regex.Pattern;
+import java.util.Set;
 
 public final class TargetMatcherSpec {
 
     private final List<String> classes;
     private final String supertype;
-    private final String classRegex;
-    private final Pattern classRegexPattern;
     private final List<String> methods;
     private final List<String> params;
+    private final String paramsDescriptor;
 
-    public TargetMatcherSpec(
-            List<String> classes,
-            String supertype,
-            String classRegex,
-            Pattern classRegexPattern,
-            String method) {
-        this(classes, supertype, classRegex, classRegexPattern, Collections.singletonList(method), null);
+    public TargetMatcherSpec(List<String> classes, String supertype, String method) {
+        this(classes, supertype, Collections.singletonList(method), null);
     }
 
-    public TargetMatcherSpec(
-            List<String> classes,
-            String supertype,
-            String classRegex,
-            Pattern classRegexPattern,
-            String method,
-            List<String> params) {
-        this(classes, supertype, classRegex, classRegexPattern, Collections.singletonList(method), params);
+    public TargetMatcherSpec(List<String> classes, String supertype, String method, List<String> params) {
+        this(classes, supertype, Collections.singletonList(method), params);
     }
 
-    public TargetMatcherSpec(
-            List<String> classes,
-            String supertype,
-            String classRegex,
-            Pattern classRegexPattern,
-            List<String> methods,
-            List<String> params) {
-        if (classes == null) {
-            this.classes = Collections.emptyList();
-        } else {
-            this.classes = Collections.unmodifiableList(new ArrayList<>(classes));
-        }
+    public TargetMatcherSpec(List<String> classes, String supertype, List<String> methods, List<String> params) {
+        this.classes = normalizeClasses(classes);
         this.supertype = RuleFiles.normalizeNullable(supertype);
-        this.classRegex = RuleFiles.normalizeNullable(classRegex);
-        this.classRegexPattern = classRegexPattern;
         this.methods = normalizeMethods(methods);
-        if (params == null) {
-            this.params = null;
+        this.params = normalizeParams(params);
+        if (this.params == null) {
+            this.paramsDescriptor = null;
         } else {
-            this.params = Collections.unmodifiableList(new ArrayList<>(params));
+            this.paramsDescriptor = "(" + String.join(",", this.params) + ")";
         }
-        if (this.classes.isEmpty() && this.supertype == null && this.classRegexPattern == null) {
+        if (this.classes.isEmpty() && this.supertype == null) {
             throw new IllegalArgumentException(
-                    "TargetMatcherSpec requires at least one of classes, supertype, or class_regex");
+                    "TargetMatcherSpec requires either classes or supertype");
         }
+        if (!this.classes.isEmpty() && this.supertype != null) {
+            throw new IllegalArgumentException(
+                    "TargetMatcherSpec cannot specify both classes and supertype");
+        }
+    }
+
+    private static List<String> normalizeClasses(List<String> rawClasses) {
+        if (rawClasses == null || rawClasses.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> deduped = new LinkedHashSet<>();
+        for (String raw : rawClasses) {
+            if (raw == null || raw.trim().isEmpty()) {
+                throw new IllegalArgumentException("TargetMatcherSpec class name must not be blank");
+            }
+            deduped.add(raw.trim());
+        }
+        return Collections.unmodifiableList(new ArrayList<>(deduped));
     }
 
     private static List<String> normalizeMethods(List<String> rawMethods) {
@@ -77,20 +71,27 @@ public final class TargetMatcherSpec {
         return Collections.unmodifiableList(new ArrayList<>(deduped));
     }
 
+    private static List<String> normalizeParams(List<String> rawParams) {
+        if (rawParams == null) {
+            return null;
+        }
+        List<String> normalized = new ArrayList<>(rawParams.size());
+        for (String raw : rawParams) {
+            if (raw == null || raw.trim().isEmpty() || "*".equals(raw.trim())) {
+                throw new IllegalArgumentException(
+                        "TargetMatcherSpec params entries must be exact non-blank type names (wildcard '*' is not supported)");
+            }
+            normalized.add(raw.trim());
+        }
+        return Collections.unmodifiableList(normalized);
+    }
+
     public List<String> getClasses() {
         return classes;
     }
 
     public String getSupertype() {
         return supertype;
-    }
-
-    public String getClassRegex() {
-        return classRegex;
-    }
-
-    public Pattern getClassRegexPattern() {
-        return classRegexPattern;
     }
 
     public List<String> getMethods() {
@@ -105,16 +106,16 @@ public final class TargetMatcherSpec {
         return params;
     }
 
+    public String getParamsDescriptor() {
+        return paramsDescriptor;
+    }
+
     public boolean hasClasses() {
         return !classes.isEmpty();
     }
 
     public boolean hasSupertype() {
         return supertype != null;
-    }
-
-    public boolean hasClassRegex() {
-        return classRegexPattern != null;
     }
 
     public boolean hasParams() {
@@ -134,6 +135,13 @@ public final class TargetMatcherSpec {
         return false;
     }
 
+    public boolean matchesParamsDescriptor(String descriptor) {
+        if (paramsDescriptor == null) {
+            return true;
+        }
+        return paramsDescriptor.equals(descriptor);
+    }
+
     public boolean matchesParameters(List<String> actualParamTypes) {
         if (params == null) {
             return true;
@@ -141,29 +149,11 @@ public final class TargetMatcherSpec {
         if (actualParamTypes == null) {
             return false;
         }
-        if (params.size() != actualParamTypes.size()) {
-            return false;
-        }
-        for (int i = 0; i < params.size(); i++) {
-            String expected = params.get(i);
-            if (!"*".equals(expected) && !expected.equals(actualParamTypes.get(i))) {
-                return false;
-            }
-        }
-        return true;
+        return params.equals(actualParamTypes);
     }
 
     public boolean matchesClassName(String className) {
-        if (className == null) {
-            return false;
-        }
-        if (classes.contains(className)) {
-            return true;
-        }
-        if (classRegexPattern != null && classRegexPattern.matcher(className).matches()) {
-            return true;
-        }
-        return false;
+        return className != null && classes.contains(className);
     }
 
     @Override
@@ -177,13 +167,12 @@ public final class TargetMatcherSpec {
         TargetMatcherSpec that = (TargetMatcherSpec) o;
         return Objects.equals(classes, that.classes)
                 && Objects.equals(supertype, that.supertype)
-                && Objects.equals(classRegex, that.classRegex)
                 && Objects.equals(methods, that.methods)
                 && Objects.equals(params, that.params);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(classes, supertype, classRegex, methods, params);
+        return Objects.hash(classes, supertype, methods, params);
     }
 }

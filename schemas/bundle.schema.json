@@ -106,17 +106,11 @@
         "required": ["id"],
         "allOf": [
           {
-            "anyOf": [
+            "oneOf": [
               { "required": ["class"] },
               { "required": ["classes"] },
-              { "required": ["supertype"] },
-              { "required": ["class_regex"] }
+              { "required": ["supertype"] }
             ]
-          },
-          {
-            "not": {
-              "required": ["class", "classes"]
-            }
           },
           {
             "oneOf": [
@@ -146,7 +140,7 @@
           "class": {
             "type": "string",
             "minLength": 1,
-            "description": "Single exact fully-qualified target class name (mutually exclusive with 'classes')."
+            "description": "Single exact fully-qualified target class name (mutually exclusive with 'classes' and 'supertype')."
           },
           "classes": {
             "type": "array",
@@ -155,17 +149,12 @@
               "type": "string",
               "minLength": 1
             },
-            "description": "Exact fully-qualified target class names (mutually exclusive with 'class')."
+            "description": "Exact fully-qualified target class names (mutually exclusive with 'class' and 'supertype')."
           },
           "supertype": {
             "type": "string",
             "minLength": 1,
-            "description": "Target superclass or interface name."
-          },
-          "class_regex": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Regular expression matching target class names."
+            "description": "Target superclass or interface name (mutually exclusive with 'class' and 'classes')."
           },
           "method": {
             "type": "string",
@@ -185,9 +174,10 @@
             "type": "array",
             "items": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "not": { "enum": ["*"] }
             },
-            "description": "Optional erased parameter type list for overload matching (use [] for 0-arg overloads, or '*' as a single-slot wildcard)."
+            "description": "Optional exact erased parameter type list for overload matching (use [] for 0-arg overloads; wildcard '*' is not supported)."
           },
           "when": {
             "type": "string",

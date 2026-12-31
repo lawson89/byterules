@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Pattern;
 
 public final class MatchingRuleRegistry implements RuleRegistry {
 
@@ -25,7 +24,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
 
     private final List<CompiledRule> rules;
     private final Map<String, List<RuleHandler>> directHandlersByKey;
-    private final boolean hasDynamicMatchers;
+    private final boolean hasSupertypeMatchers;
     private final boolean hasParamMatchers;
     private final ConcurrentHashMap<String, List<RuleHandler>> resolvedCache;
     private final Map<Class<?>, ConcurrentHashMap<String, List<RuleHandler>>> perClassCaches;
@@ -33,11 +32,11 @@ public final class MatchingRuleRegistry implements RuleRegistry {
     private MatchingRuleRegistry(
             List<CompiledRule> rules,
             Map<String, List<RuleHandler>> directHandlersByKey,
-            boolean hasDynamicMatchers,
+            boolean hasSupertypeMatchers,
             boolean hasParamMatchers) {
         this.rules = rules;
         this.directHandlersByKey = directHandlersByKey;
-        this.hasDynamicMatchers = hasDynamicMatchers;
+        this.hasSupertypeMatchers = hasSupertypeMatchers;
         this.hasParamMatchers = hasParamMatchers;
         this.resolvedCache = new ConcurrentHashMap<>();
         this.perClassCaches = new WeakHashMap<>();
@@ -52,12 +51,12 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         }
 
         Map<String, List<RuleHandler>> mutableDirect = new LinkedHashMap<>();
-        boolean dynamic = false;
+        boolean supertype = false;
         boolean params = false;
         for (CompiledRule rule : safeRules) {
             TargetMatcherSpec target = rule.getDefinition().getTarget();
-            if (target.hasSupertype() || target.hasClassRegex()) {
-                dynamic = true;
+            if (target.hasSupertype()) {
+                supertype = true;
             }
             if (target.hasParams()) {
                 params = true;
@@ -78,17 +77,17 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         return new MatchingRuleRegistry(
                 safeRules,
                 Collections.unmodifiableMap(safeDirect),
-                dynamic,
+                supertype,
                 params);
     }
 
     @Override
-    public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass, Object self) {
+    public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass) {
         if (targetKey == null || rules.isEmpty()) {
             return Collections.emptyList();
         }
 
-        if (!hasDynamicMatchers && !hasParamMatchers) {
+        if (!hasSupertypeMatchers && !hasParamMatchers) {
             int parenIdx = targetKey.indexOf('(');
             String lookupKey = targetKey;
             if (parenIdx > 0) {
@@ -109,70 +108,58 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         String declaringClassName = targetKey.substring(0, hashIndex);
         String methodAndParams = targetKey.substring(hashIndex + 1);
         String methodName = methodAndParams;
-        List<String> paramTypes = null;
+        String paramsDescriptor = null;
         int openParen = methodAndParams.indexOf('(');
         int closeParen = methodAndParams.lastIndexOf(')');
         if (openParen > 0 && closeParen == methodAndParams.length() - 1) {
             methodName = methodAndParams.substring(0, openParen);
-            String rawParams = methodAndParams.substring(openParen + 1, closeParen);
-            paramTypes = parseParamTypes(rawParams);
+            paramsDescriptor = methodAndParams.substring(openParen);
         }
 
-        if (!hasDynamicMatchers) {
-            return resolveFromStringCache(targetKey, declaringClassName, methodName, paramTypes);
+        if (!hasSupertypeMatchers) {
+            return resolveFromStringCache(targetKey, declaringClassName, methodName, paramsDescriptor);
         }
 
-        Class<?> runtimeClass = null;
-        if (self != null) {
-            runtimeClass = self.getClass();
-        } else if (targetClass != null) {
-            runtimeClass = targetClass;
-        } else {
-            runtimeClass = tryLoadClass(declaringClassName);
-        }
-
-        if (runtimeClass != null) {
-            ConcurrentHashMap<String, List<RuleHandler>> perClass = getOrCreatePerClassCache(runtimeClass);
+        if (targetClass != null) {
+            ConcurrentHashMap<String, List<RuleHandler>> perClass = getOrCreatePerClassCache(targetClass);
             List<RuleHandler> cached = perClass.get(targetKey);
             if (cached != null) {
                 return cached;
             }
-            String runtimeClassName = runtimeClass.getName();
             List<RuleHandler> result = computeMatches(
-                    declaringClassName, methodName, paramTypes, runtimeClassName, runtimeClass);
+                    declaringClassName, methodName, paramsDescriptor, targetClass);
             if (perClass.size() < MAX_PER_CLASS_CACHE_SIZE) {
                 perClass.putIfAbsent(targetKey, result);
             }
             return result;
         }
 
-        return resolveFromStringCache(targetKey, declaringClassName, methodName, paramTypes);
+        return resolveFromStringCache(targetKey, declaringClassName, methodName, paramsDescriptor);
     }
 
     private List<RuleHandler> resolveFromStringCache(
             String targetKey,
             String declaringClassName,
             String methodName,
-            List<String> paramTypes) {
+            String paramsDescriptor) {
         List<RuleHandler> cached = resolvedCache.get(targetKey);
         if (cached != null) {
             return cached;
         }
 
-        List<RuleHandler> result = computeMatches(
-                declaringClassName, methodName, paramTypes, declaringClassName, null);
+        List<RuleHandler> result = computeMatches(declaringClassName, methodName, paramsDescriptor, null);
         if (resolvedCache.size() < MAX_CACHE_SIZE) {
             resolvedCache.putIfAbsent(targetKey, result);
         }
         return result;
     }
 
-    private ConcurrentHashMap<String, List<RuleHandler>> getOrCreatePerClassCache(Class<?> runtimeClass) {
+    private ConcurrentHashMap<String, List<RuleHandler>> getOrCreatePerClassCache(Class<?> targetClass) {
         synchronized (perClassCaches) {
-            ConcurrentHashMap<String, List<RuleHandler>> perClass = perClassCaches.get(runtimeClass);
+            ConcurrentHashMap<String, List<RuleHandler>> perClass = perClassCaches.get(targetClass);
             if (perClass == null) {
                 perClass = new ConcurrentHashMap<>();
-                perClassCaches.put(runtimeClass, perClass);
+                perClassCaches.put(targetClass, perClass);
             }
             return perClass;
         }
@@ -181,24 +168,29 @@ public final class MatchingRuleRegistry implements RuleRegistry {
     private List<RuleHandler> computeMatches(
             String declaringClassName,
             String methodName,
-            List<String> paramTypes,
-            String runtimeClassName,
-            Class<?> runtimeClass) {
+            String paramsDescriptor,
+            Class<?> targetClass) {
         Set<RuleHandler> matched = new LinkedHashSet<>();
         for (CompiledRule rule : rules) {
             TargetMatcherSpec target = rule.getDefinition().getTarget();
             if (!target.matchesMethod(methodName)) {
                 continue;
             }
-            if (paramTypes != null) {
-                if (!target.matchesParameters(paramTypes)) {
+            if (target.hasParams()) {
+                if (paramsDescriptor == null || !target.matchesParamsDescriptor(paramsDescriptor)) {
                     continue;
                 }
-            } else if (target.hasParams()) {
-                continue;
             }
-            if (matchesTarget(target, declaringClassName, runtimeClassName, runtimeClass)) {
-                matched.add(rule.getHandler());
+            if (target.hasClasses()) {
+                if (target.getClasses().contains(declaringClassName)) {
+                    matched.add(rule.getHandler());
+                }
+            } else if (target.hasSupertype()) {
+                String supertype = target.getSupertype();
+                if (declaringClassName.equals(supertype)
+                        || (targetClass != null && hasSupertype(targetClass, supertype))) {
+                    matched.add(rule.getHandler());
+                }
             }
         }
 
@@ -206,18 +198,6 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             return Collections.emptyList();
         }
         return Collections.unmodifiableList(new ArrayList<>(matched));
-    }
-
-    private static List<String> parseParamTypes(String rawParams) {
-        if (rawParams.isEmpty()) {
-            return Collections.emptyList();
-        }
-        String[] parts = rawParams.split(",");
-        List<String> result = new ArrayList<>(parts.length);
-        for (String part : parts) {
-            result.add(part.trim());
-        }
-        return result;
     }
 
     @Override
@@ -251,55 +231,5 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             }
         }
         return false;
-    }
-
-    private static boolean matchesTarget(
-            TargetMatcherSpec target,
-            String declaringClassName,
-            String runtimeClassName,
-            Class<?> runtimeClass) {
-        if (target.hasClasses()) {
-            List<String> classes = target.getClasses();
-            if (classes.contains(declaringClassName)) {
-                return true;
-            }
-        }
-        if (target.hasClassRegex()) {
-            Pattern pattern = target.getClassRegexPattern();
-            if (pattern.matcher(declaringClassName).matches()
-                    || pattern.matcher(runtimeClassName).matches()) {
-                return true;
-            }
-        }
-        if (target.hasSupertype()) {
-            String supertype = target.getSupertype();
-            if (declaringClassName.equals(supertype) || runtimeClassName.equals(supertype)) {
-                return true;
-            }
-            if (runtimeClass != null && hasSupertype(runtimeClass, supertype)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static Class<?> tryLoadClass(String className) {
-        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
-        if (tccl != null) {
-            try {
-                return Class.forName(className, false, tccl);
-            } catch (ClassNotFoundException ignored) {
-                // Fall through to agent classloader / bootstrap
-            } catch (LinkageError ignored) {
-                // Fall through
-            }
-        }
-        try {
-            return Class.forName(className, false, MatchingRuleRegistry.class.getClassLoader());
-        } catch (ClassNotFoundException ignored) {
-            return null;
-        } catch (LinkageError ignored) {
-            return null;
-        }
     }
 }

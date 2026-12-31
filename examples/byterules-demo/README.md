@@ -68,6 +68,6 @@ java -Dbyterules.test.enabled=true \
    - `audit-suspicious-sql` (`supertype = java.sql.Statement`, `ENTRY`, `AUDIT`, `.jexl` script): audits SQL injection patterns (`OR 1=1`, `UNION SELECT`, `; DROP`, `--`, `/*`) with the active user from `RuleContext`.
 2. **`app-policies`** (`io.byterules.demo.app-policies`):
    - `block-unapproved-transfer` (`classes`, `ENTRY`, `BLOCK`, inline `expr`): blocks `PaymentService.transfer` above `1000` unless `ruleContext.get('role') == 'ADMIN'`.
-   - `redact-pii-on-exit` (`class_regex`, `EXIT`, `INJECT`, `.java` handler): masks `ssn` to `***-**-<last4>` on `CustomerService.getCustomerProfile(...)` return.
+   - `redact-pii-on-exit` (`class = CustomerService`, `EXIT`, `INJECT`, `.java` handler): masks `ssn` to `***-**-<last4>` on `CustomerService.getCustomerProfile(...)` return.
 3. **`test-rules`** (`io.byterules.demo.test-rules`):
    - `inject-service-timeout` (`classes`, `ENTRY`, `TEST`, `INJECT`, `.java` handler): simulates a downstream gateway timeout on `PaymentService.checkGatewayHealth()` when `-Dbyterules.test.enabled=true` is enabled.
