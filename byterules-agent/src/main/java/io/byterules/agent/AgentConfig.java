@@ -34,6 +34,8 @@ public final class AgentConfig {
     private final boolean auditUdpPortExplicit;
     private final String auditAppName;
     private final boolean auditAppNameExplicit;
+    private final AuditStderrMode auditStderrMode;
+    private final boolean auditStderrModeExplicit;
 
     private AgentConfig(
             List<Path> bundlePaths,
@@ -44,7 +46,9 @@ public final class AgentConfig {
             int auditUdpPort,
             boolean auditUdpPortExplicit,
             String auditAppName,
-            boolean auditAppNameExplicit) {
+            boolean auditAppNameExplicit,
+            AuditStderrMode auditStderrMode,
+            boolean auditStderrModeExplicit) {
         this.bundlePaths = Collections.unmodifiableList(new ArrayList<>(bundlePaths));
         this.reloadPolicy = reloadPolicy;
         this.reloadPolicyExplicit = reloadPolicyExplicit;
@@ -54,14 +58,16 @@ public final class AgentConfig {
         this.auditUdpPortExplicit = auditUdpPortExplicit;
         this.auditAppName = auditAppName;
         this.auditAppNameExplicit = auditAppNameExplicit;
+        this.auditStderrMode = auditStderrMode;
+        this.auditStderrModeExplicit = auditStderrModeExplicit;
     }
 
     /**
      * Parses agent arguments into an {@link AgentConfig}.
      *
      * <p>Accepts either a bare path/path-list or comma-separated {@code key=value} tokens
-     * ({@code bundles}, {@code reload}, {@code pollMs}, {@code auditUdpPort}, {@code auditAppName}).
-     * Falls back to {@code -Dbyterules.bundles} when {@code bundles} is omitted.
+     * ({@code bundles}, {@code reload}, {@code pollMs}, {@code auditUdpPort}, {@code auditAppName},
+     * {@code auditStderr}). Falls back to {@code -Dbyterules.bundles} when {@code bundles} is omitted.
      *
      * @param agentArgs raw argument string from {@code premain} or {@code agentmain} (may be {@code null})
      * @return the validated immutable configuration
@@ -77,6 +83,8 @@ public final class AgentConfig {
         boolean auditUdpPortExplicit = false;
         String auditAppName = null;
         boolean auditAppNameExplicit = false;
+        AuditStderrMode auditStderrMode = AuditStderrMode.ASYNC;
+        boolean auditStderrModeExplicit = false;
 
         if (agentArgs != null && !agentArgs.trim().isEmpty()) {
             String trimmed = agentArgs.trim();
@@ -128,6 +136,10 @@ public final class AgentConfig {
                             auditAppName = value;
                             auditAppNameExplicit = true;
                             break;
+                        case "auditStderr":
+                            auditStderrMode = AuditStderrMode.parse(value);
+                            auditStderrModeExplicit = true;
+                            break;
                         default:
                             throw new IllegalArgumentException("Unknown agent argument key '" + key + "'");
                     }
@@ -161,7 +173,9 @@ public final class AgentConfig {
                 auditUdpPort,
                 auditUdpPortExplicit,
                 auditAppName,
-                auditAppNameExplicit);
+                auditAppNameExplicit,
+                auditStderrMode,
+                auditStderrModeExplicit);
     }
 
     private static int parseAuditUdpPort(String rawValue) {
@@ -201,6 +215,10 @@ public final class AgentConfig {
         return portChanged || appChanged;
     }
 
+    boolean isAuditStderrChangeAttemptedFrom(AgentConfig current) {
+        return auditStderrModeExplicit && auditStderrMode != current.auditStderrMode;
+    }
+
     AgentConfig resolveAgainst(AgentConfig current) {
         ReloadPolicy resolvedPolicy = current.reloadPolicy;
         if (reloadPolicyExplicit) {
@@ -218,6 +236,10 @@ public final class AgentConfig {
         if (auditAppNameExplicit) {
             resolvedAuditAppName = auditAppName;
         }
+        AuditStderrMode resolvedAuditStderrMode = current.auditStderrMode;
+        if (auditStderrModeExplicit) {
+            resolvedAuditStderrMode = auditStderrMode;
+        }
         return new AgentConfig(
                 bundlePaths,
                 resolvedPolicy,
@@ -227,7 +249,9 @@ public final class AgentConfig {
                 resolvedAuditUdpPort,
                 auditUdpPortExplicit || current.auditUdpPortExplicit,
                 resolvedAuditAppName,
-                auditAppNameExplicit || current.auditAppNameExplicit);
+                auditAppNameExplicit || current.auditAppNameExplicit,
+                resolvedAuditStderrMode,
+                auditStderrModeExplicit || current.auditStderrModeExplicit);
     }
 
     /** Returns the normalized, deduplicated list of configured bundle directories or manifest files. */
@@ -258,5 +282,10 @@ public final class AgentConfig {
     /** Returns the explicit application name override for UDP audit events, or {@code null} if unset. */
     public String getAuditAppName() {
         return auditAppName;
+    }
+
+    /** Returns the configured {@code stderr} audit delivery mode. */
+    public AuditStderrMode getAuditStderrMode() {
+        return auditStderrMode;
     }
 }

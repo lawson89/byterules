@@ -88,6 +88,17 @@ public final class RuleDispatcher {
     }
 
     /**
+     * Returns {@code true} when the built-in {@code System.err::println} fallback primary sink is
+     * active (initially or after {@link #setAuditSink(AuditSink)} is called with {@code null}),
+     * and {@code false} when a custom primary {@link AuditSink} has been installed.
+     *
+     * @return {@code true} if the default fallback primary sink is currently active
+     */
+    public static boolean isDefaultAuditSink() {
+        return DispatchingAuditSink.INSTANCE.isDefaultPrimarySink();
+    }
+
+    /**
      * Registers a secondary {@link AuditSink} listener to receive fan-out copies of all emitted
      * audit messages and {@link AuditEvent}s.
      *

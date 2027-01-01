@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Non-Blocking `AsyncStderrAuditSink` & `auditStderr=async|sync|off` Agent Option (`byterules-agent`):** Eliminates synchronous `System.err` formatting, monitor contention, and fd `2` blocking on application threads by default. `AsyncStderrAuditSink` queues raw `AuditEvent` / `String` payloads into a bounded `ArrayBlockingQueue` (default capacity `4096`), batch-drains up to `64` items per flush on the single daemon thread `byterules-audit-stderr-writer` inside `RuleDispatcher.runAsAgent(...)`, emits throttled (5s and final shutdown drain) `[ByteRules][WARN] AsyncStderrAuditSink dropped <N> audit event(s) due to full queue` summaries, and drains gracefully for up to `250` ms on shutdown. `auditStderr=off` installs a quiet no-op primary sink (ideal when paired with `auditUdpPort`), `auditStderr=sync` keeps the synchronous bootstrap `System.err::println` sink, and `RuleDispatcher.isDefaultAuditSink()` (`byterules-bootstrap`) ensures custom host `AuditSink`s installed before or after agent startup are never overwritten or clobbered during reconfiguration or shutdown.
+
 ## [0.1.0] - 2026-12-31
 
 ### Added

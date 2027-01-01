@@ -1,9 +1,12 @@
 package io.byterules.agent;
 
+import io.byterules.agent.audit.AsyncStderrAuditSink;
 import io.byterules.agent.audit.UdpAuditSink;
 import io.byterules.agent.runtime.DynamicRuleManager;
 import io.byterules.agent.runtime.ReloadResult;
 import io.byterules.agent.watch.ReloadTriggerWatcher;
+import io.byterules.bootstrap.AuditEvent;
+import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.ByteRulesStatus;
 import io.byterules.bootstrap.RuleDispatcher;
 
@@ -17,11 +20,21 @@ import java.util.logging.Logger;
 final class ByteRulesRuntime {
 
     private static final Logger LOGGER = Logger.getLogger(ByteRulesRuntime.class.getName());
+    private static final AuditSink NO_OP_AUDIT_SINK = new AuditSink() {
+        @Override
+        public void audit(String message) {
+        }
+
+        @Override
+        public void audit(AuditEvent event) {
+        }
+    };
 
     private final DynamicRuleManager ruleManager;
     private volatile ReloadTriggerWatcher triggerWatcher;
     private volatile boolean shutDown = false;
     private AgentConfig activeConfig;
+    private AuditSink installedPrimarySink;
     private UdpAuditSink udpAuditSink;
 
     private ByteRulesRuntime(DynamicRuleManager ruleManager, AgentConfig activeConfig) {
@@ -41,6 +54,9 @@ final class ByteRulesRuntime {
         }
 
         ByteRulesRuntime runtime = new ByteRulesRuntime(manager, config);
+        if (RuleDispatcher.isDefaultAuditSink()) {
+            runtime.installConfiguredPrimarySink(config.getAuditStderrMode());
+        }
         if (config.getReloadPolicy() == ReloadPolicy.WATCH) {
             runtime.triggerWatcher = runtime.startWatcher(config.getBundlePaths(), config.getPollMillis());
         }
@@ -106,12 +122,24 @@ final class ByteRulesRuntime {
             boolean policyChangeAttempted = requested.isPolicyChangeAttemptedFrom(this.activeConfig);
             boolean pollChangeAttempted = requested.isPollMillisChangeAttemptedFrom(this.activeConfig);
             boolean auditUdpChangeAttempted = requested.isAuditUdpChangeAttemptedFrom(this.activeConfig);
-            if (bundlesChanged || policyChangeAttempted || pollChangeAttempted || auditUdpChangeAttempted) {
+            boolean auditStderrChangeAttempted = requested.isAuditStderrChangeAttemptedFrom(this.activeConfig);
+            if (bundlesChanged
+                    || policyChangeAttempted
+                    || pollChangeAttempted
+                    || auditUdpChangeAttempted
+                    || auditStderrChangeAttempted) {
                 LOGGER.log(
                         Level.WARNING,
                         "ByteRules reconfiguration rejected under reload=MANUAL "
-                                + "(bundlesChanged={0}, policyChangeAttempted={1}, pollChangeAttempted={2}, auditUdpChangeAttempted={3})",
-                        new Object[]{bundlesChanged, policyChangeAttempted, pollChangeAttempted, auditUdpChangeAttempted});
+                                + "(bundlesChanged={0}, policyChangeAttempted={1}, pollChangeAttempted={2}, "
+                                + "auditUdpChangeAttempted={3}, auditStderrChangeAttempted={4})",
+                        new Object[]{
+                                bundlesChanged,
+                                policyChangeAttempted,
+                                pollChangeAttempted,
+                                auditUdpChangeAttempted,
+                                auditStderrChangeAttempted
+                        });
                 return;
             }
             reloadExistingBundles();
@@ -146,6 +174,18 @@ final class ByteRulesRuntime {
             }
         }
 
+        boolean stderrModeChanged = this.activeConfig.getAuditStderrMode() != nextConfig.getAuditStderrMode();
+        if (stderrModeChanged) {
+            boolean agentOwnsPrimarySink = (this.installedPrimarySink != null
+                    && RuleDispatcher.getAuditSink() == this.installedPrimarySink)
+                    || RuleDispatcher.isDefaultAuditSink();
+            closeInstalledAsyncSink();
+            this.installedPrimarySink = null;
+            if (agentOwnsPrimarySink) {
+                installConfiguredPrimarySink(nextConfig.getAuditStderrMode());
+            }
+        }
+
         boolean auditChanged = (this.activeConfig.getAuditUdpPort() != nextConfig.getAuditUdpPort())
                 || !Objects.equals(this.activeConfig.getAuditAppName(), nextConfig.getAuditAppName());
         if (auditChanged) {
@@ -164,8 +204,39 @@ final class ByteRulesRuntime {
             triggerWatcher = null;
         }
         stopAndUnregisterUdpSink();
+        stopAndUnregisterPrimarySink();
         ruleManager.shutdown();
         System.clearProperty(ByteRulesStatus.ACTIVE_SYSTEM_PROPERTY);
+    }
+
+    private void installConfiguredPrimarySink(AuditStderrMode mode) {
+        if (mode == AuditStderrMode.ASYNC) {
+            AsyncStderrAuditSink sink = new AsyncStderrAuditSink();
+            sink.start();
+            RuleDispatcher.setAuditSink(sink);
+            this.installedPrimarySink = sink;
+        } else if (mode == AuditStderrMode.OFF) {
+            RuleDispatcher.setAuditSink(NO_OP_AUDIT_SINK);
+            this.installedPrimarySink = NO_OP_AUDIT_SINK;
+        } else {
+            RuleDispatcher.setAuditSink(null);
+            this.installedPrimarySink = null;
+        }
+    }
+
+    private void closeInstalledAsyncSink() {
+        if (this.installedPrimarySink instanceof AsyncStderrAuditSink) {
+            ((AsyncStderrAuditSink) this.installedPrimarySink).close();
+        }
+    }
+
+    private void stopAndUnregisterPrimarySink() {
+        AuditSink previous = this.installedPrimarySink;
+        closeInstalledAsyncSink();
+        if (previous != null && RuleDispatcher.getAuditSink() == previous) {
+            RuleDispatcher.setAuditSink(null);
+        }
+        this.installedPrimarySink = null;
     }
 
     private void startAndRegisterUdpSink(int port, String appName) {

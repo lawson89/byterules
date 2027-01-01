@@ -28,6 +28,10 @@ final class DispatchingAuditSink implements AuditSink {
         return primarySink;
     }
 
+    boolean isDefaultPrimarySink() {
+        return primarySink == DEFAULT_SINK;
+    }
+
     void addListener(AuditSink sink) {
         if (sink != null) {
             listeners.addIfAbsent(sink);

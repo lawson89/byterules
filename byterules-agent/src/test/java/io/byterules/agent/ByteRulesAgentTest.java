@@ -1,5 +1,6 @@
 package io.byterules.agent;
 
+import io.byterules.agent.audit.AsyncStderrAuditSink;
 import io.byterules.agent.config.RuleFiles;
 import io.byterules.bootstrap.AuditEvent;
 import io.byterules.bootstrap.AuditSink;
@@ -26,7 +27,9 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -103,6 +106,20 @@ class ByteRulesAgentTest {
                 () -> AgentConfig.parse("bundles=" + bundleA + ",auditUdpPort=abc"));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",auditAppName=   "));
+
+        assertEquals(AuditStderrMode.ASYNC, bare.getAuditStderrMode());
+        assertEquals(AuditStderrMode.ASYNC,
+                AgentConfig.parse("bundles=" + bundleA + ",auditStderr=async").getAuditStderrMode());
+        assertEquals(AuditStderrMode.SYNC,
+                AgentConfig.parse("bundles=" + bundleA + ",auditStderr=SYNC").getAuditStderrMode());
+        assertEquals(AuditStderrMode.OFF,
+                AgentConfig.parse("bundles=" + bundleA + ",auditStderr=off").getAuditStderrMode());
+        assertEquals(AuditStderrMode.OFF,
+                AgentConfig.parse("bundles=" + bundleA + ",auditStderr=NONE").getAuditStderrMode());
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",auditStderr="));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentConfig.parse("bundles=" + bundleA + ",auditStderr=stderr"));
     }
 
     @Test
@@ -402,6 +419,113 @@ class ByteRulesAgentTest {
         assertEquals("attached-v2", target.value());
         assertEquals("1.0.1", ByteRulesStatus.current().getBundles().get(0).getVersion());
         assertTrue(Files.exists(trigger));
+    }
+
+    @Test
+    void auditStderrInstallsAsyncByDefaultAndHotSwapsUnderWatchPolicy(@TempDir Path tempDir) throws Exception {
+        Instrumentation inst = ByteBuddyAgent.install();
+        Path bundleDir = tempDir.resolve("bundle-stderr-watch");
+        Files.createDirectories(bundleDir);
+        TestResources.copyTo(
+                "fixtures/agent/attach-v1.toml",
+                bundleDir.resolve("bundle.toml"));
+
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch", inst);
+
+        AuditSink initialPrimary = RuleDispatcher.getAuditSink();
+        assertTrue(initialPrimary instanceof AsyncStderrAuditSink);
+        AsyncStderrAuditSink asyncSink = (AsyncStderrAuditSink) initialPrimary;
+        assertTrue(asyncSink.isRunning());
+        assertFalse(RuleDispatcher.isDefaultAuditSink());
+
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,auditStderr=off", inst);
+        assertFalse(asyncSink.isRunning());
+        AuditSink offSink = RuleDispatcher.getAuditSink();
+        assertFalse(offSink instanceof AsyncStderrAuditSink);
+        assertFalse(RuleDispatcher.isDefaultAuditSink());
+
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,auditStderr=sync", inst);
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
+
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,auditStderr=async", inst);
+        AuditSink reenabledPrimary = RuleDispatcher.getAuditSink();
+        assertTrue(reenabledPrimary instanceof AsyncStderrAuditSink);
+        assertNotSame(asyncSink, reenabledPrimary);
+        assertTrue(((AsyncStderrAuditSink) reenabledPrimary).isRunning());
+
+        ByteRulesAgent.shutdown();
+        assertFalse(((AsyncStderrAuditSink) reenabledPrimary).isRunning());
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
+    }
+
+    @Test
+    void auditStderrPreservesHostSinkInstalledBeforeOrAfterAttach(@TempDir Path tempDir) throws Exception {
+        Instrumentation inst = ByteBuddyAgent.install();
+        Path bundleDir = tempDir.resolve("bundle-stderr-host-sink");
+        Files.createDirectories(bundleDir);
+        TestResources.copyTo(
+                "fixtures/agent/attach-v1.toml",
+                bundleDir.resolve("bundle.toml"));
+
+        AuditSink preInstalledHostSink = new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+        };
+        RuleDispatcher.setAuditSink(preInstalledHostSink);
+
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,auditStderr=off", inst);
+        assertSame(preInstalledHostSink, RuleDispatcher.getAuditSink());
+        ByteRulesAgent.shutdown();
+        assertSame(preInstalledHostSink, RuleDispatcher.getAuditSink());
+
+        RuleDispatcher.setAuditSink(null);
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,auditStderr=async", inst);
+        assertTrue(RuleDispatcher.getAuditSink() instanceof AsyncStderrAuditSink);
+        AsyncStderrAuditSink agentSink = (AsyncStderrAuditSink) RuleDispatcher.getAuditSink();
+        assertTrue(agentSink.isRunning());
+
+        AuditSink lateHostSink = new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+        };
+        RuleDispatcher.setAuditSink(lateHostSink);
+
+        // Reconfiguring auditStderr under watch must stop the superseded AsyncStderrAuditSink
+        // without clobbering the host sink installed after startup.
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,auditStderr=off", inst);
+        assertFalse(agentSink.isRunning());
+        assertSame(lateHostSink, RuleDispatcher.getAuditSink());
+
+        ByteRulesAgent.shutdown();
+        assertSame(lateHostSink, RuleDispatcher.getAuditSink());
+    }
+
+    @Test
+    void auditStderrRejectsChangesUnderManualAndNonePolicies(@TempDir Path tempDir) throws Exception {
+        Instrumentation inst = ByteBuddyAgent.install();
+        Path bundleDir = tempDir.resolve("bundle-stderr-immutable");
+        Files.createDirectories(bundleDir);
+        TestResources.copyTo(
+                "fixtures/agent/attach-v1.toml",
+                bundleDir.resolve("bundle.toml"));
+
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=manual,auditStderr=async", inst);
+        AuditSink manualSink = RuleDispatcher.getAuditSink();
+        assertTrue(manualSink instanceof AsyncStderrAuditSink);
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=manual,auditStderr=off", inst);
+        assertSame(manualSink, RuleDispatcher.getAuditSink());
+        assertTrue(((AsyncStderrAuditSink) manualSink).isRunning());
+
+        ByteRulesAgent.shutdown();
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
+
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=none,auditStderr=sync", inst);
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
+        ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=none,auditStderr=async", inst);
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
     }
 
     private static String jsonQuotes(String singleQuoted) {

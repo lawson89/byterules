@@ -9,7 +9,7 @@ This guide documents the complete lifecycle of a ByteRules rule—from JVM agent
 ```mermaid
 flowchart TD
     subgraph S1["1. Agent Startup & Bundle Discovery"]
-        AgentInit["ByteRulesAgent.premain / agentmain<br/>Parse AgentConfig (bundles, reload, pollMs, auditUdpPort)"]
+        AgentInit["ByteRulesAgent.premain / agentmain<br/>Parse AgentConfig (bundles, reload, pollMs, auditStderr, auditUdpPort)"]
         BootInject["Bootstrap ClassLoader Injection<br/>Extract /META-INF/byterules-bootstrap.jar<br/>appendToBootstrapClassLoaderSearch"]
         Discover["BundleLoader.loadBundles<br/>Resolve bundle.toml files, single bundle dirs,<br/>or sorted child dirs (&lt;parent&gt;/*/bundle.toml)"]
         AgentInit --> BootInject --> Discover
@@ -34,7 +34,7 @@ flowchart TD
         TargetCall["Instrumented Method / Constructor<br/>Passes @TargetKey constant ('Class#method(params)'),<br/>targetClass, signature, self, args, returnValue, thrown"]
         DispatchFast["RuleDispatcher.onEnter / onExit<br/>1. Fast exit if registry.isEmpty() or IN_AGENT<br/>2. snapshot.resolveHandlers(targetKey, targetClass, exit)<br/>3. Short-circuit (0 allocations) if empty"]
         Execute["Handler Execution & Enforcement<br/>Single InvocationContext (+ RuleContext.current())<br/>• RuntimeMetrics.recordEvaluated() (LongAdder)<br/>• BLOCK → recordBlocked() & throw RuleBlockedException<br/>• INJECT → override returnValue on EXIT + recordInjected()<br/>• AUDIT → fail-open (recordRuleError() + ERROR event)"]
-        AuditObs["Observability & Auditing<br/>• DispatchingAuditSink → primary AuditSink<br/>  + listeners (UdpAuditSink → 127.0.0.1:&lt;port&gt; JSON)<br/>• ByteRulesStatus.current() merges AgentStatus + LongAdder counts"]
+        AuditObs["Observability & Auditing<br/>• DispatchingAuditSink → primary AuditSink<br/>  (AsyncStderrAuditSink by default) + listeners (UdpAuditSink → 127.0.0.1:&lt;port&gt; JSON)<br/>• ByteRulesStatus.current() merges AgentStatus + LongAdder counts"]
         TargetCall --> DispatchFast --> Execute --> AuditObs
     end
 
@@ -50,7 +50,7 @@ flowchart TD
 ### Entry Points & Re-Attach Routing
 - **JVM startup (`-javaagent:...`)**: `ByteRulesAgent.premain(String agentArgs, Instrumentation inst)` (`byterules-agent/src/main/java/io/byterules/agent/ByteRulesAgent.java:24`).
 - **Dynamic attach**: `ByteRulesAgent.agentmain(String agentArgs, Instrumentation inst)` (`ByteRulesAgent.java:28`).
-- Both delegate to `ByteRulesAgent.initialize(...)` (`ByteRulesAgent.java:53-86`), which parses `AgentConfig.parse(agentArgs)` (`bundles`, `reload=watch|manual|none`, `pollMs`, `auditUdpPort`, `auditAppName`, or fallback `-Dbyterules.bundles`).
+- Both delegate to `ByteRulesAgent.initialize(...)` (`ByteRulesAgent.java:53-86`), which parses `AgentConfig.parse(agentArgs)` (`bundles`, `reload=watch|manual|none`, `pollMs`, `auditStderr=async|sync|off`, `auditUdpPort`, `auditAppName`, or fallback `-Dbyterules.bundles`).
 - If the agent is already initialized, subsequent `agentmain` calls route through `ByteRulesRuntime.handleReattach(agentArgs, mode)` (`ByteRulesRuntime.java:58`).
 
 ### Bootstrap ClassLoader Injection
@@ -171,7 +171,8 @@ When one or more handlers match the active phase:
   - JVM `Error` instances always propagate.
 
 ### Auditing & Live Telemetry
-- **`DispatchingAuditSink`**: synchronously dispatches each `AuditEvent` to the primary `AuditSink` (`stderr` by default, or custom `RuleDispatcher.setAuditSink(...)`) and all registered listener sinks.
+- **`DispatchingAuditSink`**: dispatches each `AuditEvent` to the primary `AuditSink` (by default `AsyncStderrAuditSink` installed by the agent when `RuleDispatcher.isDefaultAuditSink()` is `true`, or `System.err::println` in `auditStderr=sync` / standalone bootstrap mode, or a quiet no-op sink in `auditStderr=off`, or a custom host `RuleDispatcher.setAuditSink(...)`) and all registered listener sinks.
+- **`AsyncStderrAuditSink`** (`byterules-agent/src/main/java/io/byterules/agent/audit/AsyncStderrAuditSink.java`): enqueues raw `AuditEvent` and `String` entries non-blockingly onto a bounded `ArrayBlockingQueue` (`DEFAULT_QUEUE_CAPACITY = 4096`) and batch-drains up to `64` items per flush on the single daemon thread `byterules-audit-stderr-writer` inside `RuleDispatcher.runAsAgent(...)`, emitting throttled drop-summary warnings (`5s` interval and final shutdown drain).
 - **`UdpAuditSink`** (`byterules-agent/src/main/java/io/byterules/agent/audit/UdpAuditSink.java:28-60`): enqueues events non-blockingly onto a bounded `ArrayBlockingQueue` (`DEFAULT_QUEUE_CAPACITY = 1024`) and drains them on a single daemon thread as compact UTF-8 JSON datagrams (`DEFAULT_MAX_DATAGRAM_BYTES = 8192`, `AuditEventJsonSerializer.DEFAULT_MAX_BYTES`) strictly to loopback **`127.0.0.1:<auditUdpPort>`** (for ByteRules Studio).
 - **`ByteRulesStatus.current()`**: merges the latest `AgentStatus` reload snapshot with live `LongAdder` counters (`evaluatedCount`, `auditCount`, `blockedCount`, `injectedCount`, `ruleErrorCount`).
 
@@ -181,7 +182,7 @@ When one or more handlers match the active phase:
 
 | Stage | Module | Key Classes |
 | --- | --- | --- |
-| **1. Startup & Discovery** | `byterules-agent` | `ByteRulesAgent`, `AgentConfig`, `ByteRulesRuntime`, `RuleFiles`, `BundleLoader` |
+| **1. Startup & Discovery** | `byterules-agent` | `ByteRulesAgent`, `AgentConfig`, `AuditStderrMode`, `ByteRulesRuntime`, `RuleFiles`, `BundleLoader` |
 | **2. Validation & Compilation** | `byterules-agent` | `RuleSetCompiler`, `JavaFileRuleCompiler`, `JexlEngineFactory`, `JexlRuleHandler`, `InvocationJexlContext`, `PhaseAwareRuleHandler`, `MatchingRuleRegistry` |
 | **3. Instrumentation & Hot-Reload** | `byterules-agent` | `DynamicRuleManager`, `ReloadTriggerWatcher`, `ByteBuddyInstrumentationEngine`, `TargetKeyOffsetMapping`, `MethodEntryAdvice`, `VoidMethodExitAdvice`, `NonVoidMethodExitAdvice`, `ConstructorExitAdvice` |
-| **4. Dispatch & Observability** | `byterules-bootstrap` / `byterules-agent` | `RuleDispatcher`, `InvocationContext`, `RuleContext`, `RuntimeMetrics`, `ByteRulesStatus`, `DispatchingAuditSink`, `UdpAuditSink`, `AuditEventJsonSerializer` |
+| **4. Dispatch & Observability** | `byterules-bootstrap` / `byterules-agent` | `RuleDispatcher`, `InvocationContext`, `RuleContext`, `RuntimeMetrics`, `ByteRulesStatus`, `DispatchingAuditSink`, `AsyncStderrAuditSink`, `UdpAuditSink`, `AuditEventJsonSerializer` |

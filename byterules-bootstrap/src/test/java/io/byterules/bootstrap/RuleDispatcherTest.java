@@ -576,6 +576,7 @@ class RuleDispatcherTest {
                 primaryEvents.add(event);
             }
         });
+        assertFalse(RuleDispatcher.isDefaultAuditSink());
         RuleDispatcher.addAuditSink(new AuditSink() {
             @Override
             public void audit(String message) {
@@ -597,7 +598,13 @@ class RuleDispatcherTest {
         assertTrue(listenerEvents.isEmpty());
 
         RuleDispatcher.setAuditSink(null);
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
         AuditSink firstDefault = RuleDispatcher.getAuditSink();
+        AuditSink secondaryOnlyListener = message -> {};
+        RuleDispatcher.addAuditSink(secondaryOnlyListener);
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
+        RuleDispatcher.removeAuditSink(secondaryOnlyListener);
+        assertTrue(RuleDispatcher.isDefaultAuditSink());
         RuleDispatcher.setAuditSink(null);
         AuditSink secondDefault = RuleDispatcher.getAuditSink();
         assertNotNull(firstDefault);
