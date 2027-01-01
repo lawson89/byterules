@@ -116,7 +116,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         row1.add(autoScrollCheckbox);
         row1.add(clearButton);
         row1.add(exportButton);
-        inlineStatusLabel.setForeground(new Color(210, 70, 70));
+        inlineStatusLabel.setForeground(StudioThemeColors.STATUS_ERROR_COLOR);
         row1.add(inlineStatusLabel);
 
         JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
@@ -553,15 +553,7 @@ public final class LiveAuditViewerPanel extends JPanel {
             } else {
                 text = value.toString().toUpperCase(Locale.ROOT);
             }
-            if ("BLOCK".equals(text)) {
-                setForeground(new Color(220, 75, 75));
-            } else if ("AUDIT".equals(text)) {
-                setForeground(new Color(55, 145, 225));
-            } else if ("INJECT".equals(text)) {
-                setForeground(new Color(170, 105, 225));
-            } else {
-                setForeground(UIManager.getColor("Table.foreground"));
-            }
+            setForeground(StudioThemeColors.actionForeground(text, UIManager.getColor("Table.foreground")));
             return this;
         }
     }

@@ -86,8 +86,7 @@ public final class AuditEventJsonParser {
                 user,
                 signature,
                 message,
-                truncated,
-                json);
+                truncated);
     }
 
     public static String toPrettyJson(ReceivedAuditEvent event) {

@@ -20,7 +20,6 @@ public final class ReceivedAuditEvent {
     private final String signature;
     private final String message;
     private final boolean truncated;
-    private final String rawJson;
 
     public ReceivedAuditEvent(
             long sequence,
@@ -35,8 +34,7 @@ public final class ReceivedAuditEvent {
             String user,
             String signature,
             String message,
-            boolean truncated,
-            String rawJson) {
+            boolean truncated) {
         this.sequence = sequence;
         this.schemaVersion = schemaVersion;
         this.pid = pid;
@@ -50,7 +48,6 @@ public final class ReceivedAuditEvent {
         this.signature = signature;
         this.message = message;
         this.truncated = truncated;
-        this.rawJson = rawJson;
     }
 
     public long getSequence() {
@@ -103,10 +100,6 @@ public final class ReceivedAuditEvent {
 
     public boolean isTruncated() {
         return truncated;
-    }
-
-    public String getRawJson() {
-        return rawJson;
     }
 
     public String getAppDisplayLabel() {
@@ -162,8 +155,7 @@ public final class ReceivedAuditEvent {
                 && Objects.equals(action, that.action)
                 && Objects.equals(user, that.user)
                 && Objects.equals(signature, that.signature)
-                && Objects.equals(message, that.message)
-                && Objects.equals(rawJson, that.rawJson);
+                && Objects.equals(message, that.message);
     }
 
     @Override
@@ -171,7 +163,7 @@ public final class ReceivedAuditEvent {
         return Objects.hash(
                 sequence, schemaVersion, pid, appName, timestamp,
                 bundleId, ruleId, qualifiedRuleId, action, user,
-                signature, message, truncated, rawJson);
+                signature, message, truncated);
     }
 
     @Override

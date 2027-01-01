@@ -141,4 +141,35 @@ public final class JdbcSqlCache {
         }
         return sb.toString();
     }
+
+    /**
+     * Reads a non-negative reentrancy depth integer from the active RuleContext.
+     */
+    public static int readDepth(RuleContext rc, String depthKey) {
+        Object value = rc.get(depthKey);
+        if (value instanceof Integer) {
+            return ((Integer) value).intValue();
+        }
+        return 0;
+    }
+
+    /**
+     * Reads a String attribute from the active RuleContext, returning null if absent or non-String.
+     */
+    public static String readStringAttr(RuleContext rc, String key) {
+        Object value = rc.get(key);
+        if (value instanceof String) {
+            return (String) value;
+        }
+        return null;
+    }
+
+    /**
+     * Appends {@code " key=value"} to the buffer when {@code value} is non-null and non-blank.
+     */
+    public static void appendIfNonBlank(StringBuilder sb, String key, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            sb.append(' ').append(key).append('=').append(value.trim());
+        }
+    }
 }

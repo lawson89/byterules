@@ -218,19 +218,12 @@ public final class JavaFileRuleCompiler {
                         if (normalizedExcluded.contains(normalized)) {
                             return;
                         }
-                        try {
-                            Path realCandidate = p.toRealPath();
-                            if (!realCandidate.startsWith(realBase)) {
-                                throw new RuleCompilationException(
-                                        "Java source file '" + normalized
-                                                + "' escapes bundle directory '" + bundleBaseDirectory
-                                                + "' via symbolic link");
-                            }
-                        } catch (IOException e) {
-                            throw new RuleCompilationException(
-                                    "Failed to resolve real path for Java source file '" + normalized + "'",
-                                    e);
-                        }
+                        RuleFiles.verifyResolvedFileContainment(
+                                realBase,
+                                bundleBaseDirectory,
+                                normalized,
+                                "Java source file '" + normalized + "'",
+                                RuleCompilationException::new);
                         sourceFiles.add(normalized);
                     });
         } catch (IOException e) {

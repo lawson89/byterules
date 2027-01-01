@@ -69,8 +69,7 @@ class AuditEventTableModelTest {
                 "alice",
                 "Foo.bar(String)",
                 "Value with, comma, \"quotes\"\nand newline",
-                true,
-                "{}");
+                true);
 
         List<ReceivedAuditEvent> events = Collections.singletonList(special);
         String csv = AuditEventExporter.formatCsv(events);
@@ -157,7 +156,6 @@ class AuditEventTableModelTest {
                 "alice",
                 "Sig.method()",
                 msg,
-                false,
-                "{}");
+                false);
     }
 }

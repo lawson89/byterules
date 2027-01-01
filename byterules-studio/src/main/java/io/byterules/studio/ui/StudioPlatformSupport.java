@@ -17,7 +17,6 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -39,20 +38,6 @@ public final class StudioPlatformSupport {
         return SystemInfo.isMacOS;
     }
 
-    static boolean isMacOsName(String osName) {
-        if (osName == null) {
-            return false;
-        }
-        String normalized = osName.trim().toLowerCase(Locale.ROOT);
-        if (normalized.isEmpty()) {
-            return false;
-        }
-        if (normalized.startsWith("mac")) {
-            return true;
-        }
-        return normalized.contains("darwin");
-    }
-
     public static void configureEarlyMacProperties(boolean darkTheme) {
         configureEarlyMacProperties(darkTheme, isMacOS());
     }
@@ -63,13 +48,6 @@ public final class StudioPlatformSupport {
         }
         System.setProperty(PROP_USE_SCREEN_MENU_BAR, "true");
         System.setProperty(PROP_APPLICATION_NAME, APP_NAME);
-        setMacAppearanceProperty(darkTheme);
-    }
-
-    public static void updateMacAppearanceProperty(boolean darkTheme) {
-        if (!isMacOS()) {
-            return;
-        }
         setMacAppearanceProperty(darkTheme);
     }
 

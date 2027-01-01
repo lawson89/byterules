@@ -4,6 +4,7 @@ import io.byterules.bootstrap.AbstractRuleHandler;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.helpers.HttpHelpers;
+import io.byterules.bootstrap.helpers.ReflectHelpers;
 
 /**
  * Captures Jakarta Servlet HTTP request metadata and fallback principal from
@@ -23,7 +24,7 @@ public final class ServletRequestPrincipalHandler extends AbstractRuleHandler {
             return;
         }
         RuleContext rc = ctx.ruleContext();
-        int depth = readDepth(rc);
+        int depth = JdbcSqlCache.readDepth(rc, KEY_HTTP_DEPTH);
         rc.put(KEY_HTTP_DEPTH, Integer.valueOf(depth + 1));
         if (depth > 0) {
             return;
@@ -53,7 +54,7 @@ public final class ServletRequestPrincipalHandler extends AbstractRuleHandler {
             return;
         }
         RuleContext rc = ctx.ruleContext();
-        int depth = readDepth(rc);
+        int depth = JdbcSqlCache.readDepth(rc, KEY_HTTP_DEPTH);
         if (depth <= 1) {
             rc.remove(KEY_HTTP_DEPTH);
             rc.remove(KEY_HTTP_METHOD);
@@ -66,9 +67,9 @@ public final class ServletRequestPrincipalHandler extends AbstractRuleHandler {
     }
 
     private static String extractServletUser(Object request) {
-        Object principal = SpringSecurityPrincipalHandler.invokePublicNoArg(request, "getUserPrincipal");
+        Object principal = ReflectHelpers.invokePublicNoArg(request, "getUserPrincipal");
         if (principal != null) {
-            Object nameObj = SpringSecurityPrincipalHandler.invokePublicNoArg(principal, "getName");
+            Object nameObj = ReflectHelpers.invokePublicNoArg(principal, "getName");
             if (nameObj instanceof String) {
                 String name = ((String) nameObj).trim();
                 if (!name.isEmpty()) {
@@ -76,7 +77,7 @@ public final class ServletRequestPrincipalHandler extends AbstractRuleHandler {
                 }
             }
         }
-        Object remoteUserObj = SpringSecurityPrincipalHandler.invokePublicNoArg(request, "getRemoteUser");
+        Object remoteUserObj = ReflectHelpers.invokePublicNoArg(request, "getRemoteUser");
         if (remoteUserObj instanceof String) {
             String remoteUser = ((String) remoteUserObj).trim();
             if (!remoteUser.isEmpty()) {
@@ -84,14 +85,6 @@ public final class ServletRequestPrincipalHandler extends AbstractRuleHandler {
             }
         }
         return null;
-    }
-
-    private static int readDepth(RuleContext rc) {
-        Object value = rc.get(KEY_HTTP_DEPTH);
-        if (value instanceof Integer) {
-            return ((Integer) value).intValue();
-        }
-        return 0;
     }
 
     private static void putIfNonBlank(RuleContext rc, String key, String value) {

@@ -43,23 +43,8 @@ public final class BundleScaffolder {
         if (request == null) {
             throw new IllegalArgumentException("NewBundleRequest must not be null");
         }
-        Path parentDir = request.getParentDirectory();
-        if (parentDir == null) {
-            throw new IllegalArgumentException("Parent directory is required.");
-        }
-        Path normalizedParent = parentDir.toAbsolutePath().normalize();
-        if (!Files.exists(normalizedParent) || !Files.isDirectory(normalizedParent)) {
-            throw new IllegalArgumentException("Parent directory does not exist: " + normalizedParent);
-        }
-
         String bundleId = validateIdentifier(request.getBundleId(), "Bundle ID");
-        Path bundleDir = normalizedParent.resolve(bundleId).normalize();
-        if (!bundleDir.startsWith(normalizedParent) || bundleDir.equals(normalizedParent)) {
-            throw new IllegalArgumentException("Invalid bundle directory path for ID: " + bundleId);
-        }
-        if (Files.exists(bundleDir)) {
-            throw new IllegalArgumentException("Bundle directory already exists: " + bundleDir);
-        }
+        Path bundleDir = resolveNewBundleDirectory(request, bundleId);
 
         String bundleName = nonBlankOrDefault(request.getName(), bundleId);
         String version = nonBlankOrDefault(request.getVersion(), "1.0.0");
@@ -74,75 +59,10 @@ public final class BundleScaffolder {
             defaultAction = RuleAction.AUDIT;
         }
 
-        StarterBundleIcon starterIcon = request.getStarterIcon();
-        Path customIconPath = request.getCustomIconPath();
-        if (starterIcon != null && customIconPath != null) {
-            throw new IllegalArgumentException("Specify either a starter icon or a custom icon file, not both.");
-        }
-
-        String iconFileName = null;
-        byte[] iconBytes = null;
-        if (customIconPath != null) {
-            Path normalizedIcon = customIconPath.toAbsolutePath().normalize();
-            if (!Files.isRegularFile(normalizedIcon) || !Files.isReadable(normalizedIcon)) {
-                throw new IllegalArgumentException("Custom icon file does not exist or is not readable: " + normalizedIcon);
-            }
-            Path namePath = normalizedIcon.getFileName();
-            if (namePath == null || !StarterBundleIcon.isSupportedIconExtension(namePath.toString())) {
-                throw new IllegalArgumentException("Custom icon must be a .svg or .png file: " + normalizedIcon);
-            }
-            String lowerName = namePath.toString().toLowerCase(Locale.ROOT);
-            if (lowerName.endsWith(".svg")) {
-                iconFileName = "icon.svg";
-            } else {
-                iconFileName = "icon.png";
-            }
-            try {
-                long iconSize = Files.size(normalizedIcon);
-                if (iconSize <= 0L) {
-                    throw new IllegalArgumentException("Custom icon file is empty: " + normalizedIcon);
-                }
-                if (iconSize > StarterBundleIcon.MAX_ICON_FILE_BYTES) {
-                    throw new IllegalArgumentException("Custom icon file exceeds maximum size of 256 KB: " + normalizedIcon);
-                }
-                iconBytes = Files.readAllBytes(normalizedIcon);
-            } catch (IOException ex) {
-                throw new IllegalStateException("Failed to read custom icon file " + normalizedIcon + ": " + ex.getMessage(), ex);
-            }
-        } else if (starterIcon != null) {
-            iconFileName = "icon.svg";
-            iconBytes = readStarterIconBytes(starterIcon);
-        }
-
-        Path manifestFile = bundleDir.resolve("bundle.toml");
-        Path handlersDir = bundleDir.resolve("handlers");
-        Path scriptsDir = bundleDir.resolve("scripts");
-
-        try {
-            Files.createDirectories(handlersDir);
-            Files.createDirectories(scriptsDir);
-            if (iconFileName != null && iconBytes != null) {
-                Files.write(bundleDir.resolve(iconFileName), iconBytes);
-            }
-            StringBuilder toml = new StringBuilder();
-            toml.append("[bundle]\n");
-            toml.append("id = ").append(quoteTomlString(bundleId)).append("\n");
-            toml.append("name = ").append(quoteTomlString(bundleName)).append("\n");
-            toml.append("version = ").append(quoteTomlString(version)).append("\n");
-            if (!description.isEmpty()) {
-                toml.append("description = ").append(quoteTomlString(description)).append("\n");
-            }
-            if (iconFileName != null) {
-                toml.append("icon = ").append(quoteTomlString(iconFileName)).append("\n");
-            }
-            toml.append("enabled = true\n");
-            toml.append("default_mode = ").append(quoteTomlString(defaultMode.name())).append("\n");
-            toml.append("default_action = ").append(quoteTomlString(defaultAction.name())).append("\n");
-
-            Files.write(manifestFile, toml.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (IOException ex) {
-            throw new IllegalStateException("Failed to create bundle files in " + bundleDir + ": " + ex.getMessage(), ex);
-        }
+        ResolvedIcon icon = resolveBundleIcon(request.getStarterIcon(), request.getCustomIconPath());
+        String manifestToml = buildBundleManifestHeaderToml(
+                bundleId, bundleName, version, description, icon.fileName, defaultMode, defaultAction);
+        Path manifestFile = writeBundleScaffoldFiles(bundleDir, icon, manifestToml);
 
         Path createdStarterFile = null;
         if (request.isIncludeStarterRule()) {
@@ -167,6 +87,106 @@ public final class BundleScaffolder {
 
         bundleLoader.loadBundle(bundleDir, true);
         return new ScaffoldResult(bundleDir, manifestFile, createdStarterFile);
+    }
+
+    private static Path resolveNewBundleDirectory(NewBundleRequest request, String bundleId) {
+        Path parentDir = request.getParentDirectory();
+        if (parentDir == null) {
+            throw new IllegalArgumentException("Parent directory is required.");
+        }
+        Path normalizedParent = parentDir.toAbsolutePath().normalize();
+        if (!Files.exists(normalizedParent) || !Files.isDirectory(normalizedParent)) {
+            throw new IllegalArgumentException("Parent directory does not exist: " + normalizedParent);
+        }
+        Path bundleDir = normalizedParent.resolve(bundleId).normalize();
+        if (!bundleDir.startsWith(normalizedParent) || bundleDir.equals(normalizedParent)) {
+            throw new IllegalArgumentException("Invalid bundle directory path for ID: " + bundleId);
+        }
+        if (Files.exists(bundleDir)) {
+            throw new IllegalArgumentException("Bundle directory already exists: " + bundleDir);
+        }
+        return bundleDir;
+    }
+
+    private static ResolvedIcon resolveBundleIcon(StarterBundleIcon starterIcon, Path customIconPath) {
+        if (starterIcon != null && customIconPath != null) {
+            throw new IllegalArgumentException("Specify either a starter icon or a custom icon file, not both.");
+        }
+        if (customIconPath != null) {
+            Path normalizedIcon = customIconPath.toAbsolutePath().normalize();
+            if (!Files.isRegularFile(normalizedIcon) || !Files.isReadable(normalizedIcon)) {
+                throw new IllegalArgumentException("Custom icon file does not exist or is not readable: " + normalizedIcon);
+            }
+            Path namePath = normalizedIcon.getFileName();
+            if (namePath == null || !StarterBundleIcon.isSupportedIconExtension(namePath.toString())) {
+                throw new IllegalArgumentException("Custom icon must be a .svg or .png file: " + normalizedIcon);
+            }
+            String lowerName = namePath.toString().toLowerCase(Locale.ROOT);
+            String iconFileName;
+            if (lowerName.endsWith(".svg")) {
+                iconFileName = "icon.svg";
+            } else {
+                iconFileName = "icon.png";
+            }
+            try {
+                long iconSize = Files.size(normalizedIcon);
+                if (iconSize <= 0L) {
+                    throw new IllegalArgumentException("Custom icon file is empty: " + normalizedIcon);
+                }
+                if (iconSize > StarterBundleIcon.MAX_ICON_FILE_BYTES) {
+                    throw new IllegalArgumentException("Custom icon file exceeds maximum size of 256 KB: " + normalizedIcon);
+                }
+                return new ResolvedIcon(iconFileName, Files.readAllBytes(normalizedIcon));
+            } catch (IOException ex) {
+                throw new IllegalStateException("Failed to read custom icon file " + normalizedIcon + ": " + ex.getMessage(), ex);
+            }
+        }
+        if (starterIcon != null) {
+            return new ResolvedIcon("icon.svg", readStarterIconBytes(starterIcon));
+        }
+        return new ResolvedIcon(null, null);
+    }
+
+    private static String buildBundleManifestHeaderToml(
+            String bundleId,
+            String bundleName,
+            String version,
+            String description,
+            String iconFileName,
+            RuleMode defaultMode,
+            RuleAction defaultAction) {
+        StringBuilder toml = new StringBuilder();
+        toml.append("[bundle]\n");
+        toml.append("id = ").append(quoteTomlString(bundleId)).append("\n");
+        toml.append("name = ").append(quoteTomlString(bundleName)).append("\n");
+        toml.append("version = ").append(quoteTomlString(version)).append("\n");
+        if (!description.isEmpty()) {
+            toml.append("description = ").append(quoteTomlString(description)).append("\n");
+        }
+        if (iconFileName != null) {
+            toml.append("icon = ").append(quoteTomlString(iconFileName)).append("\n");
+        }
+        toml.append("enabled = true\n");
+        toml.append("default_mode = ").append(quoteTomlString(defaultMode.name())).append("\n");
+        toml.append("default_action = ").append(quoteTomlString(defaultAction.name())).append("\n");
+        return toml.toString();
+    }
+
+    private static Path writeBundleScaffoldFiles(Path bundleDir, ResolvedIcon icon, String manifestToml) {
+        Path manifestFile = bundleDir.resolve("bundle.toml");
+        Path handlersDir = bundleDir.resolve("handlers");
+        Path scriptsDir = bundleDir.resolve("scripts");
+        try {
+            Files.createDirectories(handlersDir);
+            Files.createDirectories(scriptsDir);
+            if (icon.fileName != null && icon.bytes != null) {
+                Files.write(bundleDir.resolve(icon.fileName), icon.bytes);
+            }
+            Files.write(manifestFile, manifestToml.getBytes(StandardCharsets.UTF_8));
+            return manifestFile;
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to create bundle files in " + bundleDir + ": " + ex.getMessage(), ex);
+        }
     }
 
     private static byte[] readStarterIconBytes(StarterBundleIcon starterIcon) {
@@ -203,13 +223,7 @@ public final class BundleScaffolder {
         }
 
         String ruleId = validateIdentifier(request.getRuleId(), "Rule ID");
-        RuleBundle existingBundle = bundleLoader.loadBundle(bundleDir, true);
-        for (RuleDefinition existingRule : existingBundle.getRules()) {
-            if (existingRule.getId().equalsIgnoreCase(ruleId)) {
-                throw new IllegalArgumentException("Duplicate rule ID '" + ruleId + "' in bundle '"
-                        + existingBundle.getMetadata().getId() + "'.");
-            }
-        }
+        RuleBundle existingBundle = loadExistingBundleForNewRule(bundleDir, ruleId);
 
         RuleWhen when = request.getWhen();
         if (when == null) {
@@ -244,23 +258,69 @@ public final class BundleScaffolder {
         if (methods.isEmpty()) {
             throw new IllegalArgumentException("At least one target method name is required.");
         }
-        List<String> params = cleanNonBlankList(request.getParams());
+        List<String> params = validateTargetParams(request.getParams());
+
+        PreparedRuleArtifact artifact = validateAndPrepareRuleArtifact(bundleDir, ruleId, when, action, request);
+        try {
+            appendRuleBlock(
+                    manifestFile,
+                    ruleId,
+                    when,
+                    mode,
+                    action,
+                    message,
+                    targetKind,
+                    targetValues,
+                    methods,
+                    params,
+                    artifact.tomlKey,
+                    artifact.tomlValue);
+        } catch (RuntimeException | Error ex) {
+            if (artifact.createdFile != null) {
+                try {
+                    Files.deleteIfExists(artifact.createdFile);
+                } catch (IOException suppressed) {
+                    ex.addSuppressed(suppressed);
+                }
+            }
+            throw ex;
+        }
+
+        return new ScaffoldResult(bundleDir, manifestFile, artifact.createdFile);
+    }
+
+    private RuleBundle loadExistingBundleForNewRule(Path bundleDir, String ruleId) {
+        RuleBundle existingBundle = bundleLoader.loadBundle(bundleDir, true);
+        for (RuleDefinition existingRule : existingBundle.getRules()) {
+            if (existingRule.getId().equalsIgnoreCase(ruleId)) {
+                throw new IllegalArgumentException("Duplicate rule ID '" + ruleId + "' in bundle '"
+                        + existingBundle.getMetadata().getId() + "'.");
+            }
+        }
+        return existingBundle;
+    }
+
+    private static List<String> validateTargetParams(List<String> rawParams) {
+        List<String> params = cleanNonBlankList(rawParams);
         for (String paramType : params) {
             if ("*".equals(paramType)) {
                 throw new IllegalArgumentException(
                         "Wildcard '*' is not supported in params; specify exact erased Java parameter types.");
             }
         }
+        return params;
+    }
 
+    private static PreparedRuleArtifact validateAndPrepareRuleArtifact(
+            Path bundleDir,
+            String ruleId,
+            RuleWhen when,
+            RuleAction action,
+            NewRuleRequest request) {
         HandlerSourceType sourceType = request.getHandlerSourceType();
         if (sourceType == null) {
             throw new IllegalArgumentException("Handler source type is required.");
         }
-
-        Path createdFile = null;
-        String handlerTomlKey;
-        String handlerTomlValue;
-
         if (sourceType == HandlerSourceType.JAVA_FILE) {
             String className = nonBlankOrDefault(request.getHandlerClassName(), suggestHandlerClassName(ruleId));
             if (!VALID_JAVA_CLASS_PATTERN.matcher(className).matches()) {
@@ -275,10 +335,9 @@ public final class BundleScaffolder {
                 throw new IllegalArgumentException("Handler file already exists: " + targetJavaFile);
             }
             createJavaHandlerFile(handlersDir, targetJavaFile, className, ruleId, when, action);
-            createdFile = targetJavaFile;
-            handlerTomlKey = "handler";
-            handlerTomlValue = "handlers/" + className + ".java";
-        } else if (sourceType == HandlerSourceType.JEXL_SCRIPT) {
+            return new PreparedRuleArtifact(targetJavaFile, "handler", "handlers/" + className + ".java");
+        }
+        if (sourceType == HandlerSourceType.JEXL_SCRIPT) {
             String scriptName = nonBlankOrDefault(request.getScriptFileName(), ruleId + ".jexl");
             if (!scriptName.endsWith(".jexl")) {
                 scriptName = scriptName + ".jexl";
@@ -295,44 +354,35 @@ public final class BundleScaffolder {
                 throw new IllegalArgumentException("Script file already exists: " + targetScriptFile);
             }
             createJexlScriptFile(scriptsDir, targetScriptFile, ruleId, when, action);
-            createdFile = targetScriptFile;
-            handlerTomlKey = "script";
-            handlerTomlValue = "scripts/" + scriptName;
-        } else {
-            String expr = trimToEmpty(request.getInlineExpression());
-            if (expr.isEmpty()) {
-                expr = "true";
-            }
-            handlerTomlKey = "expr";
-            handlerTomlValue = expr;
+            return new PreparedRuleArtifact(targetScriptFile, "script", "scripts/" + scriptName);
         }
-
-        try {
-            appendRuleBlock(
-                    manifestFile,
-                    ruleId,
-                    when,
-                    mode,
-                    action,
-                    message,
-                    targetKind,
-                    targetValues,
-                    methods,
-                    params,
-                    handlerTomlKey,
-                    handlerTomlValue);
-        } catch (RuntimeException | Error ex) {
-            if (createdFile != null) {
-                try {
-                    Files.deleteIfExists(createdFile);
-                } catch (IOException suppressed) {
-                    ex.addSuppressed(suppressed);
-                }
-            }
-            throw ex;
+        String expr = trimToEmpty(request.getInlineExpression());
+        if (expr.isEmpty()) {
+            expr = "true";
         }
+        return new PreparedRuleArtifact(null, "expr", expr);
+    }
 
-        return new ScaffoldResult(bundleDir, manifestFile, createdFile);
+    private static final class ResolvedIcon {
+        private final String fileName;
+        private final byte[] bytes;
+
+        private ResolvedIcon(String fileName, byte[] bytes) {
+            this.fileName = fileName;
+            this.bytes = bytes;
+        }
+    }
+
+    private static final class PreparedRuleArtifact {
+        private final Path createdFile;
+        private final String tomlKey;
+        private final String tomlValue;
+
+        private PreparedRuleArtifact(Path createdFile, String tomlKey, String tomlValue) {
+            this.createdFile = createdFile;
+            this.tomlKey = tomlKey;
+            this.tomlValue = tomlValue;
+        }
     }
 
     public static String suggestHandlerClassName(String ruleId) {

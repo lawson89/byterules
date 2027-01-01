@@ -36,7 +36,7 @@ public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
             clearPrincipal(rc);
             return;
         }
-        Object nameObj = invokePublicNoArg(authentication, "getName");
+        Object nameObj = ReflectHelpers.invokePublicNoArg(authentication, "getName");
         if (nameObj instanceof String) {
             String name = ((String) nameObj).trim();
             if (!name.isEmpty()) {
@@ -48,7 +48,7 @@ public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
             rc.setUser(null);
         }
 
-        Object authenticatedObj = invokePublicNoArg(authentication, "isAuthenticated");
+        Object authenticatedObj = ReflectHelpers.invokePublicNoArg(authentication, "isAuthenticated");
         if (authenticatedObj instanceof Boolean) {
             rc.put(KEY_PRINCIPAL_AUTHENTICATED, authenticatedObj);
         } else {
@@ -75,10 +75,6 @@ public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
         rc.remove(KEY_PRINCIPAL_AUTHORITIES);
     }
 
-    public static Object invokePublicNoArg(Object target, String methodName) {
-        return ReflectHelpers.invokePublicNoArg(target, methodName);
-    }
-
     private boolean isClearInvocation(InvocationContext ctx) {
         RuleMetadata rule = ctx.rule();
         if (rule != null && CLEAR_RULE_ID.equals(rule.getRuleId())) {
@@ -92,7 +88,7 @@ public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
     }
 
     private static String extractAuthorities(Object authentication) {
-        Object authoritiesObj = invokePublicNoArg(authentication, "getAuthorities");
+        Object authoritiesObj = ReflectHelpers.invokePublicNoArg(authentication, "getAuthorities");
         if (!(authoritiesObj instanceof Collection)) {
             return null;
         }
@@ -102,7 +98,7 @@ public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
             if (item == null) {
                 continue;
             }
-            Object authorityName = invokePublicNoArg(item, "getAuthority");
+            Object authorityName = ReflectHelpers.invokePublicNoArg(item, "getAuthority");
             String text;
             if (authorityName != null) {
                 text = String.valueOf(authorityName).trim();

@@ -12,7 +12,6 @@ public final class AuditEventFilter {
 
     private final String actionFilter;
     private final String appFilter;
-    private final String searchText;
     private final String normalizedSearch;
 
     public AuditEventFilter(String actionFilter, String appFilter, String searchText) {
@@ -27,27 +26,14 @@ public final class AuditEventFilter {
             this.appFilter = appFilter.trim();
         }
         if (searchText == null) {
-            this.searchText = "";
+            this.normalizedSearch = "";
         } else {
-            this.searchText = searchText;
+            this.normalizedSearch = searchText.trim().toLowerCase(Locale.ROOT);
         }
-        this.normalizedSearch = this.searchText.trim().toLowerCase(Locale.ROOT);
     }
 
     public static AuditEventFilter empty() {
         return new AuditEventFilter(ACTION_ALL, APP_ALL, "");
-    }
-
-    public String getActionFilter() {
-        return actionFilter;
-    }
-
-    public String getAppFilter() {
-        return appFilter;
-    }
-
-    public String getSearchText() {
-        return searchText;
     }
 
     public boolean matches(ReceivedAuditEvent event) {

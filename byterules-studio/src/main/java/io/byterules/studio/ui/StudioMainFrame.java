@@ -21,6 +21,7 @@ import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSeparator;
+import javax.swing.AbstractAction;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
@@ -30,7 +31,6 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -46,9 +46,6 @@ import java.util.function.Consumer;
  * Main Swing + FlatLaf frame for ByteRules Studio.
  */
 public final class StudioMainFrame extends JFrame {
-
-    private static final Color STATUS_PASS_COLOR = new Color(46, 155, 86);
-    private static final Color STATUS_ERROR_COLOR = new Color(210, 70, 70);
 
     private final StudioPreferences preferences;
     private final BundleScaffolder scaffolder = new BundleScaffolder();
@@ -117,155 +114,80 @@ public final class StudioMainFrame extends JFrame {
         liveAuditViewerPanel.startListeningIfConfigured();
     }
 
+    private static AbstractAction createAction(String label, final Runnable callback) {
+        return new AbstractAction(label) {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                callback.run();
+            }
+        };
+    }
+
+    private static JMenuItem createMenuItem(AbstractAction action, KeyStroke accelerator) {
+        JMenuItem item = new JMenuItem(action);
+        if (accelerator != null) {
+            item.setAccelerator(accelerator);
+        }
+        return item;
+    }
+
+    private static void bindActionButton(JButton button, AbstractAction action, String text, String tooltip) {
+        button.setAction(action);
+        if (text != null) {
+            button.setText(text);
+        }
+        button.setFocusable(false);
+        button.setIconTextGap(6);
+        button.setToolTipText(tooltip);
+    }
+
     private void initMenuBar() {
         JMenuBar menuBar = new JMenuBar();
 
         int menuMask = StudioPlatformSupport.getMenuShortcutKeyMaskEx();
         int menuShiftMask = menuMask | InputEvent.SHIFT_DOWN_MASK;
 
+        AbstractAction newBundleAction = createAction("New Bundle...", this::openNewBundleWizard);
+        AbstractAction newRuleAction = createAction("New Rule...", this::openNewRuleWizard);
+        AbstractAction openDirAction = createAction("Open Bundle Directory...", bundleExplorerPanel::addDirectoryViaChooser);
+        AbstractAction saveAllAction = createAction("Save All", ruleAuthoringPanel::saveAllTabs);
+        AbstractAction revalidateAction = createAction("Refresh / Revalidate Bundles", bundleExplorerPanel::revalidateBundles);
+        AbstractAction triggerReloadAction = createAction("Trigger Reload", this::triggerAgentReload);
+        AbstractAction toggleThemeAction = createAction("Toggle Light/Dark Theme", this::toggleTheme);
+
         JMenu fileMenu = new JMenu("File");
-        JMenuItem newBundleItem = new JMenuItem("New Bundle...");
-        newBundleItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, menuShiftMask));
-        newBundleItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                openNewBundleWizard();
-            }
-        });
-        JMenuItem newRuleItem = new JMenuItem("New Rule...");
-        newRuleItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, menuMask));
-        newRuleItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                openNewRuleWizard();
-            }
-        });
-        JMenuItem openDirItem = new JMenuItem("Open Bundle Directory...");
-        openDirItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuMask));
-        openDirItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                bundleExplorerPanel.addDirectoryViaChooser();
-            }
-        });
-        JMenuItem saveItem = new JMenuItem("Save");
-        saveItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask));
-        saveItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                ruleAuthoringPanel.saveActiveTab();
-            }
-        });
-        JMenuItem saveAllItem = new JMenuItem("Save All");
-        saveAllItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuShiftMask));
-        saveAllItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                ruleAuthoringPanel.saveAllTabs();
-            }
-        });
-        JMenuItem revalidateItem = new JMenuItem("Refresh / Revalidate Bundles");
-        revalidateItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, menuMask));
-        revalidateItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                bundleExplorerPanel.revalidateBundles();
-            }
-        });
-        JMenuItem triggerReloadItem = new JMenuItem("Trigger Reload");
-        triggerReloadItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, menuShiftMask));
-        triggerReloadItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                triggerAgentReload();
-            }
-        });
-        fileMenu.add(newBundleItem);
-        fileMenu.add(newRuleItem);
+        fileMenu.add(createMenuItem(newBundleAction, KeyStroke.getKeyStroke(KeyEvent.VK_N, menuShiftMask)));
+        fileMenu.add(createMenuItem(newRuleAction, KeyStroke.getKeyStroke(KeyEvent.VK_N, menuMask)));
         fileMenu.addSeparator();
-        fileMenu.add(openDirItem);
-        fileMenu.add(saveItem);
-        fileMenu.add(saveAllItem);
-        fileMenu.add(revalidateItem);
-        fileMenu.add(triggerReloadItem);
+        fileMenu.add(createMenuItem(openDirAction, KeyStroke.getKeyStroke(KeyEvent.VK_O, menuMask)));
+        fileMenu.add(createMenuItem(createAction("Save", ruleAuthoringPanel::saveActiveTab),
+                KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask)));
+        fileMenu.add(createMenuItem(saveAllAction, KeyStroke.getKeyStroke(KeyEvent.VK_S, menuShiftMask)));
+        fileMenu.add(createMenuItem(revalidateAction, KeyStroke.getKeyStroke(KeyEvent.VK_R, menuMask)));
+        fileMenu.add(createMenuItem(triggerReloadAction, KeyStroke.getKeyStroke(KeyEvent.VK_R, menuShiftMask)));
         if (!StudioPlatformSupport.isMacOS()) {
-            JMenuItem exitItem = new JMenuItem("Exit");
-            exitItem.addActionListener(new ActionListener() {
-                @Override
-                public void actionPerformed(ActionEvent e) {
-                    shutdown();
-                }
-            });
             fileMenu.addSeparator();
-            fileMenu.add(exitItem);
+            fileMenu.add(createMenuItem(createAction("Exit", this::shutdown), null));
         }
 
         JMenu viewMenu = new JMenu("View");
-        JMenuItem toggleThemeItem = new JMenuItem("Toggle Light/Dark Theme");
-        toggleThemeItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, menuShiftMask));
-        toggleThemeItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                toggleTheme();
-            }
-        });
-        viewMenu.add(toggleThemeItem);
+        viewMenu.add(createMenuItem(toggleThemeAction, KeyStroke.getKeyStroke(KeyEvent.VK_T, menuShiftMask)));
 
         JMenu auditMenu = new JMenu("Audit");
-        JMenuItem toggleListenItem = new JMenuItem("Start/Stop UDP Listener");
-        toggleListenItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                liveAuditViewerPanel.toggleListening();
-            }
-        });
-        JMenuItem clearEventsItem = new JMenuItem("Clear Events");
-        clearEventsItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                liveAuditViewerPanel.clearEvents();
-            }
-        });
-        JMenuItem exportCsvItem = new JMenuItem("Export CSV...");
-        exportCsvItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                liveAuditViewerPanel.exportViaDialog("csv");
-            }
-        });
-        JMenuItem exportJsonlItem = new JMenuItem("Export JSONL...");
-        exportJsonlItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                liveAuditViewerPanel.exportViaDialog("jsonl");
-            }
-        });
-        auditMenu.add(toggleListenItem);
-        auditMenu.add(clearEventsItem);
+        auditMenu.add(createMenuItem(createAction("Start/Stop UDP Listener", liveAuditViewerPanel::toggleListening), null));
+        auditMenu.add(createMenuItem(createAction("Clear Events", liveAuditViewerPanel::clearEvents), null));
         auditMenu.addSeparator();
-        auditMenu.add(exportCsvItem);
-        auditMenu.add(exportJsonlItem);
+        auditMenu.add(createMenuItem(createAction("Export CSV...", () -> liveAuditViewerPanel.exportViaDialog("csv")), null));
+        auditMenu.add(createMenuItem(createAction("Export JSONL...", () -> liveAuditViewerPanel.exportViaDialog("jsonl")), null));
 
         JMenu helpMenu = new JMenu("Help");
-        JMenuItem quickRefItem = new JMenuItem("ByteRules Quick Reference");
-        quickRefItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                tabbedPane.setSelectedComponent(ruleAuthoringPanel);
-                ruleAuthoringPanel.setReferenceVisible(true);
-            }
-        });
-        helpMenu.add(quickRefItem);
+        helpMenu.add(createMenuItem(createAction("ByteRules Quick Reference", () -> {
+            tabbedPane.setSelectedComponent(ruleAuthoringPanel);
+            ruleAuthoringPanel.setReferenceVisible(true);
+        }), null));
         if (!StudioPlatformSupport.isMacOS()) {
-            JMenuItem aboutItem = new JMenuItem("About ByteRules Studio");
-            aboutItem.addActionListener(new ActionListener() {
-                @Override
-                public void actionPerformed(ActionEvent e) {
-                    showAboutDialog();
-                }
-            });
             helpMenu.addSeparator();
-            helpMenu.add(aboutItem);
+            helpMenu.add(createMenuItem(createAction("About ByteRules Studio", this::showAboutDialog), null));
         }
 
         menuBar.add(fileMenu);
@@ -273,10 +195,18 @@ public final class StudioMainFrame extends JFrame {
         menuBar.add(auditMenu);
         menuBar.add(helpMenu);
         setJMenuBar(menuBar);
+
+        bindActionButton(newBundleButton, newBundleAction, "New Bundle...", "Create a new rule bundle scaffold");
+        bindActionButton(newRuleButton, newRuleAction, "New Rule...", "Add a new rule to an existing bundle");
+        bindActionButton(openBundleButton, openDirAction, "Open Directory...", "Open a directory containing rule bundles");
+        bindActionButton(saveAllButton, saveAllAction, "Save All", "Save all modified authoring tabs");
+        bindActionButton(revalidateButton, revalidateAction, "Revalidate", "Reload and revalidate all configured bundles");
+        bindActionButton(triggerReloadButton, triggerReloadAction, "Trigger Reload",
+                "Touch .reload in configured bundle roots to signal running agents to reload");
+        bindActionButton(themeToggleButton, toggleThemeAction, "", "Switch between Light and Dark theme");
     }
 
     private void initToolBar() {
-        configureActionButton(newBundleButton, "Create a new rule bundle scaffold");
         newBundleButton.putClientProperty(FlatClientProperties.STYLE,
                 "background: $Button.default.background;"
                         + " foreground: $Button.default.foreground;"
@@ -286,62 +216,6 @@ public final class StudioMainFrame extends JFrame {
                         + " focusedBorderColor: $Button.default.focusedBorderColor;"
                         + " pressedBackground: $Button.default.pressedBackground;"
                         + " font: bold");
-        newBundleButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                openNewBundleWizard();
-            }
-        });
-
-        configureActionButton(newRuleButton, "Add a new rule to an existing bundle");
-        newRuleButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                openNewRuleWizard();
-            }
-        });
-
-        configureActionButton(openBundleButton, "Open a directory containing rule bundles");
-        openBundleButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                bundleExplorerPanel.addDirectoryViaChooser();
-            }
-        });
-
-        configureActionButton(saveAllButton, "Save all modified authoring tabs");
-        saveAllButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                ruleAuthoringPanel.saveAllTabs();
-            }
-        });
-
-        configureActionButton(revalidateButton, "Reload and revalidate all configured bundles");
-        revalidateButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                bundleExplorerPanel.revalidateBundles();
-            }
-        });
-
-        configureActionButton(
-                triggerReloadButton,
-                "Touch .reload in configured bundle roots to signal running agents to reload");
-        triggerReloadButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                triggerAgentReload();
-            }
-        });
-
-        configureActionButton(themeToggleButton, "Switch between Light and Dark theme");
-        themeToggleButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                toggleTheme();
-            }
-        });
 
         JPanel leftActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         leftActions.setOpaque(false);
@@ -369,17 +243,8 @@ public final class StudioMainFrame extends JFrame {
         add(actionBar, BorderLayout.NORTH);
     }
 
-    private static void configureActionButton(JButton button, String tooltip) {
-        button.setFocusable(false);
-        button.setIconTextGap(6);
-        button.setToolTipText(tooltip);
-    }
-
     private void refreshActionBarAppearance() {
-        Color border = UIManager.getColor("Separator.foreground");
-        if (border == null) {
-            border = new Color(180, 180, 180);
-        }
+        Color border = StudioThemeColors.resolveSeparatorColor();
         Color barBackground;
         if (darkTheme) {
             barBackground = new Color(0x2B, 0x2D, 0x31);
@@ -409,10 +274,7 @@ public final class StudioMainFrame extends JFrame {
     }
 
     private void refreshStatusBarBorder() {
-        Color border = UIManager.getColor("Separator.foreground");
-        if (border == null) {
-            border = new Color(180, 180, 180);
-        }
+        Color border = StudioThemeColors.resolveSeparatorColor();
         statusBar.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, border),
                 BorderFactory.createEmptyBorder(3, 10, 3, 10)));
@@ -519,9 +381,9 @@ public final class StudioMainFrame extends JFrame {
         if (snapshot == null || snapshot.getRootPaths().isEmpty()) {
             bundleStatusLabel.setForeground(DialogFormHelper.resolveMutedForeground());
         } else if (snapshot.isOverallValid()) {
-            bundleStatusLabel.setForeground(STATUS_PASS_COLOR);
+            bundleStatusLabel.setForeground(StudioThemeColors.STATUS_PASS_COLOR);
         } else {
-            bundleStatusLabel.setForeground(STATUS_ERROR_COLOR);
+            bundleStatusLabel.setForeground(StudioThemeColors.STATUS_ERROR_COLOR);
         }
     }
 
@@ -666,7 +528,7 @@ public final class StudioMainFrame extends JFrame {
         ReloadTriggerHelper.TriggerReloadResult result = ReloadTriggerHelper.touchReloadTriggers(rootPaths);
         if (result.isEmpty()) {
             bundleStatusLabel.setText("No bundle roots configured for .reload trigger");
-            bundleStatusLabel.setForeground(STATUS_ERROR_COLOR);
+            bundleStatusLabel.setForeground(StudioThemeColors.STATUS_ERROR_COLOR);
             JOptionPane.showMessageDialog(
                     this,
                     "Add at least one bundle directory or bundle.toml root before triggering reload.",
@@ -683,11 +545,11 @@ public final class StudioMainFrame extends JFrame {
                 noun = "trigger files";
             }
             bundleStatusLabel.setText("Touched " + count + " .reload " + noun + " to signal agent reload");
-            bundleStatusLabel.setForeground(STATUS_PASS_COLOR);
+            bundleStatusLabel.setForeground(StudioThemeColors.STATUS_PASS_COLOR);
             return;
         }
         bundleStatusLabel.setText("Trigger reload completed with " + result.getErrors().size() + " error(s)");
-        bundleStatusLabel.setForeground(STATUS_ERROR_COLOR);
+        bundleStatusLabel.setForeground(StudioThemeColors.STATUS_ERROR_COLOR);
         StringBuilder message = new StringBuilder();
         if (!result.getTouchedFiles().isEmpty()) {
             message.append("Touched ").append(result.getTouchedFiles().size())

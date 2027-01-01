@@ -21,9 +21,8 @@ public final class UdpAuditReceiver implements AutoCloseable {
     private static final Logger LOGGER = Logger.getLogger(UdpAuditReceiver.class.getName());
 
     public static final String LOOPBACK_HOST = "127.0.0.1";
-    public static final int DEFAULT_PORT = 41234;
-    public static final int RECEIVE_BUFFER_BYTES = 16384;
-    public static final int DEFAULT_QUEUE_CAPACITY = 10000;
+    private static final int RECEIVE_BUFFER_BYTES = 16384;
+    private static final int DEFAULT_QUEUE_CAPACITY = 10000;
 
     private final AuditEventJsonParser parser;
     private final ArrayBlockingQueue<ReceivedAuditEvent> queue;
@@ -121,10 +120,6 @@ public final class UdpAuditReceiver implements AutoCloseable {
 
     public boolean isRunning() {
         return running;
-    }
-
-    public synchronized int getConfiguredPort() {
-        return configuredPort;
     }
 
     public synchronized int getBoundPort() {

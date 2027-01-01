@@ -67,11 +67,7 @@ public final class NewBundleDialog extends JDialog {
     private Path selectedCustomIconPath;
     private ScaffoldResult result;
 
-    public NewBundleDialog(Window owner, Path initialParentDir, BundleScaffolder scaffolder) {
-        this(owner, initialParentDir, scaffolder, false);
-    }
-
-    public NewBundleDialog(
+    NewBundleDialog(
             Window owner,
             Path initialParentDir,
             BundleScaffolder scaffolder,
@@ -439,15 +435,8 @@ public final class NewBundleDialog extends JDialog {
         }
     }
 
-    public ScaffoldResult getResult() {
+    ScaffoldResult getResult() {
         return result;
-    }
-
-    public static ScaffoldResult showDialog(
-            Component parent,
-            Path initialParentDir,
-            BundleScaffolder scaffolder) {
-        return showDialog(parent, initialParentDir, scaffolder, false);
     }
 
     public static ScaffoldResult showDialog(

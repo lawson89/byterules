@@ -71,7 +71,7 @@ public final class QuickReferencePanel extends JPanel {
             final RefEntry entry = entries.get(i);
             JPanel card = new JPanel(new BorderLayout(4, 3));
             card.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(resolveBorderColor(), 1),
+                    BorderFactory.createLineBorder(StudioThemeColors.resolveComponentBorderColor(), 1),
                     BorderFactory.createEmptyBorder(6, 8, 6, 8)));
 
             JPanel topRow = new JPanel(new BorderLayout(4, 0));
@@ -142,7 +142,7 @@ public final class QuickReferencePanel extends JPanel {
     }
 
     public void applyTheme(boolean darkTheme) {
-        Color border = resolveBorderColor();
+        Color border = StudioThemeColors.resolveComponentBorderColor();
         Color muted = DialogFormHelper.resolveMutedForeground();
         Color codeBg;
         Color codeFg;
@@ -257,14 +257,6 @@ public final class QuickReferencePanel extends JPanel {
         public boolean getScrollableTracksViewportHeight() {
             return false;
         }
-    }
-
-    private static Color resolveBorderColor() {
-        Color border = UIManager.getColor("Component.borderColor");
-        if (border == null) {
-            border = new Color(185, 185, 185);
-        }
-        return border;
     }
 
     static List<String> bundleTomlSnippets() {

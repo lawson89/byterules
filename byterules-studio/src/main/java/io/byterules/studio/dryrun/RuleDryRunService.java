@@ -90,63 +90,83 @@ public final class RuleDryRunService {
 
         final CompiledRule compiledRule;
         try {
-            CompiledRuleSet ruleSet = ruleSetCompiler.compile(
-                    request.getBundlePath(), null, request.isTestModeEnabled());
-            Optional<CompiledRule> found = ruleSet.findById(request.getQualifiedRuleId().trim());
-            if (!found.isPresent()) {
-                return errorResult(DryRunOutcome.COMPILE_ERROR, startNanos, null,
-                        new IllegalArgumentException("Rule not found (or disabled in current mode): "
-                                + request.getQualifiedRuleId()));
-            }
-            compiledRule = found.get();
+            compiledRule = compileTargetRule(request);
         } catch (Exception ex) {
             return errorResult(DryRunOutcome.COMPILE_ERROR, startNanos, null, ex);
         }
 
-        final Object[] parsedArgs;
-        final Object parsedReturnValue;
-        final Map<String, Object> parsedAttributes;
+        final ParsedDryRunInputs inputs;
         try {
-            List<TypedValueSpec> argSpecs = request.getArguments();
-            parsedArgs = new Object[argSpecs.size()];
-            for (int i = 0; i < argSpecs.size(); i++) {
-                parsedArgs[i] = argSpecs.get(i).parse();
-            }
-            parsedReturnValue = request.getReturnValue().parse();
-            parsedAttributes = new LinkedHashMap<>();
-            for (Map.Entry<String, TypedValueSpec> entry : request.getContextAttributes().entrySet()) {
-                if (entry.getKey() != null && !entry.getKey().trim().isEmpty()) {
-                    parsedAttributes.put(entry.getKey().trim(), entry.getValue().parse());
-                }
-            }
+            inputs = parseDryRunInputs(request);
         } catch (Exception ex) {
             return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, null, ex);
         }
 
+        return executeInIsolatedSandbox(request, compiledRule.getHandler(), inputs, startNanos);
+    }
+
+    private CompiledRule compileTargetRule(DryRunRequest request) {
+        CompiledRuleSet ruleSet = ruleSetCompiler.compile(
+                request.getBundlePath(), null, request.isTestModeEnabled());
+        Optional<CompiledRule> found = ruleSet.findById(request.getQualifiedRuleId().trim());
+        if (!found.isPresent()) {
+            throw new IllegalArgumentException("Rule not found (or disabled in current mode): "
+                    + request.getQualifiedRuleId());
+        }
+        return found.get();
+    }
+
+    private static ParsedDryRunInputs parseDryRunInputs(DryRunRequest request) {
+        List<TypedValueSpec> argSpecs = request.getArguments();
+        Object[] parsedArgs = new Object[argSpecs.size()];
+        for (int i = 0; i < argSpecs.size(); i++) {
+            parsedArgs[i] = argSpecs.get(i).parse();
+        }
+        Object parsedReturnValue = request.getReturnValue().parse();
+        Map<String, Object> parsedAttributes = new LinkedHashMap<>();
+        for (Map.Entry<String, TypedValueSpec> entry : request.getContextAttributes().entrySet()) {
+            if (entry.getKey() != null && !entry.getKey().trim().isEmpty()) {
+                parsedAttributes.put(entry.getKey().trim(), entry.getValue().parse());
+            }
+        }
+        return new ParsedDryRunInputs(parsedArgs, parsedReturnValue, parsedAttributes);
+    }
+
+    private static AuditSink createCapturingDispatcherSink(
+            final AtomicBoolean cancelled,
+            final List<AuditEvent> capturedEvents) {
+        return new AuditSink() {
+            @Override
+            public void audit(String message) {
+                // Direct InvocationContext sink already captures ctx.audit calls.
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                if (cancelled.get() || event == null) {
+                    return;
+                }
+                synchronized (capturedEvents) {
+                    if (!cancelled.get() && !capturedEvents.contains(event)) {
+                        capturedEvents.add(event);
+                    }
+                }
+            }
+        };
+    }
+
+    private static DryRunResult executeInIsolatedSandbox(
+            final DryRunRequest request,
+            final RuleHandler handler,
+            final ParsedDryRunInputs inputs,
+            final long startNanos) {
         synchronized (DRY_RUN_LOCK) {
             Map<String, Object> savedGlobal = RuleContext.global().snapshot();
             RuleContext.global().clear();
 
             final AtomicBoolean cancelled = new AtomicBoolean(false);
             final List<AuditEvent> capturedEvents = Collections.synchronizedList(new ArrayList<AuditEvent>());
-            final AuditSink dispatcherSink = new AuditSink() {
-                @Override
-                public void audit(String message) {
-                    // Direct InvocationContext sink already captures ctx.audit calls.
-                }
-
-                @Override
-                public void audit(AuditEvent event) {
-                    if (cancelled.get() || event == null) {
-                        return;
-                    }
-                    synchronized (capturedEvents) {
-                        if (!cancelled.get() && !capturedEvents.contains(event)) {
-                            capturedEvents.add(event);
-                        }
-                    }
-                }
-            };
+            final AuditSink dispatcherSink = createCapturingDispatcherSink(cancelled, capturedEvents);
 
             RuleDispatcher.addAuditSink(dispatcherSink);
             Future<DryRunResult> future = null;
@@ -156,10 +176,10 @@ public final class RuleDryRunService {
                     public DryRunResult call() {
                         return runIsolated(
                                 request,
-                                compiledRule.getHandler(),
-                                parsedArgs,
-                                parsedReturnValue,
-                                parsedAttributes,
+                                handler,
+                                inputs.args,
+                                inputs.returnValue,
+                                inputs.attributes,
                                 startNanos,
                                 cancelled,
                                 capturedEvents,
@@ -179,8 +199,8 @@ public final class RuleDryRunService {
                         elapsedMillis,
                         null,
                         null,
-                        parsedReturnValue,
-                        parsedReturnValue,
+                        inputs.returnValue,
+                        inputs.returnValue,
                         false,
                         TimeoutException.class.getName(),
                         "Dry-run timed out after " + request.getTimeoutMillis() + " ms",
@@ -193,21 +213,33 @@ public final class RuleDryRunService {
                     future.cancel(true);
                 }
                 Thread.currentThread().interrupt();
-                return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, parsedReturnValue, ex);
+                return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, inputs.returnValue, ex);
             } catch (RejectedExecutionException ex) {
                 cancelled.set(true);
-                return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, parsedReturnValue, ex);
+                return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, inputs.returnValue, ex);
             } catch (ExecutionException ex) {
                 Throwable cause = ex.getCause();
                 if (cause == null) {
                     cause = ex;
                 }
-                return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, parsedReturnValue, cause);
+                return errorResult(DryRunOutcome.HANDLER_ERROR, startNanos, inputs.returnValue, cause);
             } finally {
                 cancelled.set(true);
                 RuleDispatcher.removeAuditSink(dispatcherSink);
                 restoreGlobalContext(savedGlobal);
             }
+        }
+    }
+
+    private static final class ParsedDryRunInputs {
+        private final Object[] args;
+        private final Object returnValue;
+        private final Map<String, Object> attributes;
+
+        private ParsedDryRunInputs(Object[] args, Object returnValue, Map<String, Object> attributes) {
+            this.args = args;
+            this.returnValue = returnValue;
+            this.attributes = attributes;
         }
     }
 

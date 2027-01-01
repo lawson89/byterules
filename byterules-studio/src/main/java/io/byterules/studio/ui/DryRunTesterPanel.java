@@ -4,7 +4,6 @@ import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
-import io.byterules.bootstrap.AuditEvent;
 import io.byterules.studio.bundles.BundleEntry;
 import io.byterules.studio.bundles.BundleWorkspaceSnapshot;
 import io.byterules.studio.dryrun.DryRunOutcome;
@@ -28,7 +27,6 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
-import javax.swing.table.AbstractTableModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -40,8 +38,6 @@ import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -58,22 +54,22 @@ public final class DryRunTesterPanel extends JPanel {
     private final JButton runButton = new JButton("Run Dry-Run");
 
     private final JTextField signatureField = new JTextField(36);
-    private final ArgsTableModel argsModel = new ArgsTableModel();
+    private final DryRunInputTableModels.ArgsTableModel argsModel = new DryRunInputTableModels.ArgsTableModel();
     private final JTable argsTable = new JTable(argsModel);
 
     private final JComboBox<TypedValueSpec.ValueType> returnTypeCombo =
             new JComboBox<>(TypedValueSpec.ValueType.values());
     private final JTextField returnValueField = new JTextField(28);
     private final JTextField userField = new JTextField(20);
-    private final AttributesTableModel attributesModel = new AttributesTableModel();
+    private final DryRunInputTableModels.AttributesTableModel attributesModel = new DryRunInputTableModels.AttributesTableModel();
     private final JTable attributesTable = new JTable(attributesModel);
 
     private final JLabel outcomeBadge = new JLabel("READY");
     private final JLabel durationLabel = new JLabel("-");
     private final JTextArea detailsArea = new JTextArea(8, 50);
-    private final AuditEventsTableModel auditModel = new AuditEventsTableModel();
+    private final DryRunResultTableModels.AuditEventsTableModel auditModel = new DryRunResultTableModels.AuditEventsTableModel();
     private final JTable auditTable = new JTable(auditModel);
-    private final ContextSnapshotTableModel snapshotModel = new ContextSnapshotTableModel();
+    private final DryRunResultTableModels.ContextSnapshotTableModel snapshotModel = new DryRunResultTableModels.ContextSnapshotTableModel();
     private final JTable snapshotTable = new JTable(snapshotModel);
 
     private boolean testModeEnabled = false;
@@ -516,269 +512,4 @@ public final class DryRunTesterPanel extends JPanel {
         }
     }
 
-    private static final class ArgRow {
-        private TypedValueSpec.ValueType type;
-        private String value;
-
-        private ArgRow(TypedValueSpec.ValueType type, String value) {
-            this.type = type;
-            this.value = value;
-        }
-    }
-
-    private static final class ArgsTableModel extends AbstractTableModel {
-        private static final String[] COLUMNS = {"#", "Type", "Value"};
-        private final List<ArgRow> rows = new ArrayList<>();
-
-        public void setRows(List<TypedValueSpec> specs) {
-            rows.clear();
-            if (specs != null) {
-                for (TypedValueSpec spec : specs) {
-                    if (spec != null) {
-                        rows.add(new ArgRow(spec.getType(), spec.getRawValue()));
-                    }
-                }
-            }
-            fireTableDataChanged();
-        }
-
-        public void addRow(TypedValueSpec.ValueType type, String value) {
-            rows.add(new ArgRow(type, value));
-            fireTableDataChanged();
-        }
-
-        public void removeRow(int index) {
-            if (index >= 0 && index < rows.size()) {
-                rows.remove(index);
-                fireTableDataChanged();
-            }
-        }
-
-        public int moveRow(int index, int delta) {
-            int target = index + delta;
-            if (index < 0 || index >= rows.size() || target < 0 || target >= rows.size()) {
-                return -1;
-            }
-            ArgRow item = rows.remove(index);
-            rows.add(target, item);
-            fireTableDataChanged();
-            return target;
-        }
-
-        public List<TypedValueSpec> toSpecs() {
-            List<TypedValueSpec> list = new ArrayList<>(rows.size());
-            for (ArgRow row : rows) {
-                list.add(new TypedValueSpec(row.type, row.value));
-            }
-            return list;
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public boolean isCellEditable(int rowIndex, int columnIndex) {
-            return columnIndex > 0;
-        }
-
-        @Override
-        public Object getValueAt(int rowIndex, int columnIndex) {
-            ArgRow row = rows.get(rowIndex);
-            if (columnIndex == 0) {
-                return Integer.valueOf(rowIndex);
-            }
-            if (columnIndex == 1) {
-                return row.type;
-            }
-            return row.value;
-        }
-
-        @Override
-        public void setValueAt(Object aValue, int rowIndex, int columnIndex) {
-            ArgRow row = rows.get(rowIndex);
-            if (columnIndex == 1 && aValue instanceof TypedValueSpec.ValueType) {
-                row.type = (TypedValueSpec.ValueType) aValue;
-            } else if (columnIndex == 2 && aValue != null) {
-                row.value = aValue.toString();
-            }
-        }
-    }
-
-    private static final class AttrRow {
-        private String key;
-        private TypedValueSpec.ValueType type;
-        private String value;
-
-        private AttrRow(String key, TypedValueSpec.ValueType type, String value) {
-            this.key = key;
-            this.type = type;
-            this.value = value;
-        }
-    }
-
-    private static final class AttributesTableModel extends AbstractTableModel {
-        private static final String[] COLUMNS = {"Key", "Type", "Value"};
-        private final List<AttrRow> rows = new ArrayList<>();
-
-        public void addRow(String key, TypedValueSpec.ValueType type, String value) {
-            rows.add(new AttrRow(key, type, value));
-            fireTableDataChanged();
-        }
-
-        public void removeRow(int index) {
-            if (index >= 0 && index < rows.size()) {
-                rows.remove(index);
-                fireTableDataChanged();
-            }
-        }
-
-        public Map<String, TypedValueSpec> toMap() {
-            Map<String, TypedValueSpec> map = new LinkedHashMap<>();
-            for (AttrRow row : rows) {
-                if (row.key != null && !row.key.trim().isEmpty()) {
-                    map.put(row.key.trim(), new TypedValueSpec(row.type, row.value));
-                }
-            }
-            return map;
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public boolean isCellEditable(int rowIndex, int columnIndex) {
-            return true;
-        }
-
-        @Override
-        public Object getValueAt(int rowIndex, int columnIndex) {
-            AttrRow row = rows.get(rowIndex);
-            if (columnIndex == 0) {
-                return row.key;
-            }
-            if (columnIndex == 1) {
-                return row.type;
-            }
-            return row.value;
-        }
-
-        @Override
-        public void setValueAt(Object aValue, int rowIndex, int columnIndex) {
-            AttrRow row = rows.get(rowIndex);
-            if (columnIndex == 0 && aValue != null) {
-                row.key = aValue.toString();
-            } else if (columnIndex == 1 && aValue instanceof TypedValueSpec.ValueType) {
-                row.type = (TypedValueSpec.ValueType) aValue;
-            } else if (columnIndex == 2 && aValue != null) {
-                row.value = aValue.toString();
-            }
-        }
-    }
-
-    private static final class AuditEventsTableModel extends AbstractTableModel {
-        private static final String[] COLUMNS = {"Timestamp", "Action", "Rule", "User", "Message"};
-        private final List<AuditEvent> rows = new ArrayList<>();
-
-        public void setEvents(List<AuditEvent> events) {
-            rows.clear();
-            if (events != null) {
-                rows.addAll(events);
-            }
-            fireTableDataChanged();
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public Object getValueAt(int rowIndex, int columnIndex) {
-            AuditEvent ev = rows.get(rowIndex);
-            if (columnIndex == 0) {
-                return String.valueOf(ev.getTimestamp());
-            }
-            if (columnIndex == 1) {
-                return ev.getAction();
-            }
-            if (columnIndex == 2) {
-                return ev.getQualifiedRuleId();
-            }
-            if (columnIndex == 3) {
-                return ev.getUser();
-            }
-            return ev.getMessage();
-        }
-    }
-
-    private static final class ContextSnapshotTableModel extends AbstractTableModel {
-        private static final String[] COLUMNS = {"Key", "Value"};
-        private final List<Map.Entry<String, Object>> rows = new ArrayList<>();
-
-        public void setSnapshot(Map<String, Object> snapshot) {
-            rows.clear();
-            if (snapshot != null) {
-                rows.addAll(snapshot.entrySet());
-            }
-            fireTableDataChanged();
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public Object getValueAt(int rowIndex, int columnIndex) {
-            Map.Entry<String, Object> entry = rows.get(rowIndex);
-            if (columnIndex == 0) {
-                return entry.getKey();
-            }
-            return TypedValueSpec.formatValue(entry.getValue());
-        }
-    }
 }

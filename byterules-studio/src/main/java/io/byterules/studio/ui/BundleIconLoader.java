@@ -35,9 +35,6 @@ public final class BundleIconLoader {
     public static final long MAX_ICON_FILE_BYTES = StarterBundleIcon.MAX_ICON_FILE_BYTES;
     public static final int MAX_CACHE_ENTRIES = 256;
 
-    private static final Color LIGHT_STARTER_TINT = new Color(0x4A, 0x55, 0x68);
-    private static final Color DARK_STARTER_TINT = new Color(0xC5, 0xCC, 0xD6);
-
     private final Map<FileCacheKey, Icon> fileCache = createLruCache();
     private final Map<StarterCacheKey, Icon> starterCache = createLruCache();
 
@@ -123,19 +120,14 @@ public final class BundleIconLoader {
             if (!svg.hasFound()) {
                 return null;
             }
-            final Color tint;
-            if (darkTheme) {
-                tint = DARK_STARTER_TINT;
-            } else {
-                tint = LIGHT_STARTER_TINT;
-            }
+            final Color tint = StudioThemeColors.iconTint(darkTheme);
             svg.setColorFilter(new FlatSVGIcon.ColorFilter(new Function<Color, Color>() {
                 @Override
                 public Color apply(Color color) {
                     return tint;
                 }
             }));
-            sanityRender(svg, size);
+            StudioThemeColors.sanityRenderIcon(svg, size);
             synchronized (starterCache) {
                 starterCache.put(key, svg);
             }
@@ -173,7 +165,7 @@ public final class BundleIconLoader {
             if (!derived.hasFound()) {
                 return null;
             }
-            sanityRender(derived, size);
+            StudioThemeColors.sanityRenderIcon(derived, size);
             return derived;
         } catch (Throwable ex) {
             return null;
@@ -210,16 +202,6 @@ public final class BundleIconLoader {
             return new ImageIcon(scaled);
         } catch (Throwable ex) {
             return null;
-        }
-    }
-
-    private static void sanityRender(Icon icon, int size) {
-        BufferedImage probe = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g2 = probe.createGraphics();
-        try {
-            icon.paintIcon(null, g2, 0, 0);
-        } finally {
-            g2.dispose();
         }
     }
 

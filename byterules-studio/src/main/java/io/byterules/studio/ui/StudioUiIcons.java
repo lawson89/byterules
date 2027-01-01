@@ -4,8 +4,6 @@ import com.formdev.flatlaf.extras.FlatSVGIcon;
 
 import javax.swing.Icon;
 import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -16,9 +14,6 @@ final class StudioUiIcons {
 
     static final int ACTION_ICON_SIZE = 16;
     static final int TAB_ICON_SIZE = 16;
-
-    static final Color LIGHT_TINT = new Color(0x4A, 0x55, 0x68);
-    static final Color DARK_TINT = new Color(0xC5, 0xCC, 0xD6);
 
     enum UiIcon {
         NEW_BUNDLE("io/byterules/studio/icons/actions/bundle-plus.svg"),
@@ -49,13 +44,7 @@ final class StudioUiIcons {
     }
 
     static Icon load(UiIcon icon, int size, boolean darkTheme) {
-        final Color tint;
-        if (darkTheme) {
-            tint = DARK_TINT;
-        } else {
-            tint = LIGHT_TINT;
-        }
-        return loadTinted(icon, size, tint);
+        return loadTinted(icon, size, StudioThemeColors.iconTint(darkTheme));
     }
 
     static Icon loadTinted(UiIcon icon, int size, final Color tint) {
@@ -74,17 +63,7 @@ final class StudioUiIcons {
                 return tint;
             }
         }));
-        sanityRender(svg, size);
+        StudioThemeColors.sanityRenderIcon(svg, size);
         return svg;
-    }
-
-    private static void sanityRender(Icon icon, int size) {
-        BufferedImage probe = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g2 = probe.createGraphics();
-        try {
-            icon.paintIcon(null, g2, 0, 0);
-        } finally {
-            g2.dispose();
-        }
     }
 }

@@ -35,16 +35,21 @@ class DiagnosticParserTest {
         assertEquals(12, tomlSemantic.get(0).getLine());
         assertEquals(3, tomlSemantic.get(0).getColumn());
 
-        Path handlerPath = tempDir.resolve("handlers/BadHandler.java");
+        Path handlerOne = tempDir.resolve("handlers/BadHandler.java");
+        Path handlerTwo = tempDir.resolve("handlers/OtherHandler.java");
         List<ValidationDiagnostic> janino = DiagnosticParser.parse(
-                "Janino compilation failed for '" + handlerPath + "': File '" + handlerPath
-                        + "', Line 18, Column 9: ';' expected",
+                "Janino compilation failed: File '" + handlerOne + "', Line 18, Column 9: ';' expected\n"
+                        + "File '" + handlerTwo + "', Line 7, Column 3: unknown symbol",
                 manifest);
-        assertEquals(1, janino.size());
-        assertEquals(handlerPath.normalize(), janino.get(0).getFilePath());
+        assertEquals(2, janino.size());
+        assertEquals(handlerOne.normalize(), janino.get(0).getFilePath());
         assertEquals(18, janino.get(0).getLine());
         assertEquals(9, janino.get(0).getColumn());
         assertTrue(janino.get(0).getMessage().contains("';' expected"));
+        assertEquals(handlerTwo.normalize(), janino.get(1).getFilePath());
+        assertEquals(7, janino.get(1).getLine());
+        assertEquals(3, janino.get(1).getColumn());
+        assertTrue(janino.get(1).getMessage().contains("unknown symbol"));
 
         Path scriptPath = tempDir.resolve("scripts/bad.jexl");
         List<ValidationDiagnostic> jexlScript = DiagnosticParser.parse(

@@ -16,19 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StudioPlatformSupportTest {
 
     @Test
-    void isMacOsNameRecognizesMacVariantsOnly() {
-        assertTrue(StudioPlatformSupport.isMacOsName("Mac OS X"));
-        assertTrue(StudioPlatformSupport.isMacOsName("macOS"));
-        assertTrue(StudioPlatformSupport.isMacOsName("Darwin"));
-        assertTrue(StudioPlatformSupport.isMacOsName("  mac os x  "));
-
-        assertFalse(StudioPlatformSupport.isMacOsName("Linux"));
-        assertFalse(StudioPlatformSupport.isMacOsName("Windows 11"));
-        assertFalse(StudioPlatformSupport.isMacOsName(""));
-        assertFalse(StudioPlatformSupport.isMacOsName(null));
-    }
-
-    @Test
     void configureEarlyMacPropertiesSetsAndSkipsAppropriately() {
         String prevScreenMenuBar = System.getProperty(StudioPlatformSupport.PROP_USE_SCREEN_MENU_BAR);
         String prevAppName = System.getProperty(StudioPlatformSupport.PROP_APPLICATION_NAME);

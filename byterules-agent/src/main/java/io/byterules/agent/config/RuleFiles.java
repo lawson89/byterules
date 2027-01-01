@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -77,6 +79,154 @@ public final class RuleFiles {
             normalized.add(path.toAbsolutePath().normalize());
         }
         return Collections.unmodifiableList(normalized);
+    }
+
+    /**
+     * Validates that {@code rawPath} is a normalized relative path contained inside
+     * {@code baseDirectory} (including symlink and existing-ancestor real-path checks).
+     */
+    public static Path validateRelativePath(
+            String rawPath,
+            String key,
+            String contextSuffix,
+            Path baseDirectory) {
+        final Path path;
+        try {
+            path = Paths.get(rawPath);
+        } catch (InvalidPathException e) {
+            throw new RuleConfigException(
+                    "Key '" + key + "' is not a valid path in " + contextSuffix, e);
+        }
+        if (path.isAbsolute()) {
+            throw new RuleConfigException(
+                    "Key '" + key + "' must be a relative path within the bundle directory in "
+                            + contextSuffix);
+        }
+        Path normalized = path.normalize();
+        if (normalized.startsWith("..")) {
+            throw new RuleConfigException(
+                    "Key '" + key + "' must not escape the bundle directory via '..' in "
+                            + contextSuffix);
+        }
+        if (baseDirectory != null) {
+            Path resolved = baseDirectory.resolve(normalized).normalize();
+            if (!resolved.startsWith(baseDirectory)) {
+                throw new RuleConfigException(
+                        "Key '" + key + "' escapes bundle directory '" + baseDirectory + "' in "
+                                + contextSuffix);
+            }
+            if (Files.exists(baseDirectory)) {
+                verifyRealPathContainment(baseDirectory, resolved, key, contextSuffix);
+            }
+        }
+        return normalized;
+    }
+
+    /**
+     * Validates {@code rawPath} relative to {@code baseDirectory} and returns the normalized
+     * resolved path (or the normalized relative path when {@code baseDirectory} is null).
+     */
+    public static Path resolveContainedPath(
+            String rawPath,
+            String key,
+            String contextSuffix,
+            Path baseDirectory) {
+        Path normalized = validateRelativePath(rawPath, key, contextSuffix, baseDirectory);
+        if (baseDirectory == null) {
+            return normalized;
+        }
+        return baseDirectory.resolve(normalized).normalize();
+    }
+
+    /**
+     * Verifies that an existing candidate file's real path remains within {@code realBase},
+     * throwing an exception created by {@code exceptionFactory} if it escapes or cannot be resolved.
+     */
+    public static void verifyResolvedFileContainment(
+            Path realBase,
+            Path baseDirectory,
+            Path candidateFile,
+            String description,
+            BiFunction<String, Throwable, ? extends RuntimeException> exceptionFactory) {
+        try {
+            Path realCandidate = candidateFile.toRealPath();
+            if (!realCandidate.startsWith(realBase)) {
+                throw exceptionFactory.apply(
+                        description + " escapes bundle directory '" + baseDirectory
+                                + "' via symbolic link",
+                        null);
+            }
+        } catch (IOException e) {
+            throw exceptionFactory.apply(
+                    "Failed to resolve real path for " + description,
+                    e);
+        }
+    }
+
+    private static void verifyRealPathContainment(
+            Path baseDirectory,
+            Path resolved,
+            String key,
+            String contextSuffix) {
+        try {
+            Path realBase = baseDirectory.toRealPath();
+            if (Files.exists(resolved)) {
+                Path realResolved = resolved.toRealPath();
+                if (!realResolved.startsWith(realBase)) {
+                    throw new RuleConfigException(
+                            "Key '" + key + "' escapes bundle directory '" + baseDirectory
+                                    + "' via symbolic link in " + contextSuffix);
+                }
+            } else if (Files.isSymbolicLink(resolved)) {
+                Path parentReal = resolveNearestExistingAncestorRealPath(
+                        baseDirectory, resolved.getParent(), realBase, key, contextSuffix);
+                Path linkTarget = Files.readSymbolicLink(resolved);
+                Path targetCandidate;
+                if (linkTarget.isAbsolute()) {
+                    targetCandidate = linkTarget.normalize();
+                } else {
+                    targetCandidate = parentReal.resolve(linkTarget).normalize();
+                }
+                if (!targetCandidate.startsWith(realBase)) {
+                    throw new RuleConfigException(
+                            "Key '" + key + "' escapes bundle directory '" + baseDirectory
+                                    + "' via symbolic link in " + contextSuffix);
+                }
+            } else {
+                resolveNearestExistingAncestorRealPath(
+                        baseDirectory, resolved.getParent(), realBase, key, contextSuffix);
+            }
+        } catch (IOException e) {
+            throw new RuleConfigException(
+                    "Failed to verify real path containment for key '" + key + "' in "
+                            + contextSuffix,
+                    e);
+        }
+    }
+
+    private static Path resolveNearestExistingAncestorRealPath(
+            Path baseDirectory,
+            Path startAncestor,
+            Path realBase,
+            String key,
+            String contextSuffix) throws IOException {
+        Path ancestor = startAncestor;
+        while (ancestor != null && ancestor.startsWith(baseDirectory)) {
+            if (Files.exists(ancestor)) {
+                Path realAncestor = ancestor.toRealPath();
+                if (!realAncestor.startsWith(realBase)) {
+                    throw new RuleConfigException(
+                            "Key '" + key + "' escapes bundle directory '" + baseDirectory
+                                    + "' via symbolic link in " + contextSuffix);
+                }
+                return realAncestor;
+            }
+            if (ancestor.equals(baseDirectory)) {
+                break;
+            }
+            ancestor = ancestor.getParent();
+        }
+        return realBase;
     }
 
     public static <E extends RuntimeException> String readUtf8File(

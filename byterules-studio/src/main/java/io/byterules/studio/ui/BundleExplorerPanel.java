@@ -3,10 +3,8 @@ package io.byterules.studio.ui;
 import io.byterules.agent.config.BundleMetadata;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.HandlerSourceType;
-import io.byterules.agent.config.RuleAction;
 import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleDefinition;
-import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.studio.authoring.ValidationDiagnostic;
 import io.byterules.studio.bundles.BundleEntry;
 import io.byterules.studio.bundles.BundleExplorerService;
@@ -42,13 +40,10 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
-import javax.swing.table.AbstractTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeSelectionModel;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -74,12 +69,6 @@ import java.util.function.Consumer;
  */
 public final class BundleExplorerPanel extends JPanel {
 
-    private static final Color ACTION_BLOCK_COLOR = new Color(220, 75, 75);
-    private static final Color ACTION_AUDIT_COLOR = new Color(55, 145, 225);
-    private static final Color ACTION_INJECT_COLOR = new Color(170, 105, 225);
-    private static final Color STATUS_PASS_COLOR = new Color(46, 155, 86);
-    private static final Color STATUS_ERROR_COLOR = new Color(210, 70, 70);
-
     private final BundleExplorerService explorerService;
     private final DefaultComboBoxModel<Path> rootPathsModel = new DefaultComboBoxModel<>();
     private final JComboBox<Path> rootPathsCombo = new JComboBox<>(rootPathsModel);
@@ -103,7 +92,7 @@ public final class BundleExplorerPanel extends JPanel {
     private final JPanel diagnosticsPanel = new JPanel(new BorderLayout(4, 2));
     private final JLabel validationStatusLabel = new JLabel("No bundles loaded");
     private final JButton toggleDiagnosticsButton = new JButton("Details");
-    private final DiagnosticsTableModel diagnosticsTableModel = new DiagnosticsTableModel();
+    private final DiagnosticsTableModel diagnosticsTableModel = new DiagnosticsTableModel(false);
     private final JTable diagnosticsTable = new JTable(diagnosticsTableModel);
     private final JScrollPane diagnosticsTableScroll = new JScrollPane(diagnosticsTable);
     private boolean diagnosticsExpanded = false;
@@ -196,7 +185,7 @@ public final class BundleExplorerPanel extends JPanel {
         bundleTree.setRootVisible(true);
         bundleTree.setShowsRootHandles(true);
         bundleTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
-        bundleTree.setCellRenderer(new BundleTreeCellRenderer());
+        bundleTree.setCellRenderer(new BundleTreeCellRenderer(iconLoader, () -> darkTheme));
         bundleTree.setRowHeight(0);
         JScrollPane treeScroll = new JScrollPane(bundleTree);
         treePanel.add(treeScroll, BorderLayout.CENTER);
@@ -245,7 +234,7 @@ public final class BundleExplorerPanel extends JPanel {
         add(mainSplit, BorderLayout.CENTER);
 
         diagnosticsPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, resolveSeparatorColor()),
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioThemeColors.resolveSeparatorColor()),
                 BorderFactory.createEmptyBorder(3, 6, 3, 6)));
 
         JPanel diagHeader = new JPanel(new BorderLayout(8, 0));
@@ -390,14 +379,7 @@ public final class BundleExplorerPanel extends JPanel {
         revalidate();
     }
 
-    private void maybeShowTreePopup(MouseEvent e) {
-        if (!e.isPopupTrigger()) {
-            return;
-        }
-        int row = bundleTree.getRowForLocation(e.getX(), e.getY());
-        if (row >= 0) {
-            bundleTree.setSelectionRow(row);
-        }
+    JPopupMenu buildTreePopupMenu() {
         JPopupMenu popup = new JPopupMenu();
         JMenuItem editItem = new JMenuItem("Edit in Authoring");
         editItem.setEnabled(resolveSelectedEditableFile() != null);
@@ -415,6 +397,16 @@ public final class BundleExplorerPanel extends JPanel {
                 testSelectedRule();
             }
         });
+        JMenuItem addBundleItem = new JMenuItem("New Bundle...");
+        addBundleItem.setEnabled(newBundleListener != null);
+        addBundleItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent ev) {
+                if (newBundleListener != null) {
+                    newBundleListener.run();
+                }
+            }
+        });
         JMenuItem addRuleItem = new JMenuItem("New Rule...");
         addRuleItem.setEnabled(newRuleListener != null);
         addRuleItem.addActionListener(new ActionListener() {
@@ -428,7 +420,20 @@ public final class BundleExplorerPanel extends JPanel {
         popup.add(editItem);
         popup.add(testItem);
         popup.addSeparator();
+        popup.add(addBundleItem);
         popup.add(addRuleItem);
+        return popup;
+    }
+
+    private void maybeShowTreePopup(MouseEvent e) {
+        if (!e.isPopupTrigger()) {
+            return;
+        }
+        int row = bundleTree.getRowForLocation(e.getX(), e.getY());
+        if (row >= 0) {
+            bundleTree.setSelectionRow(row);
+        }
+        JPopupMenu popup = buildTreePopupMenu();
         popup.show(bundleTree, e.getX(), e.getY());
     }
 
@@ -504,7 +509,7 @@ public final class BundleExplorerPanel extends JPanel {
                     applySnapshot(snapshot);
                 } catch (Exception ex) {
                     validationStatusLabel.setText("Validation Failed: " + ex.getMessage());
-                    validationStatusLabel.setForeground(STATUS_ERROR_COLOR);
+                    validationStatusLabel.setForeground(StudioThemeColors.STATUS_ERROR_COLOR);
                     List<ValidationDiagnostic> list = new ArrayList<>();
                     list.add(new ValidationDiagnostic(
                             ValidationDiagnostic.Severity.ERROR,
@@ -536,12 +541,12 @@ public final class BundleExplorerPanel extends JPanel {
             toggleDiagnosticsButton.setEnabled(false);
         } else if (snapshot.isOverallValid()) {
             validationStatusLabel.setText(BundleTreeModelHelper.formatWorkspaceStatusSummary(snapshot));
-            validationStatusLabel.setForeground(STATUS_PASS_COLOR);
+            validationStatusLabel.setForeground(StudioThemeColors.STATUS_PASS_COLOR);
             toggleDiagnosticsButton.setEnabled(false);
             setDiagnosticsExpanded(false);
         } else {
             validationStatusLabel.setText(BundleTreeModelHelper.formatWorkspaceStatusSummary(snapshot));
-            validationStatusLabel.setForeground(STATUS_ERROR_COLOR);
+            validationStatusLabel.setForeground(StudioThemeColors.STATUS_ERROR_COLOR);
             toggleDiagnosticsButton.setEnabled(!diagnostics.isEmpty());
             setDiagnosticsExpanded(!diagnostics.isEmpty());
         }
@@ -565,7 +570,7 @@ public final class BundleExplorerPanel extends JPanel {
                 if (!BundleTreeModelHelper.matchesBundleFilter(entry, normalizedQuery)) {
                     continue;
                 }
-                DefaultMutableTreeNode bundleNode = new DefaultMutableTreeNode(new BundleTreeNode(entry));
+                DefaultMutableTreeNode bundleNode = new DefaultMutableTreeNode(new BundleTreeNodes.BundleTreeNode(entry));
                 RuleBundle bundle = entry.getBundle();
                 if (bundle != null && bundle.getRules() != null) {
                     boolean bundleMetaMatches = BundleTreeModelHelper.matchesBundleHeader(entry, normalizedQuery);
@@ -573,7 +578,7 @@ public final class BundleExplorerPanel extends JPanel {
                         if (normalizedQuery.isEmpty()
                                 || bundleMetaMatches
                                 || BundleTreeModelHelper.matchesRuleFilter(rule, normalizedQuery)) {
-                            bundleNode.add(new DefaultMutableTreeNode(new RuleTreeNode(entry, rule)));
+                            bundleNode.add(new DefaultMutableTreeNode(new BundleTreeNodes.RuleTreeNode(entry, rule)));
                         }
                     }
                 }
@@ -592,16 +597,15 @@ public final class BundleExplorerPanel extends JPanel {
             inspectorIconLabel.setIcon(null);
             inspectorIconLabel.setVisible(false);
             inspectorTitleLabel.setText("Summary");
-            detailsPane.setText(wrapHtmlBody(
-                    "<p style='color:" + mutedHex() + ";margin:8px;'>Select a bundle or rule in the tree to inspect its metadata and source.</p>"));
+            detailsPane.setText(BundleInspectorHtmlFormatter.formatEmptySelectionHtml(darkTheme));
             sourcePreviewArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_NONE);
             sourcePreviewArea.setText("");
             return;
         }
 
         Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
-        if (userObject instanceof BundleTreeNode) {
-            BundleEntry entry = ((BundleTreeNode) userObject).entry;
+        if (userObject instanceof BundleTreeNodes.BundleTreeNode) {
+            BundleEntry entry = ((BundleTreeNodes.BundleTreeNode) userObject).entry;
             Icon bundleIcon = iconLoader.loadBundleIcon(entry, BundleIconLoader.INSPECTOR_ICON_SIZE, darkTheme);
             inspectorIconLabel.setIcon(bundleIcon);
             inspectorIconLabel.setVisible(bundleIcon != null);
@@ -615,7 +619,7 @@ public final class BundleExplorerPanel extends JPanel {
                 }
             }
             inspectorTitleLabel.setText(title);
-            detailsPane.setText(formatBundleHtml(entry));
+            detailsPane.setText(BundleInspectorHtmlFormatter.formatBundleHtml(entry, darkTheme));
             detailsPane.setCaretPosition(0);
             Path manifest = entry.getManifestPath();
             if (manifest != null) {
@@ -625,12 +629,12 @@ public final class BundleExplorerPanel extends JPanel {
             }
             sourcePreviewArea.setText(entry.getManifestPreview());
             sourcePreviewArea.setCaretPosition(0);
-        } else if (userObject instanceof RuleTreeNode) {
-            RuleTreeNode ruleNode = (RuleTreeNode) userObject;
+        } else if (userObject instanceof BundleTreeNodes.RuleTreeNode) {
+            BundleTreeNodes.RuleTreeNode ruleNode = (BundleTreeNodes.RuleTreeNode) userObject;
             inspectorIconLabel.setIcon(null);
             inspectorIconLabel.setVisible(false);
             inspectorTitleLabel.setText(ruleNode.rule.getId());
-            detailsPane.setText(formatRuleHtml(ruleNode.rule));
+            detailsPane.setText(BundleInspectorHtmlFormatter.formatRuleHtml(ruleNode.rule, darkTheme));
             detailsPane.setCaretPosition(0);
             HandlerSource hs = ruleNode.rule.getHandlerSource();
             if (hs != null && hs.getType() == HandlerSourceType.JEXL_EXPR) {
@@ -646,227 +650,10 @@ public final class BundleExplorerPanel extends JPanel {
             inspectorIconLabel.setIcon(null);
             inspectorIconLabel.setVisible(false);
             inspectorTitleLabel.setText("Summary");
-            detailsPane.setText(wrapHtmlBody(
-                    "<p style='margin:8px;'>Configured Bundle Roots: <b>" + rootPathsModel.getSize() + "</b></p>"));
+            detailsPane.setText(BundleInspectorHtmlFormatter.formatRootSummaryHtml(rootPathsModel.getSize(), darkTheme));
             sourcePreviewArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_NONE);
             sourcePreviewArea.setText("");
         }
-    }
-
-    private String formatBundleHtml(BundleEntry entry) {
-        StringBuilder body = new StringBuilder();
-        RuleBundle bundle = entry.getBundle();
-        BundleMetadata m = null;
-        if (bundle != null) {
-            m = bundle.getMetadata();
-        }
-        String title = entry.getDisplayName();
-        if (m != null && m.getName() != null && !m.getName().trim().isEmpty()) {
-            title = m.getName();
-        }
-        body.append("<div style='font-size:13pt;font-weight:bold;margin-bottom:4px;'>")
-                .append(DialogFormHelper.escapeHtml(title))
-                .append("</div>");
-
-        body.append("<div style='margin-bottom:8px;'>");
-        if (entry.isValid()) {
-            body.append(pillHtml("VALID", "#2E9B56", "#FFFFFF"));
-        } else {
-            body.append(pillHtml("ERROR", "#DC4B4B", "#FFFFFF"));
-        }
-        if (m != null) {
-            body.append(" ");
-            if (m.isEnabled()) {
-                body.append(pillHtml("ENABLED", "#3791E1", "#FFFFFF"));
-            } else {
-                body.append(pillHtml("DISABLED", "#7A7A7A", "#FFFFFF"));
-            }
-            if (m.getDefaultMode() != null) {
-                body.append(" ").append(pillHtml(m.getDefaultMode().name(), "#607D8B", "#FFFFFF"));
-            }
-            if (m.getEffectiveDefaultAction() != null) {
-                body.append(" ").append(actionPillHtml(m.getEffectiveDefaultAction()));
-            }
-        }
-        body.append("</div>");
-
-        if (!entry.isValid() && entry.getErrorMessage() != null && !entry.getErrorMessage().trim().isEmpty()) {
-            body.append("<div style='color:#DC4B4B;margin-bottom:8px;'><b>Error:</b> ")
-                    .append(DialogFormHelper.escapeHtml(entry.getErrorMessage()))
-                    .append("</div>");
-        }
-
-        if (m != null && m.getDescription() != null && !m.getDescription().trim().isEmpty()) {
-            body.append("<div style='margin-bottom:8px;'>")
-                    .append(DialogFormHelper.escapeHtml(m.getDescription()))
-                    .append("</div>");
-        }
-
-        body.append("<table cellpadding='2' cellspacing='0' style='width:100%;'>");
-        if (m != null) {
-            appendKvRow(body, "ID", m.getId());
-            appendKvRow(body, "Version", m.getVersion());
-            appendKvRow(body, "Category", m.getCategory());
-            if (m.getTags() != null && !m.getTags().isEmpty()) {
-                appendKvRow(body, "Tags", joinStrings(m.getTags()));
-            }
-            appendKvRow(body, "Author", m.getAuthor());
-            appendKvRow(body, "License", m.getLicense());
-            if (m.getIcon() != null && !m.getIcon().trim().isEmpty()) {
-                appendKvRow(body, "Icon", m.getIcon());
-            }
-            if (m.getJexlAllow() != null && !m.getJexlAllow().isEmpty()) {
-                appendKvRow(body, "JEXL Allow", joinStrings(m.getJexlAllow()));
-            }
-        }
-        if (bundle != null) {
-            appendKvRow(body, "Rules", BundleTreeModelHelper.formatRuleCountSummary(bundle));
-        }
-        if (entry.getManifestPath() != null) {
-            appendKvRow(body, "Manifest", entry.getManifestPath().toString());
-        } else if (entry.getSourcePath() != null) {
-            appendKvRow(body, "Path", entry.getSourcePath().toString());
-        }
-        body.append("</table>");
-
-        if (bundle != null && !bundle.getSkippedRules().isEmpty()) {
-            body.append("<div style='margin-top:10px;padding:6px 8px;border:1px solid #C88A2E;'>");
-            body.append("<b>Skipped TEST Rules (").append(bundle.getSkippedRules().size()).append(")</b><br>");
-            body.append("<span style='color:").append(mutedHex()).append(";'>");
-            body.append("Enable <b>Test Mode</b> above to compile and test these rules:</span><ul style='margin:4px 0 2px 16px;'>");
-            for (RuleDefinition skipped : bundle.getSkippedRules()) {
-                body.append("<li><code>").append(DialogFormHelper.escapeHtml(skipped.getId())).append("</code>");
-                if (skipped.getAction() != null) {
-                    body.append(" (").append(DialogFormHelper.escapeHtml(skipped.getAction().name())).append(")");
-                }
-                body.append("</li>");
-            }
-            body.append("</ul></div>");
-        }
-        return wrapHtmlBody(body.toString());
-    }
-
-    private String formatRuleHtml(RuleDefinition rule) {
-        StringBuilder body = new StringBuilder();
-        body.append("<div style='font-size:13pt;font-weight:bold;margin-bottom:4px;'>")
-                .append(DialogFormHelper.escapeHtml(rule.getId()))
-                .append("</div>");
-
-        body.append("<div style='margin-bottom:8px;'>");
-        if (rule.getAction() != null) {
-            body.append(actionPillHtml(rule.getAction())).append(" ");
-        }
-        if (rule.getWhen() != null) {
-            body.append(pillHtml(rule.getWhen().name(), "#607D8B", "#FFFFFF")).append(" ");
-        }
-        if (rule.getMode() != null) {
-            body.append(pillHtml(rule.getMode().name(), "#546E7A", "#FFFFFF")).append(" ");
-        }
-        if (rule.isEnabled()) {
-            body.append(pillHtml("ENABLED", "#2E9B56", "#FFFFFF"));
-        } else {
-            body.append(pillHtml("DISABLED", "#7A7A7A", "#FFFFFF"));
-        }
-        body.append("</div>");
-
-        if (rule.getEffectiveMessage() != null && !rule.getEffectiveMessage().trim().isEmpty()) {
-            body.append("<div style='margin-bottom:8px;'>")
-                    .append(DialogFormHelper.escapeHtml(rule.getEffectiveMessage()))
-                    .append("</div>");
-        }
-
-        body.append("<table cellpadding='2' cellspacing='0' style='width:100%;'>");
-        appendKvRow(body, "Qualified ID", rule.getQualifiedId());
-        TargetMatcherSpec t = rule.getTarget();
-        if (t != null) {
-            if (t.hasClasses()) {
-                appendKvRow(body, "Classes", joinStrings(t.getClasses()));
-            }
-            if (t.hasSupertype()) {
-                appendKvRow(body, "Supertype", t.getSupertype());
-            }
-            if (t.getMethods() != null && !t.getMethods().isEmpty()) {
-                appendKvRow(body, "Methods", joinStrings(t.getMethods()));
-            }
-            if (t.hasParams()) {
-                appendKvRow(body, "Params", joinStrings(t.getParams()));
-            }
-        }
-        HandlerSource hs = rule.getHandlerSource();
-        if (hs != null) {
-            appendKvRow(body, "Handler Type", String.valueOf(hs.getType()));
-            if (hs.getRawValue() != null && !hs.getRawValue().trim().isEmpty()) {
-                appendKvRow(body, "Handler", hs.getRawValue());
-            }
-            if (hs.getResolvedPath() != null) {
-                appendKvRow(body, "File", hs.getResolvedPath().toString());
-            }
-        }
-        body.append("</table>");
-        return wrapHtmlBody(body.toString());
-    }
-
-    private String wrapHtmlBody(String innerHtml) {
-        String fg = DialogFormHelper.toHexColor(UIManager.getColor("Label.foreground"), "#222222");
-        String bg = DialogFormHelper.toHexColor(UIManager.getColor("TextArea.background"), "#FFFFFF");
-        if (darkTheme) {
-            fg = DialogFormHelper.toHexColor(UIManager.getColor("Label.foreground"), "#E6E6E6");
-            bg = DialogFormHelper.toHexColor(UIManager.getColor("TextArea.background"), "#2B2D30");
-        }
-        return "<html><body style='font-family:sans-serif;font-size:11pt;color:" + fg
-                + ";background-color:" + bg + ";padding:6px 8px;'>"
-                + innerHtml + "</body></html>";
-    }
-
-    private void appendKvRow(StringBuilder sb, String label, String value) {
-        if (value == null || value.trim().isEmpty()) {
-            return;
-        }
-        sb.append("<tr><td style='color:").append(mutedHex())
-                .append(";white-space:nowrap;padding-right:10px;vertical-align:top;'><b>")
-                .append(DialogFormHelper.escapeHtml(label))
-                .append("</b></td><td style='vertical-align:top;'>")
-                .append(DialogFormHelper.escapeHtml(value))
-                .append("</td></tr>");
-    }
-
-    private String mutedHex() {
-        return DialogFormHelper.toHexColor(DialogFormHelper.resolveMutedForeground(), "#787878");
-    }
-
-    private static String pillHtml(String text, String bgHex, String fgHex) {
-        return "<span style='background-color:" + bgHex + ";color:" + fgHex
-                + ";font-size:9pt;font-weight:bold;padding:1px 5px;'>&nbsp;"
-                + DialogFormHelper.escapeHtml(text) + "&nbsp;</span>";
-    }
-
-    private static String actionPillHtml(RuleAction action) {
-        if (action == RuleAction.BLOCK) {
-            return pillHtml("BLOCK", DialogFormHelper.toHexColor(ACTION_BLOCK_COLOR, "#DC4B4B"), "#FFFFFF");
-        }
-        if (action == RuleAction.INJECT) {
-            return pillHtml("INJECT", DialogFormHelper.toHexColor(ACTION_INJECT_COLOR, "#AA69E1"), "#FFFFFF");
-        }
-        return pillHtml("AUDIT", DialogFormHelper.toHexColor(ACTION_AUDIT_COLOR, "#3791E1"), "#FFFFFF");
-    }
-
-    private static String joinStrings(List<String> items) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < items.size(); i++) {
-            if (i > 0) {
-                sb.append(", ");
-            }
-            sb.append(items.get(i));
-        }
-        return sb.toString();
-    }
-
-    private static Color resolveSeparatorColor() {
-        Color sep = UIManager.getColor("Separator.foreground");
-        if (sep == null) {
-            sep = new Color(180, 180, 180);
-        }
-        return sep;
     }
 
     public void applyTheme(boolean darkTheme) {
@@ -874,7 +661,7 @@ public final class BundleExplorerPanel extends JPanel {
         iconLoader.clearCache();
         EditorThemeSupport.applyTheme(sourcePreviewArea, darkTheme);
         diagnosticsPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, resolveSeparatorColor()),
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioThemeColors.resolveSeparatorColor()),
                 BorderFactory.createEmptyBorder(3, 6, 3, 6)));
         updateInspectorFromSelection();
         bundleTree.repaint();
@@ -914,11 +701,11 @@ public final class BundleExplorerPanel extends JPanel {
             return null;
         }
         Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
-        if (userObject instanceof BundleTreeNode) {
-            return ((BundleTreeNode) userObject).entry.getSourcePath();
+        if (userObject instanceof BundleTreeNodes.BundleTreeNode) {
+            return ((BundleTreeNodes.BundleTreeNode) userObject).entry.getSourcePath();
         }
-        if (userObject instanceof RuleTreeNode) {
-            return ((RuleTreeNode) userObject).parentEntry.getSourcePath();
+        if (userObject instanceof BundleTreeNodes.RuleTreeNode) {
+            return ((BundleTreeNodes.RuleTreeNode) userObject).parentEntry.getSourcePath();
         }
         return null;
     }
@@ -929,8 +716,8 @@ public final class BundleExplorerPanel extends JPanel {
             return null;
         }
         Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
-        if (userObject instanceof RuleTreeNode) {
-            return ((RuleTreeNode) userObject).rule;
+        if (userObject instanceof BundleTreeNodes.RuleTreeNode) {
+            return ((BundleTreeNodes.RuleTreeNode) userObject).rule;
         }
         return null;
     }
@@ -941,8 +728,8 @@ public final class BundleExplorerPanel extends JPanel {
             return null;
         }
         Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
-        if (userObject instanceof BundleTreeNode) {
-            BundleEntry entry = ((BundleTreeNode) userObject).entry;
+        if (userObject instanceof BundleTreeNodes.BundleTreeNode) {
+            BundleEntry entry = ((BundleTreeNodes.BundleTreeNode) userObject).entry;
             if (entry.getManifestPath() != null) {
                 return entry.getManifestPath();
             }
@@ -951,8 +738,8 @@ public final class BundleExplorerPanel extends JPanel {
             }
             return null;
         }
-        if (userObject instanceof RuleTreeNode) {
-            RuleTreeNode ruleNode = (RuleTreeNode) userObject;
+        if (userObject instanceof BundleTreeNodes.RuleTreeNode) {
+            BundleTreeNodes.RuleTreeNode ruleNode = (BundleTreeNodes.RuleTreeNode) userObject;
             HandlerSource hs = ruleNode.rule.getHandlerSource();
             if (hs != null && (hs.getType() == HandlerSourceType.JAVA_FILE
                     || hs.getType() == HandlerSourceType.JEXL_SCRIPT)
@@ -1020,183 +807,6 @@ public final class BundleExplorerPanel extends JPanel {
     private void notifyStateChanged() {
         if (stateChangeListener != null) {
             stateChangeListener.run();
-        }
-    }
-
-    private static final class BundleTreeNode {
-        private final BundleEntry entry;
-
-        private BundleTreeNode(BundleEntry entry) {
-            this.entry = entry;
-        }
-
-        @Override
-        public String toString() {
-            RuleBundle bundle = entry.getBundle();
-            if (bundle == null || bundle.getMetadata() == null) {
-                return entry.getDisplayName();
-            }
-            BundleMetadata m = bundle.getMetadata();
-            if (m.getName() != null && !m.getName().trim().isEmpty()) {
-                return m.getName();
-            }
-            return m.getId();
-        }
-    }
-
-    private static final class RuleTreeNode {
-        private final BundleEntry parentEntry;
-        private final RuleDefinition rule;
-
-        private RuleTreeNode(BundleEntry parentEntry, RuleDefinition rule) {
-            this.parentEntry = parentEntry;
-            this.rule = rule;
-        }
-
-        @Override
-        public String toString() {
-            return rule.getId();
-        }
-    }
-
-    private final class BundleTreeCellRenderer extends DefaultTreeCellRenderer {
-        @Override
-        public Component getTreeCellRendererComponent(
-                JTree tree,
-                Object value,
-                boolean sel,
-                boolean expanded,
-                boolean leaf,
-                int row,
-                boolean hasFocus) {
-            super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
-            if (!(value instanceof DefaultMutableTreeNode)) {
-                return this;
-            }
-            Object userObject = ((DefaultMutableTreeNode) value).getUserObject();
-            String muted = DialogFormHelper.toHexColor(DialogFormHelper.resolveMutedForeground(), "#787878");
-            if (userObject instanceof BundleTreeNode) {
-                BundleEntry entry = ((BundleTreeNode) userObject).entry;
-                setIcon(iconLoader.loadBundleIcon(entry, BundleIconLoader.TREE_ICON_SIZE, darkTheme));
-                RuleBundle bundle = entry.getBundle();
-                if (bundle == null || bundle.getMetadata() == null) {
-                    if (sel) {
-                        setText("<html><b>[ERROR]</b> " + DialogFormHelper.escapeHtml(entry.getDisplayName()) + "</html>");
-                    } else {
-                        setText("<html><span style='color:#DC4B4B;'><b>[ERROR]</b></span> "
-                                + DialogFormHelper.escapeHtml(entry.getDisplayName()) + "</html>");
-                    }
-                    return this;
-                }
-                BundleMetadata m = bundle.getMetadata();
-                String displayName = m.getId();
-                if (m.getName() != null && !m.getName().trim().isEmpty()) {
-                    displayName = m.getName();
-                }
-                String summary = BundleTreeModelHelper.formatRuleCountSummary(bundle);
-                String statusHtml;
-                if (!entry.isValid()) {
-                    statusHtml = "<span style='color:#DC4B4B;'><b>ERROR</b></span>";
-                } else if (!m.isEnabled()) {
-                    statusHtml = "<span style='color:" + muted + ";'>disabled</span>";
-                } else {
-                    statusHtml = "<span style='color:#2E9B56;'>OK</span>";
-                }
-                if (sel) {
-                    setText("<html><b>" + DialogFormHelper.escapeHtml(displayName) + "</b> "
-                            + DialogFormHelper.escapeHtml(m.getId() + " v" + m.getVersion())
-                            + " &middot; " + DialogFormHelper.escapeHtml(summary) + "</html>");
-                } else {
-                    setText("<html><b>" + DialogFormHelper.escapeHtml(displayName) + "</b> "
-                            + "<span style='color:" + muted + ";'>"
-                            + DialogFormHelper.escapeHtml(m.getId() + " v" + m.getVersion())
-                            + " &middot; " + DialogFormHelper.escapeHtml(summary)
-                            + "</span> &middot; " + statusHtml + "</html>");
-                }
-            } else if (userObject instanceof RuleTreeNode) {
-                setIcon(null);
-                RuleTreeNode ruleNode = (RuleTreeNode) userObject;
-                RuleDefinition rule = ruleNode.rule;
-                String actionName = "AUDIT";
-                String actionColor = DialogFormHelper.toHexColor(ACTION_AUDIT_COLOR, "#3791E1");
-                if (rule.getAction() == RuleAction.BLOCK) {
-                    actionName = "BLOCK";
-                    actionColor = DialogFormHelper.toHexColor(ACTION_BLOCK_COLOR, "#DC4B4B");
-                } else if (rule.getAction() == RuleAction.INJECT) {
-                    actionName = "INJECT";
-                    actionColor = DialogFormHelper.toHexColor(ACTION_INJECT_COLOR, "#AA69E1");
-                }
-                String disabledSuffix = "";
-                if (!rule.isEnabled()) {
-                    disabledSuffix = " <span style='color:" + muted + ";'>[disabled]</span>";
-                }
-                if (sel) {
-                    setText("<html>[" + actionName + "] "
-                            + DialogFormHelper.escapeHtml(rule.getId())
-                            + " (" + DialogFormHelper.escapeHtml(String.valueOf(rule.getWhen())) + ")</html>");
-                } else {
-                    setText("<html><span style='color:" + actionColor + ";'><b>[" + actionName + "]</b></span> "
-                            + DialogFormHelper.escapeHtml(rule.getId())
-                            + " <span style='color:" + muted + ";'>("
-                            + DialogFormHelper.escapeHtml(String.valueOf(rule.getWhen()))
-                            + ", " + DialogFormHelper.escapeHtml(String.valueOf(rule.getHandlerSource().getType()))
-                            + ")</span>" + disabledSuffix + "</html>");
-                }
-            }
-            return this;
-        }
-    }
-
-    private static final class DiagnosticsTableModel extends AbstractTableModel {
-        private static final String[] COLUMNS = {"Severity", "File", "Line", "Message"};
-        private final List<ValidationDiagnostic> rows = new ArrayList<>();
-
-        void setDiagnostics(List<ValidationDiagnostic> diagnostics) {
-            rows.clear();
-            if (diagnostics != null) {
-                rows.addAll(diagnostics);
-            }
-            fireTableDataChanged();
-        }
-
-        ValidationDiagnostic getAt(int row) {
-            if (row < 0 || row >= rows.size()) {
-                return null;
-            }
-            return rows.get(row);
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public Object getValueAt(int rowIndex, int columnIndex) {
-            ValidationDiagnostic d = rows.get(rowIndex);
-            if (columnIndex == 0) {
-                return d.getSeverity();
-            }
-            if (columnIndex == 1) {
-                if (d.getFilePath() != null && d.getFilePath().getFileName() != null) {
-                    return d.getFilePath().getFileName().toString();
-                }
-                return "-";
-            }
-            if (columnIndex == 2) {
-                return Integer.valueOf(d.getLine());
-            }
-            return d.getMessage();
         }
     }
 

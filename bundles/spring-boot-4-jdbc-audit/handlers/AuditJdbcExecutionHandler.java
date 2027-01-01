@@ -24,7 +24,7 @@ public final class AuditJdbcExecutionHandler extends AbstractRuleHandler {
             return;
         }
         RuleContext rc = ctx.ruleContext();
-        int depth = readDepth(rc);
+        int depth = JdbcSqlCache.readDepth(rc, KEY_JDBC_DEPTH);
         rc.put(KEY_JDBC_DEPTH, Integer.valueOf(depth + 1));
         if (depth > 0) {
             return;
@@ -48,12 +48,12 @@ public final class AuditJdbcExecutionHandler extends AbstractRuleHandler {
         if (suspicious) {
             msg.append(" suspicious=true");
         }
-        appendIfNonBlank(msg, "schema", schema);
-        appendIfNonBlank(msg, "catalog", catalog);
-        appendIfNonBlank(msg, "http.method", readStringAttr(rc, ServletRequestPrincipalHandler.KEY_HTTP_METHOD));
-        appendIfNonBlank(msg, "http.uri", readStringAttr(rc, ServletRequestPrincipalHandler.KEY_HTTP_URI));
-        appendIfNonBlank(msg, "http.clientIp", readStringAttr(rc, ServletRequestPrincipalHandler.KEY_HTTP_CLIENT_IP));
-        appendIfNonBlank(msg, "authorities", readStringAttr(rc, SpringSecurityPrincipalHandler.KEY_PRINCIPAL_AUTHORITIES));
+        JdbcSqlCache.appendIfNonBlank(msg, "schema", schema);
+        JdbcSqlCache.appendIfNonBlank(msg, "catalog", catalog);
+        JdbcSqlCache.appendIfNonBlank(msg, "http.method", JdbcSqlCache.readStringAttr(rc, ServletRequestPrincipalHandler.KEY_HTTP_METHOD));
+        JdbcSqlCache.appendIfNonBlank(msg, "http.uri", JdbcSqlCache.readStringAttr(rc, ServletRequestPrincipalHandler.KEY_HTTP_URI));
+        JdbcSqlCache.appendIfNonBlank(msg, "http.clientIp", JdbcSqlCache.readStringAttr(rc, ServletRequestPrincipalHandler.KEY_HTTP_CLIENT_IP));
+        JdbcSqlCache.appendIfNonBlank(msg, "authorities", JdbcSqlCache.readStringAttr(rc, SpringSecurityPrincipalHandler.KEY_PRINCIPAL_AUTHORITIES));
 
         String formattedSql;
         if (sql != null && !sql.trim().isEmpty()) {
@@ -74,7 +74,7 @@ public final class AuditJdbcExecutionHandler extends AbstractRuleHandler {
             return;
         }
         RuleContext rc = ctx.ruleContext();
-        int depth = readDepth(rc);
+        int depth = JdbcSqlCache.readDepth(rc, KEY_JDBC_DEPTH);
         if (depth <= 1) {
             rc.remove(KEY_JDBC_DEPTH);
         } else {
@@ -105,28 +105,6 @@ public final class AuditJdbcExecutionHandler extends AbstractRuleHandler {
             return ((Statement) self).getConnection();
         } catch (Throwable ignored) {
             return null;
-        }
-    }
-
-    private static int readDepth(RuleContext rc) {
-        Object value = rc.get(KEY_JDBC_DEPTH);
-        if (value instanceof Integer) {
-            return ((Integer) value).intValue();
-        }
-        return 0;
-    }
-
-    private static String readStringAttr(RuleContext rc, String key) {
-        Object value = rc.get(key);
-        if (value instanceof String) {
-            return (String) value;
-        }
-        return null;
-    }
-
-    private static void appendIfNonBlank(StringBuilder sb, String key, String value) {
-        if (value != null && !value.trim().isEmpty()) {
-            sb.append(' ').append(key).append('=').append(value.trim());
         }
     }
 }

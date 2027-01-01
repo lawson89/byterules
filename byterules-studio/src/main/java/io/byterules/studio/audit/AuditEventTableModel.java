@@ -13,7 +13,7 @@ import java.util.Set;
  */
 public final class AuditEventTableModel extends AbstractTableModel {
 
-    public static final int DEFAULT_CAPACITY = 10000;
+    private static final int DEFAULT_CAPACITY = 10000;
 
     public static final int COL_TIME = 0;
     public static final int COL_ACTION = 1;
@@ -35,7 +35,6 @@ public final class AuditEventTableModel extends AbstractTableModel {
 
     private AuditEventFilter filter = AuditEventFilter.empty();
     private boolean paused;
-    private long pauseDroppedCount;
 
     public AuditEventTableModel() {
         this(DEFAULT_CAPACITY);
@@ -61,7 +60,6 @@ public final class AuditEventTableModel extends AbstractTableModel {
                 }
                 if (pauseBuffer.size() >= capacity) {
                     pauseBuffer.pollFirst();
-                    pauseDroppedCount++;
                 }
                 pauseBuffer.addLast(event);
             }
@@ -116,7 +114,6 @@ public final class AuditEventTableModel extends AbstractTableModel {
         if (!paused && !pauseBuffer.isEmpty()) {
             List<ReceivedAuditEvent> flushed = new ArrayList<>(pauseBuffer);
             pauseBuffer.clear();
-            pauseDroppedCount = 0L;
             appendToActiveModel(flushed);
         }
     }
@@ -129,10 +126,6 @@ public final class AuditEventTableModel extends AbstractTableModel {
         return pauseBuffer.size();
     }
 
-    public long getPauseDroppedCount() {
-        return pauseDroppedCount;
-    }
-
     public void setFilter(AuditEventFilter newFilter) {
         if (newFilter == null) {
             this.filter = AuditEventFilter.empty();
@@ -143,14 +136,9 @@ public final class AuditEventTableModel extends AbstractTableModel {
         fireTableDataChanged();
     }
 
-    public AuditEventFilter getFilter() {
-        return filter;
-    }
-
     public void clear() {
         allEvents.clear();
         pauseBuffer.clear();
-        pauseDroppedCount = 0L;
         filteredEvents.clear();
         knownAppLabels.clear();
         fireTableDataChanged();
@@ -163,10 +151,6 @@ public final class AuditEventTableModel extends AbstractTableModel {
         return filteredEvents.get(row);
     }
 
-    public List<ReceivedAuditEvent> getAllEventsSnapshot() {
-        return Collections.unmodifiableList(new ArrayList<>(allEvents));
-    }
-
     public List<ReceivedAuditEvent> getFilteredEventsSnapshot() {
         return Collections.unmodifiableList(new ArrayList<>(filteredEvents));
     }
@@ -177,10 +161,6 @@ public final class AuditEventTableModel extends AbstractTableModel {
 
     public Set<String> getKnownAppLabels() {
         return Collections.unmodifiableSet(new LinkedHashSet<>(knownAppLabels));
-    }
-
-    public int getCapacity() {
-        return capacity;
     }
 
     @Override

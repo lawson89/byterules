@@ -12,12 +12,12 @@ class AuditEventFilterTest {
         ReceivedAuditEvent blockEvent = new ReceivedAuditEvent(
                 1L, 1, Long.valueOf(42L), "payments", "2026-12-19T20:00:00Z",
                 "sec", "sql-guard", "sec:sql-guard", "BLOCK",
-                "Alice", "SqlService.query(String)", "Suspicious UNION SELECT", false, "{}");
+                "Alice", "SqlService.query(String)", "Suspicious UNION SELECT", false);
 
         ReceivedAuditEvent auditEvent = new ReceivedAuditEvent(
                 2L, 1, Long.valueOf(99L), "orders", "2026-12-19T20:00:01Z",
                 "obs", "trace", "obs:trace", "AUDIT",
-                "Bob", "OrderService.create()", "Created order", false, "{}");
+                "Bob", "OrderService.create()", "Created order", false);
 
         assertTrue(AuditEventFilter.empty().matches(blockEvent));
         assertTrue(AuditEventFilter.empty().matches(auditEvent));

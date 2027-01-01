@@ -8,14 +8,10 @@ import io.byterules.studio.bundles.BundleWorkspaceSnapshot;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import org.fife.ui.rtextarea.RTextScrollPane;
-import org.fife.ui.rtextarea.SearchContext;
-import org.fife.ui.rtextarea.SearchEngine;
-import org.fife.ui.rtextarea.SearchResult;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -24,7 +20,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
-import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.JToolBar;
 import javax.swing.KeyStroke;
@@ -35,7 +30,6 @@ import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.table.AbstractTableModel;
 import javax.swing.text.BadLocationException;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -46,7 +40,6 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
@@ -80,12 +73,15 @@ public final class RuleAuthoringPanel extends JPanel {
     private final JPanel editorCardPanel = new JPanel(editorCardLayout);
     private final JTabbedPane editorTabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
 
-    private final JPanel findBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-    private final JTextField findField = new JTextField(22);
-    private final JCheckBox matchCaseCheck = new JCheckBox("Match case", false);
-    private final JLabel findStatusLabel = new JLabel("");
+    private final EditorFindBar findBar = new EditorFindBar(() -> {
+        EditorTab active = getActiveTab();
+        if (active == null) {
+            return null;
+        }
+        return active.textArea;
+    });
 
-    private final ProblemsTableModel problemsModel = new ProblemsTableModel();
+    private final DiagnosticsTableModel problemsModel = new DiagnosticsTableModel(true);
     private final JTable problemsTable = new JTable(problemsModel);
     private final JLabel problemsSummaryLabel = new JLabel("Problems (0)");
 
@@ -137,7 +133,7 @@ public final class RuleAuthoringPanel extends JPanel {
         findButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                showFindBar();
+                findBar.showBar();
             }
         });
 
@@ -151,38 +147,6 @@ public final class RuleAuthoringPanel extends JPanel {
 
         topArea.add(toolbar, BorderLayout.NORTH);
 
-        findBar.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
-        findBar.setVisible(false);
-        findBar.add(new JLabel("Find:"));
-        DialogFormHelper.setPlaceholder(findField, "Search active file...");
-        DialogFormHelper.setClearButtonEnabled(findField, true);
-        findBar.add(findField);
-        JButton nextButton = new JButton("Next");
-        nextButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                performFind(true);
-            }
-        });
-        JButton prevButton = new JButton("Previous");
-        prevButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                performFind(false);
-            }
-        });
-        JButton closeFindButton = new JButton("Close");
-        closeFindButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                hideFindBar();
-            }
-        });
-        findBar.add(nextButton);
-        findBar.add(prevButton);
-        findBar.add(matchCaseCheck);
-        findBar.add(closeFindButton);
-        findBar.add(findStatusLabel);
         topArea.add(findBar, BorderLayout.SOUTH);
 
         add(topArea, BorderLayout.NORTH);
@@ -330,7 +294,7 @@ public final class RuleAuthoringPanel extends JPanel {
             }
         });
 
-        int menuMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMask();
+        int menuMask = StudioPlatformSupport.getMenuShortcutKeyMaskEx();
         getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask), "saveActiveTab");
         getActionMap().put("saveActiveTab", new AbstractAction() {
@@ -345,22 +309,7 @@ public final class RuleAuthoringPanel extends JPanel {
         getActionMap().put("showFindBar", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                showFindBar();
-            }
-        });
-
-        findField.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                performFind(true);
-            }
-        });
-        findField.getInputMap(JComponent.WHEN_FOCUSED)
-                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "hideFindBar");
-        findField.getActionMap().put("hideFindBar", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                hideFindBar();
+                findBar.showBar();
             }
         });
     }
@@ -387,10 +336,6 @@ public final class RuleAuthoringPanel extends JPanel {
         contentSplitPane.repaint();
         revalidate();
         repaint();
-    }
-
-    public boolean isReferenceVisible() {
-        return quickReferencePanel.isVisible() && contentSplitPane.getRightComponent() == quickReferencePanel;
     }
 
     private void insertSnippetAtCaret(String snippet) {
@@ -514,7 +459,7 @@ public final class RuleAuthoringPanel extends JPanel {
         textArea.discardAllEdits();
         EditorThemeSupport.applyTheme(textArea, darkTheme);
 
-        int menuMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMask();
+        int menuMask = StudioPlatformSupport.getMenuShortcutKeyMaskEx();
         textArea.getInputMap(JComponent.WHEN_FOCUSED)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask), "saveTabShortcut");
         textArea.getActionMap().put("saveTabShortcut", new AbstractAction() {
@@ -528,7 +473,7 @@ public final class RuleAuthoringPanel extends JPanel {
         textArea.getActionMap().put("findTabShortcut", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                showFindBar();
+                findBar.showBar();
             }
         });
 
@@ -679,13 +624,7 @@ public final class RuleAuthoringPanel extends JPanel {
             }
         }
         try {
-            String content = new String(Files.readAllBytes(active.filePath), StandardCharsets.UTF_8);
-            active.textArea.setText(content);
-            active.textArea.setCaretPosition(0);
-            active.textArea.discardAllEdits();
-            active.dirty = false;
-            refreshTabTitle(active);
-            updateToolbarButtons();
+            reloadTabContent(active, active.filePath);
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(
                     this,
@@ -757,13 +696,7 @@ public final class RuleAuthoringPanel extends JPanel {
             return;
         }
         try {
-            String content = new String(Files.readAllBytes(normalized), StandardCharsets.UTF_8);
-            tab.textArea.setText(content);
-            tab.textArea.setCaretPosition(0);
-            tab.textArea.discardAllEdits();
-            tab.dirty = false;
-            refreshTabTitle(tab);
-            updateToolbarButtons();
+            reloadTabContent(tab, normalized);
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(
                     this,
@@ -801,42 +734,14 @@ public final class RuleAuthoringPanel extends JPanel {
         return true;
     }
 
-    private void showFindBar() {
-        findBar.setVisible(true);
-        findField.requestFocusInWindow();
-        findField.selectAll();
-    }
-
-    private void hideFindBar() {
-        findBar.setVisible(false);
-        findStatusLabel.setText("");
-        EditorTab active = getActiveTab();
-        if (active != null) {
-            active.textArea.requestFocusInWindow();
-        }
-    }
-
-    private void performFind(boolean forward) {
-        EditorTab active = getActiveTab();
-        if (active == null) {
-            return;
-        }
-        String query = findField.getText();
-        if (query == null || query.isEmpty()) {
-            findStatusLabel.setText("");
-            return;
-        }
-        SearchContext context = new SearchContext();
-        context.setSearchFor(query);
-        context.setMatchCase(matchCaseCheck.isSelected());
-        context.setSearchForward(forward);
-        context.setSearchWrap(true);
-        SearchResult result = SearchEngine.find(active.textArea, context);
-        if (result.wasFound()) {
-            findStatusLabel.setText("");
-        } else {
-            findStatusLabel.setText("Not found");
-        }
+    private void reloadTabContent(EditorTab tab, Path sourcePath) throws IOException {
+        String content = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
+        tab.textArea.setText(content);
+        tab.textArea.setCaretPosition(0);
+        tab.textArea.discardAllEdits();
+        tab.dirty = false;
+        refreshTabTitle(tab);
+        updateToolbarButtons();
     }
 
     private EditorTab getActiveTab() {
@@ -900,63 +805,4 @@ public final class RuleAuthoringPanel extends JPanel {
         }
     }
 
-    private static final class ProblemsTableModel extends AbstractTableModel {
-
-        private static final String[] COLUMNS = {"Severity", "File", "Line", "Col", "Message"};
-        private final List<ValidationDiagnostic> rows = new ArrayList<>();
-
-        public void setDiagnostics(List<ValidationDiagnostic> diagnostics) {
-            rows.clear();
-            if (diagnostics != null) {
-                rows.addAll(diagnostics);
-            }
-            fireTableDataChanged();
-        }
-
-        public ValidationDiagnostic getAt(int row) {
-            if (row < 0 || row >= rows.size()) {
-                return null;
-            }
-            return rows.get(row);
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public Object getValueAt(int rowIndex, int columnIndex) {
-            ValidationDiagnostic d = rows.get(rowIndex);
-            if (columnIndex == 0) {
-                return d.getSeverity().name();
-            }
-            if (columnIndex == 1) {
-                if (d.getFilePath() == null) {
-                    return "-";
-                }
-                if (d.getFilePath().getFileName() != null) {
-                    return d.getFilePath().getFileName().toString();
-                }
-                return d.getFilePath().toString();
-            }
-            if (columnIndex == 2) {
-                return Integer.valueOf(d.getLine());
-            }
-            if (columnIndex == 3) {
-                return Integer.valueOf(d.getColumn());
-            }
-            return d.getMessage();
-        }
-    }
 }

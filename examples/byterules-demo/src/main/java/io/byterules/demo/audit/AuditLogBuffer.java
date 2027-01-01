@@ -28,10 +28,6 @@ public final class AuditLogBuffer implements AuditSink {
         this(DEFAULT_CAPACITY, System.err);
     }
 
-    public AuditLogBuffer(int capacity) {
-        this(capacity, System.err);
-    }
-
     public AuditLogBuffer(int capacity, PrintStream errStream) {
         if (capacity <= 0) {
             throw new IllegalArgumentException("capacity must be > 0");

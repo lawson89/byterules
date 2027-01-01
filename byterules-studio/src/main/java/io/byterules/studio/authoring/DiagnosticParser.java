@@ -23,9 +23,6 @@ public final class DiagnosticParser {
     // Janino error: "File 'path/to/Handler.java', Line 14, Column 9: ..."
     private static final Pattern JANINO_FILE_POS_PATTERN = Pattern.compile(
             "File\\s+'([^']+)',\\s*Line\\s+(\\d+),\\s*Column\\s+(\\d+):?\\s*(.*)");
-    // Janino single-file prefix: "Janino compilation failed for 'path/to/Handler.java': ..."
-    private static final Pattern JANINO_SINGLE_FILE_PATTERN = Pattern.compile(
-            "Janino compilation failed for '([^']+)':\\s*(.*)");
     // JEXL script error: "Failed to compile JEXL script 'path/to/script.jexl' for rule '...': ... @3:12 ..."
     private static final Pattern JEXL_SCRIPT_PATTERN = Pattern.compile(
             "Failed to compile JEXL script '([^']+)'(?:\\s+for rule '([^']+)')?:\\s*(.*)");
@@ -69,12 +66,7 @@ public final class DiagnosticParser {
         String[] lines = errorMessage.split("\r?\n");
 
         // 1. Check for Janino File '...', Line N, Column M (can appear on any line, even multiple)
-        Path fallbackJaninoFile = null;
         for (String line : lines) {
-            Matcher singleMatcher = JANINO_SINGLE_FILE_PATTERN.matcher(line);
-            if (singleMatcher.find()) {
-                fallbackJaninoFile = resolvePath(singleMatcher.group(1), defaultManifestPath);
-            }
             Matcher janinoMatcher = JANINO_FILE_POS_PATTERN.matcher(line);
             if (janinoMatcher.find()) {
                 Path file = resolvePath(janinoMatcher.group(1), defaultManifestPath);
@@ -89,11 +81,6 @@ public final class DiagnosticParser {
             }
         }
         if (!diagnostics.isEmpty()) {
-            return diagnostics;
-        }
-        if (fallbackJaninoFile != null) {
-            diagnostics.add(new ValidationDiagnostic(
-                    ValidationDiagnostic.Severity.ERROR, fallbackJaninoFile, 1, 1, errorMessage.trim()));
             return diagnostics;
         }
 

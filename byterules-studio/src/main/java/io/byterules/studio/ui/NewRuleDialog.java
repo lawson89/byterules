@@ -67,7 +67,7 @@ public final class NewRuleDialog extends JDialog {
     private boolean scriptEditedManually = false;
     private ScaffoldResult result;
 
-    public NewRuleDialog(
+    NewRuleDialog(
             Window owner,
             List<Path> bundleDirectories,
             Path preselectedBundleDir,
@@ -409,7 +409,7 @@ public final class NewRuleDialog extends JDialog {
         return list;
     }
 
-    public ScaffoldResult getResult() {
+    ScaffoldResult getResult() {
         return result;
     }
 
