@@ -62,7 +62,7 @@ See [`examples/byterules-demo/README.md`](examples/byterules-demo/README.md) for
 
 - **Zero instrumentation on non-matched classes:** Only types matching active `class`, `classes`, or `supertype` specs are transformed; unmatched JDK and application classes incur zero bytecode overhead.
 - **Phase-aware minimal Byte Buddy advice:** Entry-only rules attach entry-only advice, and exit-only rules attach exit-only advice—avoiding unnecessary `@Advice.Enter`/`@Advice.Exit` boxing or return-value capture when not needed.
-- **Tiered target resolution caching:** Target resolution matches strictly against the instrumented declaring `targetClass` — serving direct exact-class rules from an immutable `String` map, caching exact `params`-descriptor rules in a bounded `String`-keyed `ConcurrentHashMap`, and using a GC-safe per-instance `WeakHashMap` only when `supertype` matchers are active.
+- **Tiered target resolution caching:** Target resolution matches strictly against the instrumented declaring `targetClass` — memoizing direct exact-class rules in a bounded `resolvedCache` over an immutable `String` map, caching exact `params`-descriptor rules with lazy key parsing in `resolvedCache`, and using a GC-safe lock-free per-instance `WeakClassCache` only when `supertype` matchers are active.
 - **Allocation-free JEXL & bounded helper caches:** JEXL invocation contexts expose `self`, `args`, `ret`, `thrown`, `user`, `rule`, and helper bindings directly without per-call `HashMap` allocation; regex pattern caches are bounded, and IPv4/IPv6 CIDR checks run without DNS lookups.
 - **Delta class retransformation on hot reload:** Reloading a bundle swaps the active rule registry atomically and only retransforms classes whose target matchers or phases actually changed.
 
@@ -80,18 +80,18 @@ Quick forked-JVM verification pass (`-wi 1 -i 2 -r 250ms -w 250ms -f 1 -prof gc`
 
 | Benchmark | Latency (`ns/op`) | Alloc (`B/op`) |
 | :--- | ---: | ---: |
-| `InstrumentationDispatchBenchmark.baselineUninstrumented` | 0.54 | ~0 |
-| `InstrumentationDispatchBenchmark.instrumentedEmptyRegistry` | 0.95 | ~0 |
-| `InstrumentationDispatchBenchmark.instrumentedUnmatchedTargetKey` | 79.23 | 176 |
-| `InstrumentationDispatchBenchmark.instrumentedMatchedJavaHandler` | 117.81 | 200 |
-| `InstrumentationDispatchBenchmark.instrumentedMatchedJexlHandler` | 375.08 | 584 |
-| `RegistryLookupBenchmark.tier1ExactClassHit` (1T / 8T) | 43.34 / 77.81 | 80 |
-| `RegistryLookupBenchmark.tier2ParamsDescriptorHit` (1T / 8T) | 57.51 / 127.80 | 184 |
-| `RegistryLookupBenchmark.tier3SupertypeHit` (1T / 8T) | 74.54 / 815.39 | 232 |
-| `HandlerAndAuditExecutionBenchmark.janinoJavaPassThrough` | 89.89 | 152 |
-| `HandlerAndAuditExecutionBenchmark.janinoJavaAuditEmit` | 158.27 | 216 |
-| `HandlerAndAuditExecutionBenchmark.jexlExpressionPassThrough` | 348.80 | 512 |
-| `HandlerAndAuditExecutionBenchmark.udpAuditSinkEnqueueAndLoopbackSend` | 27.32 | 6.6 |
+| `InstrumentationDispatchBenchmark.baselineUninstrumented` | 0.55 | ~0 |
+| `InstrumentationDispatchBenchmark.instrumentedEmptyRegistry` | 0.97 | ~0 |
+| `InstrumentationDispatchBenchmark.instrumentedUnmatchedTargetKey` | 10.92 | ~0 |
+| `InstrumentationDispatchBenchmark.instrumentedMatchedJavaHandler` | 32.46 | 32 |
+| `InstrumentationDispatchBenchmark.instrumentedMatchedJexlHandler` | 267.48 | 416 |
+| `RegistryLookupBenchmark.tier1ExactClassHit` (1T / 8T) | 3.68 / 8.15 | ~0 |
+| `RegistryLookupBenchmark.tier2ParamsDescriptorHit` (1T / 8T) | 3.67 / 9.02 | ~0 |
+| `RegistryLookupBenchmark.tier3SupertypeHit` (1T / 8T) | 8.23 / 19.73 | ~0 |
+| `HandlerAndAuditExecutionBenchmark.janinoJavaPassThrough` | 19.53 | ~0 |
+| `HandlerAndAuditExecutionBenchmark.janinoJavaAuditEmit` | 80.51 | 64 |
+| `HandlerAndAuditExecutionBenchmark.jexlExpressionPassThrough` | 251.12 | 360 |
+| `HandlerAndAuditExecutionBenchmark.udpAuditSinkEnqueueAndLoopbackSend` | 30.75 | 4.9 |
 
 *Numbers vary by CPU, JVM version, and warmup duration; treat these as quick-pass reference points and run the full default JMH configuration (`java -jar byterules-benchmarks/target/benchmarks.jar`) for regression comparisons.*
 
@@ -149,7 +149,7 @@ See [byterules-studio/README.md](byterules-studio/README.md) for full details on
 |  2. Validation, Compilation & 3-Tier Registry                               |
 |  TEST-mode gating -> Janino (.java -> disposable BundleClassLoader)         |
 |  & JEXL 3 (RESTRICTED + jexl_allow + static var check)                      |
-|  -> MatchingRuleRegistry (phase-partitioned: exact / params / WeakHashMap)  |
+|  -> MatchingRuleRegistry (phase-partitioned: exact / params / WeakClassCache)|
 +-----------------------------------------------------------------------------+
                                       |
                                       v
@@ -170,7 +170,7 @@ See [byterules-studio/README.md](byterules-studio/README.md) for full details on
 ```
 
 - **1. Startup & Discovery:** `ByteRulesAgent` parses `AgentConfig`, injects the embedded `/META-INF/byterules-bootstrap.jar` into the Bootstrap ClassLoader so JDK and application classes share one zero-dependency runtime SPI, and resolves bundles via `BundleLoader` with unique IDs and `toRealPath()` symlink containment.
-- **2. Compilation & 3-Tier Registry:** Disabled bundles/rules and non-enabled `TEST`-mode rules are filtered before compiling active `.java` handlers with Janino (into a disposable `BundleClassLoader`) and JEXL rules under `JexlPermissions.RESTRICTED`, then indexed into a phase-partitioned 3-tier `MatchingRuleRegistry` (`exact` → `params` → GC-safe `WeakHashMap` for `supertype`).
+- **2. Compilation & 3-Tier Registry:** Disabled bundles/rules and non-enabled `TEST`-mode rules are filtered before compiling active `.java` handlers with Janino (into a disposable `BundleClassLoader`) and JEXL rules under `JexlPermissions.RESTRICTED`, then indexed into a phase-partitioned 3-tier `MatchingRuleRegistry` (`exact` → `params` → GC-safe lock-free `WeakClassCache` for `supertype`).
 - **3. Phase-Aware Attachment & Hot-Reload:** `ByteBuddyInstrumentationEngine` attaches only the entry or exit advice required per matched method with compile-time `@TargetKey` constant folding; `DynamicRuleManager.reload()` swaps the `volatile` registry atomically and retransforms only delta classes (zero retransformations for logic-only edits).
 - **4. Runtime Dispatch & Observability:** `RuleDispatcher` short-circuits before allocating `InvocationContext` when the registry is empty, re-entrant, or has no handlers for the active phase; enforces `AUDIT` fail-open vs. `BLOCK`/`INJECT` fail-closed semantics; and reports telemetry via `LongAdder` counters in `ByteRulesStatus` plus `DispatchingAuditSink` (including strictly loopback `127.0.0.1` `UdpAuditSink`).
 

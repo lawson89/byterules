@@ -18,7 +18,7 @@ flowchart TD
     subgraph S2["2. Validation, Compilation & 3-Tier Registry"]
         ParseToml["TOML & Path Validation (BundleLoader)<br/>[bundle] & [[rules]], toRealPath() containment,<br/>unique bundle IDs, -Dbyterules.test.enabled gating"]
         Compile["RuleSetCompiler<br/>• Janino (.java) → disposable BundleClassLoader<br/>  wrapped in PhaseAwareRuleHandler<br/>• JEXL 3 (expr / .jexl) → JexlPermissions.RESTRICTED<br/>  + jexl_allow + static variable validation"]
-        Registry["MatchingRuleRegistry.fromCompiledRules<br/>Pre-partition PhaseHandlers (all / enter / exit):<br/>• Tier 1: Immutable String Map (exact Class#method)<br/>• Tier 2: Bounded ConcurrentHashMap (params, max 16,384)<br/>• Tier 3: WeakHashMap&lt;Class&lt;?&gt;, ...&gt; (supertype, max 256/class)"]
+        Registry["MatchingRuleRegistry.fromCompiledRules<br/>Pre-partition PhaseHandlers (all / enter / exit):<br/>• Tier 1: resolvedCache → directHandlersByKey (max 16,384)<br/>• Tier 2: Bounded ConcurrentHashMap (params, lazy parse, max 16,384)<br/>• Tier 3: Lock-free WeakClassCache&lt;Class&lt;?&gt;, ...&gt; (supertype, max 256/class)"]
         ParseToml --> Compile --> Registry
     end
 
@@ -100,11 +100,11 @@ Before compilation (`BundleLoader.java:242-252`, `RuleSetCompiler.java:62-101`):
 
 | Tier | Backing Structure | Key / Limit | When Used |
 | --- | --- | --- | --- |
-| **Tier 1** | Immutable `Map<String, PhaseHandlers>` | `ClassName#methodName` (exact, unbounded only by rule count) | No `params` or `supertype` matchers exist in the ruleset |
-| **Tier 2** | Bounded `ConcurrentHashMap<String, PhaseHandlers>` | `ClassName#methodName(param1,param2)` (`MAX_CACHE_SIZE = 16384`) | `params` overload matchers exist without `supertype` |
-| **Tier 3** | Synchronized `WeakHashMap<Class<?>, ConcurrentHashMap<String, PhaseHandlers>>` | Weak `Class<?>` key, per-class `MAX_PER_CLASS_CACHE_SIZE = 256` | One or more `supertype` matchers exist |
+| **Tier 1** | Bounded `ConcurrentHashMap<String, PhaseHandlers>` (`resolvedCache`) over immutable `directHandlersByKey` | Full `targetKey` memoization (both hits & `EMPTY` misses, `MAX_CACHE_SIZE = 16384`) | No `params` or `supertype` matchers exist in the ruleset |
+| **Tier 2** | Bounded `ConcurrentHashMap<String, PhaseHandlers>` (`resolvedCache`) | Raw `targetKey` checked first; `indexOf('#')` / `substring` parsing only on miss (`MAX_CACHE_SIZE = 16384`) | `params` overload matchers exist without `supertype` |
+| **Tier 3** | Lock-free `WeakClassCache<ConcurrentHashMap<String, PhaseHandlers>>` (immutable `volatile WeakEntry[]` + `ReferenceQueue`) | Weak `Class<?>` identity key (`MAX_TRACKED_CLASSES = 4096`), per-class `MAX_PER_CLASS_CACHE_SIZE = 256` | One or more `supertype` matchers exist |
 
-**Why `WeakHashMap` instead of `java.lang.ClassValue`?** `ClassValue` attaches computed values strongly to the target `Class<?>`, which would pin `RuleHandler` instances and leak retired `BundleClassLoader`s across hot-reloads (`MatchingRuleRegistry.java:30-33`).
+**Why `WeakClassCache` instead of `java.lang.ClassValue`?** `ClassValue` attaches computed values strongly to the target `Class<?>`, which would pin `RuleHandler` instances and leak retired `BundleClassLoader`s across hot-reloads (`MatchingRuleRegistry.java:30-33`). The volatile open-addressed `WeakEntry[]` table keeps steady-state reads wait-free and zero-allocation (`0 B/op`) while allowing both retired registries and unloaded target `ClassLoader`s to be garbage-collected cleanly.
 
 ---
 
@@ -150,9 +150,9 @@ Inside `DynamicRuleManager.reload()` (`byterules-agent/src/main/java/io/byterule
 ### Zero-Allocation Fast Paths
 `RuleDispatcher.dispatch(...)` (`byterules-bootstrap/src/main/java/io/byterules/bootstrap/RuleDispatcher.java:318-352`) avoids allocating `InvocationContext` whenever no rule applies:
 
-1. Reads `volatile RuleRegistry snapshot = registry`. Immediately returns if `snapshot.isEmpty()` or if the current thread is already inside agent code (`isInAgent()` / `IN_AGENT` re-entrancy guard, preventing infinite recursion when a rule logs, opens a socket, or executes JDBC).
-2. Marks `IN_AGENT.set(Boolean.TRUE)` in a `try/finally` block.
-3. Calls `snapshot.resolveHandlers(targetKey, targetClass, exit)`. If the returned list is `null` or empty, returns immediately with **zero allocations**.
+1. Reads `volatile RuleRegistry snapshot = registry`. Immediately returns if `snapshot.isEmpty()` (before touching `ThreadLocal`).
+2. Reads the reusable per-thread guard `boolean[] guard = IN_AGENT.get()` (anonymous `ThreadLocal<boolean[]>` returning `new boolean[1]`, avoiding early bootstrap `LambdaMetafactory` recursion and per-call `ThreadLocalMap$Entry` churn). If `guard[0]` is already `true`, returns immediately so nested agent calls (logging, sockets, JDBC) cannot recurse.
+3. Sets `guard[0] = true` (reset to `false` in `finally`), calls `snapshot.resolveHandlers(targetKey, targetClass, exit)`, and returns immediately with **zero allocations** if the returned list is `null` or empty.
 
 ### Context Binding & Execution
 When one or more handlers match the active phase:

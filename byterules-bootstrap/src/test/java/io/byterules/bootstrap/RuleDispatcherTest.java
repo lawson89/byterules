@@ -739,4 +739,103 @@ class RuleDispatcherTest {
         assertEquals(1L, status.getInjectedCount());
         assertEquals(1L, status.getRuleErrorCount());
     }
+
+    @Test
+    void reentrancyGuardHandlesNestedRunAsAgentDispatchAndErrorRecoveryOnSameThread() throws Throwable {
+        AtomicInteger innerDispatchCalls = new AtomicInteger(0);
+        AtomicInteger normalDispatchCalls = new AtomicInteger(0);
+        RuleHandler nestedHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("sec", "nested-guard", RuleMetadata.ACTION_AUDIT, "nested");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) throws Throwable {
+                assertTrue(RuleDispatcher.isInAgent());
+                normalDispatchCalls.incrementAndGet();
+                RuleDispatcher.runAsAgent(new Runnable() {
+                    @Override
+                    public void run() {
+                        assertTrue(RuleDispatcher.isInAgent());
+                        try {
+                            RuleDispatcher.onEnter("innerOp", String.class, "innerOp()", null, new Object[0]);
+                        } catch (Throwable t) {
+                            throw new RuntimeException(t);
+                        }
+                    }
+                });
+                assertTrue(RuleDispatcher.isInAgent());
+                String mode = (String) ctx.argOrNull(0);
+                if ("error".equals(mode)) {
+                    throw new AssertionError("boom error");
+                }
+                if ("block".equals(mode)) {
+                    ctx.enforce("blocked");
+                }
+                if ("runtime".equals(mode)) {
+                    throw new IllegalStateException("boom runtime");
+                }
+            }
+        };
+        RuleHandler innerHandler = new RuleHandler() {
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                innerDispatchCalls.incrementAndGet();
+            }
+        };
+        Map<String, List<RuleHandler>> map = new HashMap<>();
+        map.put("outerOp", Collections.singletonList(nestedHandler));
+        map.put("innerOp", Collections.singletonList(innerHandler));
+        RuleDispatcher.setRegistry(mapRegistry(map));
+
+        // AssertionError propagates and resets guard[0] to false
+        assertThrows(AssertionError.class, () ->
+                RuleDispatcher.onEnter("outerOp", String.class, "outerOp(String)", null, new Object[]{"error"}));
+        assertFalse(RuleDispatcher.isInAgent());
+        assertEquals(0, innerDispatchCalls.get());
+
+        // RuleBlockedException propagates and resets guard[0] to false
+        RuleHandler blockHandler = new RuleHandler() {
+            @Override
+            public RuleMetadata metadata() {
+                return new RuleMetadata("sec", "nested-block", RuleMetadata.ACTION_BLOCK, "blocked");
+            }
+
+            @Override
+            public void onEnter(InvocationContext ctx) {
+                assertTrue(RuleDispatcher.isInAgent());
+                normalDispatchCalls.incrementAndGet();
+                ctx.enforce("blocked");
+            }
+        };
+        map.put("blockOp", Collections.singletonList(blockHandler));
+        RuleDispatcher.setRegistry(mapRegistry(map));
+        assertThrows(RuleBlockedException.class, () ->
+                RuleDispatcher.onEnter("blockOp", String.class, "blockOp()", null, new Object[0]));
+        assertFalse(RuleDispatcher.isInAgent());
+        assertEquals(0, innerDispatchCalls.get());
+
+        // AUDIT RuntimeException is isolated and resets guard[0] to false
+        RuleDispatcher.onEnter("outerOp", String.class, "outerOp(String)", null, new Object[]{"runtime"});
+        assertFalse(RuleDispatcher.isInAgent());
+        assertEquals(0, innerDispatchCalls.get());
+
+        // AssertionError inside runAsAgent also resets guard[0] to false
+        assertThrows(AssertionError.class, () ->
+                RuleDispatcher.runAsAgent(new Runnable() {
+                    @Override
+                    public void run() {
+                        assertTrue(RuleDispatcher.isInAgent());
+                        throw new AssertionError("inside runAsAgent");
+                    }
+                }));
+        assertFalse(RuleDispatcher.isInAgent());
+
+        // Subsequent normal dispatch on the same thread executes cleanly
+        RuleDispatcher.onEnter("outerOp", String.class, "outerOp(String)", null, new Object[]{"ok"});
+        assertFalse(RuleDispatcher.isInAgent());
+        assertEquals(4, normalDispatchCalls.get());
+        assertEquals(0, innerDispatchCalls.get());
+    }
 }

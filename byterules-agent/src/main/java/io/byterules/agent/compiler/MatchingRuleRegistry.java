@@ -14,8 +14,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 public final class MatchingRuleRegistry implements RuleRegistry {
 
@@ -27,10 +27,10 @@ public final class MatchingRuleRegistry implements RuleRegistry {
     private final boolean hasSupertypeMatchers;
     private final boolean hasParamMatchers;
     private final ConcurrentHashMap<String, PhaseHandlers> resolvedCache;
-    // Intentionally uses an instance WeakHashMap instead of java.lang.ClassValue because ClassValue
-    // attaches computed values strongly to target Class<?>, which would pin RuleHandler instances
-    // and leak retired BundleClassLoaders across hot-reloads.
-    private final Map<Class<?>, ConcurrentHashMap<String, PhaseHandlers>> perClassCaches;
+    // Intentionally uses a per-instance weak-key cache instead of java.lang.ClassValue because
+    // ClassValue attaches computed values strongly to target Class<?>, which would pin
+    // RuleHandler instances and leak retired BundleClassLoaders across hot-reloads.
+    private final WeakClassCache<ConcurrentHashMap<String, PhaseHandlers>> perClassCaches;
 
     private MatchingRuleRegistry(
             List<CompiledRule> rules,
@@ -42,7 +42,12 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         this.hasSupertypeMatchers = hasSupertypeMatchers;
         this.hasParamMatchers = hasParamMatchers;
         this.resolvedCache = new ConcurrentHashMap<>();
-        this.perClassCaches = new WeakHashMap<>();
+        this.perClassCaches = new WeakClassCache<>(new Supplier<ConcurrentHashMap<String, PhaseHandlers>>() {
+            @Override
+            public ConcurrentHashMap<String, PhaseHandlers> get() {
+                return new ConcurrentHashMap<>();
+            }
+        });
     }
 
     public static MatchingRuleRegistry fromCompiledRules(List<CompiledRule> compiledRules) {
@@ -100,21 +105,87 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         }
 
         if (!hasSupertypeMatchers && !hasParamMatchers) {
-            int parenIdx = targetKey.indexOf('(');
-            String lookupKey = targetKey;
+            PhaseHandlers cached = resolvedCache.get(targetKey);
+            if (cached != null) {
+                return cached;
+            }
+            return resolveTier1Miss(targetKey);
+        }
+
+        if (!hasSupertypeMatchers) {
+            return resolveFromStringCache(targetKey);
+        }
+
+        if (targetClass != null) {
+            ConcurrentHashMap<String, PhaseHandlers> perClass = perClassCaches.getOrCreate(targetClass);
+            PhaseHandlers cached = perClass.get(targetKey);
+            if (cached != null) {
+                return cached;
+            }
+            ParsedTargetKey parsed = parseTargetKey(targetKey);
+            PhaseHandlers result;
+            if (parsed == null) {
+                result = PhaseHandlers.EMPTY;
+            } else {
+                result = computeMatches(parsed, targetClass);
+            }
+            if (perClass.size() < MAX_PER_CLASS_CACHE_SIZE) {
+                perClass.putIfAbsent(targetKey, result);
+            }
+            return result;
+        }
+
+        return resolveFromStringCache(targetKey);
+    }
+
+    private PhaseHandlers resolveTier1Miss(String targetKey) {
+        int parenIdx = targetKey.indexOf('(');
+        PhaseHandlers result;
+        if (parenIdx == 0) {
+            result = PhaseHandlers.EMPTY;
+        } else {
+            String lookupKey;
             if (parenIdx > 0) {
                 lookupKey = targetKey.substring(0, parenIdx);
+            } else {
+                lookupKey = targetKey;
             }
             PhaseHandlers direct = directHandlersByKey.get(lookupKey);
             if (direct != null) {
-                return direct;
+                result = direct;
+            } else {
+                result = PhaseHandlers.EMPTY;
             }
-            return PhaseHandlers.EMPTY;
+        }
+        if (resolvedCache.size() < MAX_CACHE_SIZE) {
+            resolvedCache.putIfAbsent(targetKey, result);
+        }
+        return result;
+    }
+
+    private PhaseHandlers resolveFromStringCache(String targetKey) {
+        PhaseHandlers cached = resolvedCache.get(targetKey);
+        if (cached != null) {
+            return cached;
         }
 
+        ParsedTargetKey parsed = parseTargetKey(targetKey);
+        PhaseHandlers result;
+        if (parsed == null) {
+            result = PhaseHandlers.EMPTY;
+        } else {
+            result = computeMatches(parsed, null);
+        }
+        if (resolvedCache.size() < MAX_CACHE_SIZE) {
+            resolvedCache.putIfAbsent(targetKey, result);
+        }
+        return result;
+    }
+
+    private static ParsedTargetKey parseTargetKey(String targetKey) {
         int hashIndex = targetKey.indexOf('#');
         if (hashIndex <= 0 || hashIndex == targetKey.length() - 1) {
-            return PhaseHandlers.EMPTY;
+            return null;
         }
 
         String declaringClassName = targetKey.substring(0, hashIndex);
@@ -127,61 +198,13 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             methodName = methodAndParams.substring(0, openParen);
             paramsDescriptor = methodAndParams.substring(openParen);
         }
-
-        if (!hasSupertypeMatchers) {
-            return resolveFromStringCache(targetKey, declaringClassName, methodName, paramsDescriptor);
-        }
-
-        if (targetClass != null) {
-            ConcurrentHashMap<String, PhaseHandlers> perClass = getOrCreatePerClassCache(targetClass);
-            PhaseHandlers cached = perClass.get(targetKey);
-            if (cached != null) {
-                return cached;
-            }
-            PhaseHandlers result = computeMatches(
-                    declaringClassName, methodName, paramsDescriptor, targetClass);
-            if (perClass.size() < MAX_PER_CLASS_CACHE_SIZE) {
-                perClass.putIfAbsent(targetKey, result);
-            }
-            return result;
-        }
-
-        return resolveFromStringCache(targetKey, declaringClassName, methodName, paramsDescriptor);
+        return new ParsedTargetKey(declaringClassName, methodName, paramsDescriptor);
     }
 
-    private PhaseHandlers resolveFromStringCache(
-            String targetKey,
-            String declaringClassName,
-            String methodName,
-            String paramsDescriptor) {
-        PhaseHandlers cached = resolvedCache.get(targetKey);
-        if (cached != null) {
-            return cached;
-        }
-
-        PhaseHandlers result = computeMatches(declaringClassName, methodName, paramsDescriptor, null);
-        if (resolvedCache.size() < MAX_CACHE_SIZE) {
-            resolvedCache.putIfAbsent(targetKey, result);
-        }
-        return result;
-    }
-
-    private ConcurrentHashMap<String, PhaseHandlers> getOrCreatePerClassCache(Class<?> targetClass) {
-        synchronized (perClassCaches) {
-            ConcurrentHashMap<String, PhaseHandlers> perClass = perClassCaches.get(targetClass);
-            if (perClass == null) {
-                perClass = new ConcurrentHashMap<>();
-                perClassCaches.put(targetClass, perClass);
-            }
-            return perClass;
-        }
-    }
-
-    private PhaseHandlers computeMatches(
-            String declaringClassName,
-            String methodName,
-            String paramsDescriptor,
-            Class<?> targetClass) {
+    private PhaseHandlers computeMatches(ParsedTargetKey parsed, Class<?> targetClass) {
+        String declaringClassName = parsed.declaringClassName;
+        String methodName = parsed.methodName;
+        String paramsDescriptor = parsed.paramsDescriptor;
         List<CompiledRule> matched = new ArrayList<>();
         for (CompiledRule rule : rules) {
             TargetMatcherSpec target = rule.getDefinition().getTarget();
@@ -216,6 +239,26 @@ public final class MatchingRuleRegistry implements RuleRegistry {
 
     public static boolean hasSupertype(Class<?> candidate, String supertypeName) {
         return ReflectHelpers.hasSupertype(candidate, supertypeName);
+    }
+
+    int tier3LiveEntryCount() {
+        return perClassCaches.liveEntryCount();
+    }
+
+    int tier3TableSlotCount() {
+        return perClassCaches.tableSlotCount();
+    }
+
+    private static final class ParsedTargetKey {
+        final String declaringClassName;
+        final String methodName;
+        final String paramsDescriptor;
+
+        ParsedTargetKey(String declaringClassName, String methodName, String paramsDescriptor) {
+            this.declaringClassName = declaringClassName;
+            this.methodName = methodName;
+            this.paramsDescriptor = paramsDescriptor;
+        }
     }
 
     private static final class PhaseHandlers {

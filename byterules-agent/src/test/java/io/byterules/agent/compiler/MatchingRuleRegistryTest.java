@@ -453,4 +453,175 @@ class MatchingRuleRegistryTest {
         assertEquals(Collections.emptyList(),
                 tier3.resolveHandlers(OrderService.class.getName() + "#enterOnly", OrderService.class, true));
     }
+
+    @Test
+    void tier1CachesHitsAndMissesAcrossFullZeroArgBareAndMalformedKeys() {
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "t1", "T1", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
+        RuleHandler handler = new RuleHandler() {};
+        TargetMatcherSpec target = new TargetMatcherSpec(
+                Collections.singletonList(BaseService.class.getName()),
+                null, "execute", null);
+        MatchingRuleRegistry registry = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "t1", "r1", true, target, RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), handler)));
+
+        String fullKey = BaseService.class.getName() + "#execute(java.lang.String)";
+        String zeroArgKey = BaseService.class.getName() + "#execute()";
+        String bareKey = BaseService.class.getName() + "#execute";
+        String missFullKey = BaseService.class.getName() + "#missing(int)";
+        String missBareKey = BaseService.class.getName() + "#missing";
+
+        for (int i = 0; i < 2; i++) {
+            assertEquals(Collections.singletonList(handler), registry.resolveHandlers(fullKey, BaseService.class, false));
+            assertEquals(Collections.singletonList(handler), registry.resolveHandlers(zeroArgKey, BaseService.class, false));
+            assertEquals(Collections.singletonList(handler), registry.resolveHandlers(bareKey, BaseService.class, false));
+            assertEquals(Collections.emptyList(), registry.resolveHandlers(missFullKey, BaseService.class, false));
+            assertEquals(Collections.emptyList(), registry.resolveHandlers(missBareKey, BaseService.class, false));
+            assertEquals(Collections.emptyList(), registry.resolveHandlers("", BaseService.class, false));
+            assertEquals(Collections.emptyList(), registry.resolveHandlers("#foo", BaseService.class, false));
+            assertEquals(Collections.emptyList(), registry.resolveHandlers("(bad)", BaseService.class, false));
+        }
+    }
+
+    @Test
+    void concurrentTier1Tier2Tier3LookupsIsolateDistinctClassLoadersWithSameClassName() throws Exception {
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "conc", "Concurrent", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
+        RuleHandler h1 = new RuleHandler() {};
+        RuleHandler h2 = new RuleHandler() {};
+        RuleHandler h3 = new RuleHandler() {};
+
+        MatchingRuleRegistry tier1 = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "conc", "r1", true,
+                        new TargetMatcherSpec(Collections.singletonList(BaseService.class.getName()), null, "execute"),
+                        RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m1",
+                        HandlerSource.jexlExpr("true")), h1)));
+        MatchingRuleRegistry tier2 = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "conc", "r2", true,
+                        new TargetMatcherSpec(
+                                Collections.singletonList(BaseService.class.getName()),
+                                null, "execute", Collections.singletonList("java.lang.String")),
+                        RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m2",
+                        HandlerSource.jexlExpr("true")), h2)));
+        MatchingRuleRegistry tier3 = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "conc", "r3", true,
+                        new TargetMatcherSpec(Collections.emptyList(), ServiceContract.class.getName(), "execute"),
+                        RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m3",
+                        HandlerSource.jexlExpr("true")), h3)));
+
+        Class<?> implementingClass = compileDynamicClass(
+                "SameNameService",
+                "public class SameNameService implements " + ServiceContract.class.getName().replace('$', '.')
+                        + " { public String execute(String s) { return s; } }");
+        Class<?> nonImplementingClass = compileDynamicClass(
+                "SameNameService",
+                "public class SameNameService { public String execute(String s) { return s; } }");
+
+        final String t1Key = BaseService.class.getName() + "#execute(java.lang.String)";
+        final String t2Key = BaseService.class.getName() + "#execute(java.lang.String)";
+        final String sameNameKey = "SameNameService#execute(java.lang.String)";
+        final int threads = 8;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch startGate = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Void>> futures = new ArrayList<>();
+        try {
+            for (int t = 0; t < threads; t++) {
+                futures.add(pool.submit(new java.util.concurrent.Callable<Void>() {
+                    @Override
+                    public Void call() throws Exception {
+                        startGate.await();
+                        for (int i = 0; i < 200; i++) {
+                            assertEquals(Collections.singletonList(h1),
+                                    tier1.resolveHandlers(t1Key, BaseService.class, false));
+                            assertEquals(Collections.singletonList(h2),
+                                    tier2.resolveHandlers(t2Key, null, false));
+                            assertEquals(Collections.singletonList(h3),
+                                    tier3.resolveHandlers(sameNameKey, implementingClass, false));
+                            assertEquals(Collections.emptyList(),
+                                    tier3.resolveHandlers(sameNameKey, nonImplementingClass, false));
+                        }
+                        return null;
+                    }
+                }));
+            }
+            startGate.countDown();
+            for (java.util.concurrent.Future<Void> future : futures) {
+                future.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void tier3WeakClassCacheAllowsUnloadedTargetClassLoadersToBeCollectedAndPurgesStaleEntries() throws Exception {
+        io.byterules.agent.config.BundleMetadata meta = new io.byterules.agent.config.BundleMetadata(
+                "gc", "GC", "1.0.0", null, null, null, null, null, null, null, null, null, null,
+                true, RuleMode.SECURITY, RuleAction.AUDIT, Collections.emptyList());
+        RuleHandler handler = new RuleHandler() {};
+        MatchingRuleRegistry activeRegistry = MatchingRuleRegistry.fromCompiledRules(Collections.singletonList(
+                new CompiledRule(meta, new RuleDefinition(
+                        "gc", "r1", true,
+                        new TargetMatcherSpec(Collections.emptyList(), ServiceContract.class.getName(), "execute"),
+                        RuleWhen.ENTRY, RuleMode.SECURITY, RuleAction.AUDIT, "m",
+                        HandlerSource.jexlExpr("true")), handler)));
+
+        // Resolve a long-lived class first so we can verify it continues to work after GC sweeps
+        String baseKey = BaseService.class.getName() + "#execute(java.lang.String)";
+        assertEquals(Collections.singletonList(handler), activeRegistry.resolveHandlers(baseKey, BaseService.class, false));
+
+        WeakReference<ClassLoader> dynamicLoaderRef = resolveTemporaryTargetClass(activeRegistry, handler);
+        assertEquals(2, activeRegistry.tier3LiveEntryCount());
+        assertEquals(2, activeRegistry.tier3TableSlotCount());
+
+        boolean collected = false;
+        for (int i = 0; i < 30; i++) {
+            System.gc();
+            if (dynamicLoaderRef.get() == null && activeRegistry.tier3LiveEntryCount() == 1) {
+                collected = true;
+                break;
+            }
+            Thread.sleep(25L);
+        }
+        assertTrue(collected, "Temporary target ClassLoader should be eligible for GC while registry stays active");
+        assertEquals(1, activeRegistry.tier3LiveEntryCount());
+        assertEquals(2, activeRegistry.tier3TableSlotCount());
+
+        // Trigger a cold miss write to drain ReferenceQueue and purge stale weak entries
+        Class<?> freshClass = compileDynamicClass(
+                "FreshDynamicService",
+                "public class FreshDynamicService implements " + ServiceContract.class.getName().replace('$', '.')
+                        + " { public String execute(String s) { return s; } }");
+        assertEquals(Collections.singletonList(handler),
+                activeRegistry.resolveHandlers("FreshDynamicService#execute(java.lang.String)", freshClass, false));
+        assertEquals(2, activeRegistry.tier3LiveEntryCount());
+        assertEquals(2, activeRegistry.tier3TableSlotCount());
+        assertEquals(Collections.singletonList(handler),
+                activeRegistry.resolveHandlers(baseKey, BaseService.class, false));
+    }
+
+    private static WeakReference<ClassLoader> resolveTemporaryTargetClass(
+            MatchingRuleRegistry registry, RuleHandler expectedHandler) throws Exception {
+        Class<?> dynamicTarget = compileDynamicClass(
+                "TempTargetService",
+                "public class TempTargetService implements " + ServiceContract.class.getName().replace('$', '.')
+                        + " { public String execute(String s) { return s; } }");
+        assertEquals(Collections.singletonList(expectedHandler),
+                registry.resolveHandlers("TempTargetService#execute(java.lang.String)", dynamicTarget, false));
+        return new WeakReference<>(dynamicTarget.getClassLoader());
+    }
+
+    private static Class<?> compileDynamicClass(String className, String source) throws Exception {
+        SimpleCompiler compiler = new SimpleCompiler();
+        compiler.setParentClassLoader(MatchingRuleRegistryTest.class.getClassLoader());
+        compiler.cook(className + ".java", source);
+        return compiler.getClassLoader().loadClass(className);
+    }
 }

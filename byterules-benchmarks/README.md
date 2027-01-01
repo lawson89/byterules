@@ -7,7 +7,7 @@ This module is excluded from default `mvn verify` builds and activated via the `
 ## Benchmark Suites
 
 - **`InstrumentationDispatchBenchmark`**: Measures end-to-end invocation cost across separate target classes (`UninstrumentedTarget`, `EmptyRegistryInstrumentedTarget`, `UnmatchedTargetKeyInstrumentedTarget`, `JavaRuleInstrumentedTarget`, `JexlRuleInstrumentedTarget`) so Byte Buddy transformations never pollute the uninstrumented JIT baseline.
-- **`RegistryLookupBenchmark`**: Benchmarks `MatchingRuleRegistry.resolveHandlers(targetKey, targetClass, false)` on 16-rule registries across Tier 1 (immutable exact-class `Map`), Tier 2 (bounded `ConcurrentHashMap` for `params` overloads), and Tier 3 (`WeakHashMap` per-class cache for `supertype` matchers), both single-threaded and under `@Threads(8)` contention.
+- **`RegistryLookupBenchmark`**: Benchmarks `MatchingRuleRegistry.resolveHandlers(targetKey, targetClass, false)` on 16-rule registries across Tier 1 (bounded `resolvedCache` memoizing exact `directHandlersByKey` lookups), Tier 2 (bounded `ConcurrentHashMap` for `params` overloads with lazy key parsing), and Tier 3 (lock-free `WeakClassCache` per-class cache for `supertype` matchers), both single-threaded and under `@Threads(8)` contention.
 - **`HandlerAndAuditExecutionBenchmark`**: Isolates `RuleDispatcher.onEnter(...)` overhead for a Janino `.java` pass-through handler, a Janino `.java` handler emitting an `AuditEvent` (`LongAdder` metrics + no-op sink), an allocation-free `InvocationJexlContext` multi-clause guardrail expression, and non-blocking `UdpAuditSink.audit(AuditEvent)` queue offer with a background loopback (`127.0.0.1`) drain socket.
 
 ## Build & Smoke Test

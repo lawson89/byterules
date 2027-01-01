@@ -20,7 +20,12 @@ import java.util.List;
  */
 public final class RuleDispatcher {
 
-    private static final ThreadLocal<Boolean> IN_AGENT = new ThreadLocal<>();
+    private static final ThreadLocal<boolean[]> IN_AGENT = new ThreadLocal<boolean[]>() {
+        @Override
+        protected boolean[] initialValue() {
+            return new boolean[1];
+        }
+    };
     private static volatile RuleRegistry registry = RuleRegistry.empty();
 
     private RuleDispatcher() {
@@ -144,7 +149,7 @@ public final class RuleDispatcher {
      *     otherwise
      */
     public static boolean isInAgent() {
-        return Boolean.TRUE.equals(IN_AGENT.get());
+        return IN_AGENT.get()[0];
     }
 
     /**
@@ -161,15 +166,16 @@ public final class RuleDispatcher {
         if (action == null) {
             return;
         }
-        if (isInAgent()) {
+        boolean[] guard = IN_AGENT.get();
+        if (guard[0]) {
             action.run();
             return;
         }
-        IN_AGENT.set(Boolean.TRUE);
+        guard[0] = true;
         try {
             action.run();
         } finally {
-            IN_AGENT.remove();
+            guard[0] = false;
         }
     }
 
@@ -325,10 +331,14 @@ public final class RuleDispatcher {
             Throwable thrown,
             boolean exit) throws Throwable {
         RuleRegistry snapshot = registry;
-        if (snapshot.isEmpty() || isInAgent()) {
+        if (snapshot.isEmpty()) {
             return returnValue;
         }
-        IN_AGENT.set(Boolean.TRUE);
+        boolean[] guard = IN_AGENT.get();
+        if (guard[0]) {
+            return returnValue;
+        }
+        guard[0] = true;
         try {
             List<RuleHandler> handlers = snapshot.resolveHandlers(targetKey, targetClass, exit);
             if (handlers == null || handlers.isEmpty()) {
@@ -347,7 +357,7 @@ public final class RuleDispatcher {
             }
             return returnValue;
         } finally {
-            IN_AGENT.remove();
+            guard[0] = false;
         }
     }
 }
