@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import java.awt.Event;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.InputEvent;
-import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,17 +71,9 @@ class StudioPlatformSupportTest {
         Assumptions.assumeTrue(GraphicsEnvironment.isHeadless(), "Requires headless environment");
 
         assertFalse(StudioPlatformSupport.installDockIcon(StudioAppIcon.loadIcon(32)));
-        assertFalse(StudioPlatformSupport.registerQuitHandler(new BooleanSupplier() {
-            @Override
-            public boolean getAsBoolean() {
-                return true;
-            }
-        }));
-        assertFalse(StudioPlatformSupport.registerAboutHandler(new Runnable() {
-            @Override
-            public void run() {
-                // No-op for headless test.
-            }
+        assertFalse(StudioPlatformSupport.registerQuitHandler(() -> true));
+        assertFalse(StudioPlatformSupport.registerAboutHandler(() -> {
+            // No-op for headless test.
         }));
     }
 

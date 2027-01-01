@@ -39,7 +39,10 @@ class BundleIconLoaderTest {
             try (InputStream stream = starter.openStream()) {
                 assertNotNull(stream, "Missing starter icon resource: " + starter.getResourcePath());
             }
-            assertEquals(starter, StarterBundleIcon.fromId(starter.getId()));
+            assertTrue(starter.getId() != null && !starter.getId().trim().isEmpty(),
+                    "Starter icon id must be non-blank: " + starter);
+            assertTrue(StarterBundleIcon.isSupportedIconExtension(starter.getResourcePath()),
+                    "Starter icon must have supported extension: " + starter.getResourcePath());
 
             Icon light = loader.loadStarterIcon(starter, BundleIconLoader.TREE_ICON_SIZE, false);
             assertNotNull(light, "Light starter icon failed to load: " + starter.getId());

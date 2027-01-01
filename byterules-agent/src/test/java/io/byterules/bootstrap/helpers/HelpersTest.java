@@ -202,11 +202,11 @@ class HelpersTest {
         assertEquals("***-**-6789", PiiHelpers.maskSsn("123-45-6789"));
         assertEquals("****-****-****-4444", PiiHelpers.maskCreditCard("4111-2222-3333-4444"));
 
-        Map<String, String> original = Collections.unmodifiableMap(new LinkedHashMap<String, String>() {{
-            put("id", "c-1");
-            put("ssn", "123-45-6789");
-            put("Email", "alice@example.com");
-        }});
+        Map<String, String> mutable = new LinkedHashMap<>();
+        mutable.put("id", "c-1");
+        mutable.put("ssn", "123-45-6789");
+        mutable.put("Email", "alice@example.com");
+        Map<String, String> original = Collections.unmodifiableMap(mutable);
         Map<Object, Object> redacted = PiiHelpers.redactMap(original, "ssn", "email");
         assertNotSame(original, redacted);
         assertEquals("c-1", redacted.get("id"));

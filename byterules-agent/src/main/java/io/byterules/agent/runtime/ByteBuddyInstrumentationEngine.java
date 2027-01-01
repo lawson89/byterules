@@ -2,11 +2,11 @@ package io.byterules.agent.runtime;
 
 import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
-import io.byterules.agent.compiler.MatchingRuleRegistry;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.agent.config.RuleWhen;
 import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.bootstrap.RuleDispatcher;
+import io.byterules.bootstrap.helpers.ReflectHelpers;
 import net.bytebuddy.agent.builder.AgentBuilder;
 import net.bytebuddy.agent.builder.ResettableClassFileTransformer;
 import net.bytebuddy.asm.Advice;
@@ -283,7 +283,7 @@ final class ByteBuddyInstrumentationEngine {
             if (!instrumentation.isModifiableClass(loaded) || isIgnoredClass(loaded)) {
                 continue;
             }
-            Predicate<String> supertypeMatcher = supertype -> MatchingRuleRegistry.hasSupertype(loaded, supertype);
+            Predicate<String> supertypeMatcher = supertype -> ReflectHelpers.hasSupertype(loaded, supertype);
             List<Map.Entry<TargetMatcherSpec, RuleWhen>> oldEntries =
                     collectMatchingEntries(loaded.getName(), oldTargetPhases, supertypeMatcher);
             List<Map.Entry<TargetMatcherSpec, RuleWhen>> newEntries =

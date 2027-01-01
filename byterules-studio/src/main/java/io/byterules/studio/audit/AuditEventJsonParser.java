@@ -18,7 +18,7 @@ import java.util.Objects;
  */
 public final class AuditEventJsonParser {
 
-    public static final int SUPPORTED_SCHEMA_VERSION = AuditEventJsonSerializer.SCHEMA_VERSION;
+    private static final int SUPPORTED_SCHEMA_VERSION = AuditEventJsonSerializer.SCHEMA_VERSION;
 
     private static final Gson COMPACT_GSON = new GsonBuilder()
             .serializeNulls()

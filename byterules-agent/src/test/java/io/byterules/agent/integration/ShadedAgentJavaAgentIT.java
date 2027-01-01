@@ -57,9 +57,9 @@ class ShadedAgentJavaAgentIT {
             DatagramPacket packet = new DatagramPacket(buf, buf.length);
             udpReceiver.receive(packet);
             String udpJson = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8);
-            assertTrue(udpJson.contains("'schemaVersion':1".replace((char) 39, '"')),
+            assertTrue(udpJson.contains(jsonQuotes("'schemaVersion':1")),
                     "Expected schemaVersion=1 in UDP packet: " + udpJson);
-            assertTrue(udpJson.contains("'appName':'shaded-probe'".replace((char) 39, '"')),
+            assertTrue(udpJson.contains(jsonQuotes("'appName':'shaded-probe'")),
                     "Expected appName in UDP packet: " + udpJson);
         }
 
@@ -218,6 +218,10 @@ class ShadedAgentJavaAgentIT {
             return candidate;
         }
         return Paths.get(executableName);
+    }
+
+    private static String jsonQuotes(String singleQuoted) {
+        return singleQuoted.replace('\'', '"');
     }
 
     private static Path resolveShadedAgentJar() throws IOException {

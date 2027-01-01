@@ -18,9 +18,8 @@ public final class StudioPreferences {
 
     private static final Logger LOGGER = Logger.getLogger(StudioPreferences.class.getName());
 
-    public static final String THEME_LIGHT = "light";
-    public static final String THEME_DARK = "dark";
-    public static final int DEFAULT_UDP_PORT = StudioCliArgs.DEFAULT_UDP_PORT;
+    private static final String THEME_LIGHT = "light";
+    private static final String THEME_DARK = "dark";
 
     private static final String KEY_THEME = "theme";
     private static final String KEY_BUNDLE_PATHS = "bundlePaths";
@@ -90,16 +89,18 @@ public final class StudioPreferences {
     }
 
     public int getUdpPort() {
-        int port = preferences.getInt(KEY_UDP_PORT, DEFAULT_UDP_PORT);
-        if (port < 1 || port > 65535) {
-            return DEFAULT_UDP_PORT;
+        int port = preferences.getInt(KEY_UDP_PORT, StudioCliArgs.DEFAULT_UDP_PORT);
+        if (!StudioCliArgs.isValidUdpPort(port)) {
+            return StudioCliArgs.DEFAULT_UDP_PORT;
         }
         return port;
     }
 
     public void setUdpPort(int port) {
-        if (port < 1 || port > 65535) {
-            throw new IllegalArgumentException("UDP port must be between 1 and 65535, got: " + port);
+        if (!StudioCliArgs.isValidUdpPort(port)) {
+            throw new IllegalArgumentException(
+                    "UDP port must be between " + StudioCliArgs.MIN_UDP_PORT
+                            + " and " + StudioCliArgs.MAX_UDP_PORT + ", got: " + port);
         }
         preferences.putInt(KEY_UDP_PORT, port);
         flushQuietly();

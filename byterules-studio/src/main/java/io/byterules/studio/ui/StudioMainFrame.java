@@ -584,7 +584,7 @@ public final class StudioMainFrame extends JFrame {
         return true;
     }
 
-    public void shutdown() {
+    private void shutdown() {
         requestShutdown();
     }
 

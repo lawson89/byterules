@@ -1,5 +1,7 @@
 package io.byterules.studio;
 
+import io.byterules.agent.config.RuleFiles;
+
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -13,6 +15,8 @@ import java.util.List;
 public final class StudioCliArgs {
 
     public static final int DEFAULT_UDP_PORT = 41234;
+    public static final int MIN_UDP_PORT = 1;
+    public static final int MAX_UDP_PORT = 65535;
 
     private final List<Path> bundlePaths;
     private final int udpPort;
@@ -67,27 +71,27 @@ public final class StudioCliArgs {
                     return error(bundlePaths, udpPort, portExplicit, "Missing value for --port");
                 }
                 i++;
-                Integer parsed = parsePort(args[i]);
-                if (parsed == null) {
+                int parsed = parseUdpPort(args[i]);
+                if (parsed < 0) {
                     return error(
                             bundlePaths,
                             udpPort,
                             portExplicit,
                             "Invalid UDP port '" + args[i] + "' (expected 1..65535)");
                 }
-                udpPort = parsed.intValue();
+                udpPort = parsed;
                 portExplicit = true;
             } else if (arg.startsWith("--port=")) {
                 String rawValue = arg.substring("--port=".length());
-                Integer parsed = parsePort(rawValue);
-                if (parsed == null) {
+                int parsed = parseUdpPort(rawValue);
+                if (parsed < 0) {
                     return error(
                             bundlePaths,
                             udpPort,
                             portExplicit,
                             "Invalid UDP port '" + rawValue + "' (expected 1..65535)");
                 }
-                udpPort = parsed.intValue();
+                udpPort = parsed;
                 portExplicit = true;
             } else {
                 return error(bundlePaths, udpPort, portExplicit, "Unknown argument: " + arg);
@@ -105,22 +109,38 @@ public final class StudioCliArgs {
         return new StudioCliArgs(bundlePaths, udpPort, portExplicit, false, message);
     }
 
-    private static Integer parsePort(String rawValue) {
+    /**
+     * Returns whether the given integer is a valid UDP port ({@value #MIN_UDP_PORT}..{@value #MAX_UDP_PORT}).
+     *
+     * @param port candidate UDP port number
+     * @return {@code true} if {@code port} is within the valid UDP port range
+     */
+    public static boolean isValidUdpPort(int port) {
+        return port >= MIN_UDP_PORT && port <= MAX_UDP_PORT;
+    }
+
+    /**
+     * Parses a UDP port string in the range {@value #MIN_UDP_PORT}..{@value #MAX_UDP_PORT}.
+     *
+     * @param rawValue raw text input (may be {@code null} or surrounded by whitespace)
+     * @return the parsed port number, or {@code -1} if null, blank, non-numeric, or out of range
+     */
+    public static int parseUdpPort(String rawValue) {
         if (rawValue == null) {
-            return null;
+            return -1;
         }
         String trimmed = rawValue.trim();
         if (trimmed.isEmpty()) {
-            return null;
+            return -1;
         }
         try {
             int parsed = Integer.parseInt(trimmed);
-            if (parsed < 1 || parsed > 65535) {
-                return null;
+            if (!isValidUdpPort(parsed)) {
+                return -1;
             }
-            return Integer.valueOf(parsed);
+            return parsed;
         } catch (NumberFormatException ex) {
-            return null;
+            return -1;
         }
     }
 
@@ -136,33 +156,9 @@ public final class StudioCliArgs {
         if (rawValue == null || rawValue.trim().isEmpty()) {
             return;
         }
-        String[] commaParts = rawValue.split(",");
+        String[] commaParts = rawValue.split(",", -1);
         for (String commaPart : commaParts) {
-            String trimmedComma = commaPart.trim();
-            if (trimmedComma.isEmpty()) {
-                continue;
-            }
-            if (pathSeparatorChar == ';') {
-                String[] semiParts = trimmedComma.split(";");
-                for (String part : semiParts) {
-                    addIfNonBlank(part, targetTokens);
-                }
-            } else {
-                String[] colonParts = trimmedComma.split(":");
-                for (String part : colonParts) {
-                    addIfNonBlank(part, targetTokens);
-                }
-            }
-        }
-    }
-
-    private static void addIfNonBlank(String rawPath, List<String> targetTokens) {
-        if (rawPath == null) {
-            return;
-        }
-        String trimmed = rawPath.trim();
-        if (!trimmed.isEmpty()) {
-            targetTokens.add(trimmed);
+            targetTokens.addAll(RuleFiles.splitPathTokens(commaPart, pathSeparatorChar));
         }
     }
 

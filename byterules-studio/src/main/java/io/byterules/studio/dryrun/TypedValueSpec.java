@@ -103,7 +103,7 @@ public final class TypedValueSpec {
         return rawValue;
     }
 
-    public static Object toJavaValue(JsonElement element) {
+    private static Object toJavaValue(JsonElement element) {
         if (element == null || element instanceof JsonNull) {
             return null;
         }

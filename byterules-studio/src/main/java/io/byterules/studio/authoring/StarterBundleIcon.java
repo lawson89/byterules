@@ -48,19 +48,6 @@ public enum StarterBundleIcon {
         return StarterBundleIcon.class.getClassLoader().getResourceAsStream(resourcePath);
     }
 
-    public static StarterBundleIcon fromId(String id) {
-        if (id == null) {
-            return null;
-        }
-        String normalized = id.trim().toLowerCase(Locale.ROOT);
-        for (StarterBundleIcon icon : values()) {
-            if (icon.id.equals(normalized)) {
-                return icon;
-            }
-        }
-        return null;
-    }
-
     public static boolean isSupportedIconExtension(String fileName) {
         if (fileName == null) {
             return false;

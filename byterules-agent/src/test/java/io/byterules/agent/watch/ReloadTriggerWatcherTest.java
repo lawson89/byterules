@@ -179,6 +179,22 @@ class ReloadTriggerWatcherTest {
         }
     }
 
+    @Test
+    void touchTriggerFileCreatesParentsAndAdvancesTimestampMonotonically() throws Exception {
+        Path nestedTrigger = tempDir.resolve("nested/dir").resolve(ReloadTriggerWatcher.RELOAD_TRIGGER_FILENAME);
+        Path first = ReloadTriggerWatcher.touchTriggerFile(nestedTrigger);
+        assertEquals(nestedTrigger, first);
+        assertTrue(Files.isRegularFile(nestedTrigger));
+        String content = new String(Files.readAllBytes(nestedTrigger), StandardCharsets.UTF_8);
+        assertTrue(content.endsWith("\n"));
+        long firstMillis = Files.getLastModifiedTime(nestedTrigger).toMillis();
+
+        ReloadTriggerWatcher.touchTriggerFile(nestedTrigger);
+        long secondMillis = Files.getLastModifiedTime(nestedTrigger).toMillis();
+        assertTrue(secondMillis > firstMillis,
+                "Expected monotonic lastModifiedTime bump: first=" + firstMillis + ", second=" + secondMillis);
+    }
+
     private static void touchTrigger(Path trigger, String content) throws Exception {
         long previousMillis = 0L;
         if (Files.exists(trigger)) {

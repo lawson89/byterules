@@ -7,9 +7,9 @@ import net.bytebuddy.description.method.ParameterList;
 import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.implementation.bytecode.assign.Assigner;
 
-public final class TargetKeyOffsetMapping implements Advice.OffsetMapping {
+final class TargetKeyOffsetMapping implements Advice.OffsetMapping {
 
-    public static final TargetKeyOffsetMapping INSTANCE = new TargetKeyOffsetMapping();
+    static final TargetKeyOffsetMapping INSTANCE = new TargetKeyOffsetMapping();
 
     private TargetKeyOffsetMapping() {
     }

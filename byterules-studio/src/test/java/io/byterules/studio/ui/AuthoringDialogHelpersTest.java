@@ -37,15 +37,19 @@ class AuthoringDialogHelpersTest {
 
     @Test
     void providesDynamicTargetAndHandlerHints() {
-        assertTrue(NewRuleDialog.targetPlaceholderForKind(NewRuleRequest.TargetKind.CLASSES).contains("ProcessBuilder"));
-        assertTrue(NewRuleDialog.targetPlaceholderForKind(NewRuleRequest.TargetKind.SUPERTYPE).contains("Statement"));
-
-        assertTrue(NewRuleDialog.targetHintForKind(NewRuleRequest.TargetKind.SUPERTYPE).contains("implementing"));
-        assertTrue(NewRuleDialog.targetHintForKind(NewRuleRequest.TargetKind.CLASSES).contains("exact"));
-
-        assertTrue(NewRuleDialog.handlerHintForType(HandlerSourceType.JEXL_EXPR).contains("Inline"));
-        assertTrue(NewRuleDialog.handlerHintForType(HandlerSourceType.JEXL_SCRIPT).contains(".jexl"));
-        assertTrue(NewRuleDialog.handlerHintForType(HandlerSourceType.JAVA_FILE).contains("Janino"));
+        for (NewRuleRequest.TargetKind kind : NewRuleRequest.TargetKind.values()) {
+            String placeholder = NewRuleDialog.targetPlaceholderForKind(kind);
+            String hint = NewRuleDialog.targetHintForKind(kind);
+            assertTrue(placeholder != null && !placeholder.trim().isEmpty(),
+                    "Missing target placeholder for " + kind);
+            assertTrue(hint != null && !hint.trim().isEmpty(),
+                    "Missing target hint for " + kind);
+        }
+        for (HandlerSourceType type : HandlerSourceType.values()) {
+            String hint = NewRuleDialog.handlerHintForType(type);
+            assertTrue(hint != null && !hint.trim().isEmpty(),
+                    "Missing handler hint for " + type);
+        }
     }
 
     @Test

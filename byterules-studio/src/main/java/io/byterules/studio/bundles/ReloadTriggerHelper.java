@@ -3,11 +3,8 @@ package io.byterules.studio.bundles;
 import io.byterules.agent.watch.ReloadTriggerWatcher;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -29,8 +26,6 @@ public final class ReloadTriggerHelper {
 
         List<Path> touched = new ArrayList<>();
         List<String> errors = new ArrayList<>();
-        String payload = Instant.now().toString() + System.lineSeparator();
-        byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
 
         for (Path triggerFile : triggerFiles) {
             Path parent = triggerFile.getParent();
@@ -39,13 +34,7 @@ public final class ReloadTriggerHelper {
                 continue;
             }
             try {
-                long previousMillis = 0L;
-                if (Files.exists(triggerFile)) {
-                    previousMillis = Files.getLastModifiedTime(triggerFile).toMillis();
-                }
-                Files.write(triggerFile, payloadBytes);
-                long nextMillis = Math.max(System.currentTimeMillis(), previousMillis + 1L);
-                Files.setLastModifiedTime(triggerFile, FileTime.fromMillis(nextMillis));
+                ReloadTriggerWatcher.touchTriggerFile(triggerFile);
                 touched.add(triggerFile);
             } catch (IOException ex) {
                 errors.add("Failed to touch " + triggerFile + ": " + ex.getMessage());

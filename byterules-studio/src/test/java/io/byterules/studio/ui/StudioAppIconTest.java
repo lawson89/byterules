@@ -59,24 +59,9 @@ class StudioAppIconTest {
 
     @Test
     void invalidSizesThrowIllegalArgumentException() {
-        assertThrows(IllegalArgumentException.class, new org.junit.jupiter.api.function.Executable() {
-            @Override
-            public void execute() {
-                StudioAppIcon.loadIcon(0);
-            }
-        });
-        assertThrows(IllegalArgumentException.class, new org.junit.jupiter.api.function.Executable() {
-            @Override
-            public void execute() {
-                StudioAppIcon.loadIcon(-1);
-            }
-        });
-        assertThrows(IllegalArgumentException.class, new org.junit.jupiter.api.function.Executable() {
-            @Override
-            public void execute() {
-                StudioAppIcon.loadAboutIcon(0);
-            }
-        });
+        assertThrows(IllegalArgumentException.class, () -> StudioAppIcon.loadIcon(0));
+        assertThrows(IllegalArgumentException.class, () -> StudioAppIcon.loadIcon(-1));
+        assertThrows(IllegalArgumentException.class, () -> StudioAppIcon.loadAboutIcon(0));
     }
 
     private static boolean hasNonTransparentPixel(BufferedImage image) {

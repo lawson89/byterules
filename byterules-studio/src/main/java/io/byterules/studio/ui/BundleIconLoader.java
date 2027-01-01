@@ -33,7 +33,7 @@ public final class BundleIconLoader {
     public static final int TREE_ICON_SIZE = 16;
     public static final int INSPECTOR_ICON_SIZE = 24;
     public static final long MAX_ICON_FILE_BYTES = StarterBundleIcon.MAX_ICON_FILE_BYTES;
-    public static final int MAX_CACHE_ENTRIES = 256;
+    private static final int MAX_CACHE_ENTRIES = 256;
 
     private final Map<FileCacheKey, Icon> fileCache = createLruCache();
     private final Map<StarterCacheKey, Icon> starterCache = createLruCache();

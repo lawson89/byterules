@@ -1,5 +1,6 @@
 package io.byterules.studio.authoring;
 
+import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
@@ -8,13 +9,19 @@ import io.byterules.agent.config.RuleAction;
 import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleMode;
 import io.byterules.agent.config.RuleWhen;
+import io.byterules.bootstrap.AuditEvent;
+import io.byterules.bootstrap.AuditSink;
+import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleDispatcher;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -171,7 +178,7 @@ class BundleScaffolderTest {
     }
 
     @Test
-    void jexlTemplateDocumentsExactBindingsAndQuotesControlCharacters() throws Exception {
+    void jexlTemplateDocumentsExactBindingsAndQuotesControlCharacters() throws Throwable {
         BundleScaffolder scaffolder = new BundleScaffolder();
         ScaffoldResult bundleResult = scaffolder.createBundle(new NewBundleRequest(
                 tempDir,
@@ -199,16 +206,35 @@ class BundleScaffolderTest {
                 null,
                 null));
 
-        String scriptText = new String(
-                Files.readAllBytes(scriptRule.getCreatedHandlerOrScriptFile()), StandardCharsets.UTF_8);
-        assertTrue(scriptText.contains("arg0..arg3"));
-        assertTrue(scriptText.contains("sql"));
-        assertTrue(scriptText.contains("self"));
-        assertTrue(scriptText.contains("signature"));
-        assertTrue(scriptText.contains("rule"));
-        assertTrue(scriptText.contains("globalContext"));
-        assertFalse(scriptText.contains("arg9"));
-        assertFalse(scriptText.contains("jdbc"));
+        assertTrue(Files.isRegularFile(scriptRule.getCreatedHandlerOrScriptFile()));
+        CompiledRuleSet compiled = new RuleSetCompiler()
+                .compile(bundleResult.getBundleDirectory(), Thread.currentThread().getContextClassLoader(), true);
+        CompiledRule compiledRule = compiled.findById("io.example.jexldoc:inspect-sql")
+                .orElseThrow(() -> new AssertionError("Missing compiled rule io.example.jexldoc:inspect-sql"));
+
+        final List<AuditEvent> events = new ArrayList<>();
+        AuditSink sink = new AuditSink() {
+            @Override
+            public void audit(String message) {
+            }
+
+            @Override
+            public void audit(AuditEvent event) {
+                events.add(event);
+            }
+        };
+        RuleDispatcher.addAuditSink(sink);
+        try {
+            InvocationContext ctx = new InvocationContext(
+                    "java.sql.Statement#execute(java.lang.String)",
+                    null,
+                    new Object[]{"SELECT 1"});
+            RuleDispatcher.invokeEnter(compiledRule.getHandler(), ctx);
+        } finally {
+            RuleDispatcher.removeAuditSink(sink);
+        }
+        assertEquals(1, events.size());
+        assertEquals("Inspected arg0 for inspect-sql", events.get(0).getMessage());
 
         String expected = "\"a\\b\\f\\n\\r\\t\\u0000\\u001F\\u007F\\\\\\\"\"";
         assertEquals(expected, BundleScaffolder.quoteTomlString("a\b\f\n\r\t\u0000\u001F\u007F\\\""));

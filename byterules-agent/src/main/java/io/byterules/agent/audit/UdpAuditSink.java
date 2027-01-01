@@ -28,7 +28,7 @@ import java.util.logging.Logger;
 public final class UdpAuditSink implements AuditSink, AutoCloseable {
 
     public static final String LOOPBACK_HOST = "127.0.0.1";
-    public static final int DEFAULT_QUEUE_CAPACITY = 1024;
+    private static final int DEFAULT_QUEUE_CAPACITY = 1024;
     public static final int DEFAULT_MAX_DATAGRAM_BYTES = AuditEventJsonSerializer.DEFAULT_MAX_BYTES;
 
     private static final Logger LOGGER = Logger.getLogger(UdpAuditSink.class.getName());

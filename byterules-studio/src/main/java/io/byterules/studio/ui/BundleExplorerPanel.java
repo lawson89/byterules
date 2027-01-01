@@ -710,7 +710,7 @@ public final class BundleExplorerPanel extends JPanel {
         return null;
     }
 
-    public RuleDefinition getSelectedRule() {
+    private RuleDefinition getSelectedRule() {
         Object selected = bundleTree.getLastSelectedPathComponent();
         if (!(selected instanceof DefaultMutableTreeNode)) {
             return null;

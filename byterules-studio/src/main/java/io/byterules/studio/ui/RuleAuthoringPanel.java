@@ -634,7 +634,7 @@ public final class RuleAuthoringPanel extends JPanel {
         }
     }
 
-    public void triggerValidation() {
+    private void triggerValidation() {
         if (validationRequestedCallback != null) {
             validationRequestedCallback.run();
             return;
@@ -706,7 +706,7 @@ public final class RuleAuthoringPanel extends JPanel {
         }
     }
 
-    public boolean hasUnsavedChanges() {
+    private boolean hasUnsavedChanges() {
         for (EditorTab tab : openTabs.values()) {
             if (tab.dirty) {
                 return true;

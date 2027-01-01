@@ -3,10 +3,14 @@ package io.byterules.agent.watch;
 import io.byterules.agent.config.RuleFiles;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -96,6 +100,36 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
             }
         }
         return normalized.resolve(RELOAD_TRIGGER_FILENAME).normalize();
+    }
+
+    /**
+     * Writes an updated timestamp marker to the given reload trigger file and advances its
+     * modification time monotonically so coarse-grained filesystems always observe a change.
+     *
+     * @param triggerFile path to the trigger file (typically {@code .reload})
+     * @return the updated {@code triggerFile} path
+     * @throws IOException if creating parent directories, writing content, or updating timestamps fails
+     */
+    public static Path touchTriggerFile(Path triggerFile) throws IOException {
+        Objects.requireNonNull(triggerFile, "triggerFile must not be null");
+        Path parent = triggerFile.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        long previousMillis = 0L;
+        if (Files.exists(triggerFile)) {
+            previousMillis = Files.getLastModifiedTime(triggerFile).toMillis();
+        }
+        byte[] payload = (Instant.now().toString() + "\n").getBytes(StandardCharsets.UTF_8);
+        Files.write(
+                triggerFile,
+                payload,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+                StandardOpenOption.WRITE);
+        long nextMillis = Math.max(System.currentTimeMillis(), previousMillis + 1L);
+        Files.setLastModifiedTime(triggerFile, FileTime.fromMillis(nextMillis));
+        return triggerFile;
     }
 
     public List<Path> getTriggerFiles() {

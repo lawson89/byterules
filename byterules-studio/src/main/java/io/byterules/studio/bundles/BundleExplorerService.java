@@ -77,7 +77,12 @@ public final class BundleExplorerService {
                         entries.add(inspectSingleBundle(root, directManifest, testModeEnabled));
                     }
                 } else {
-                    List<Path> children = discoverChildBundles(root);
+                    List<Path> children;
+                    try {
+                        children = BundleLoader.discoverChildBundleDirectories(root);
+                    } catch (RuleConfigException ignored) {
+                        children = Collections.emptyList();
+                    }
                     for (Path child : children) {
                         if (seenCandidates.add(child)) {
                             entries.add(inspectSingleBundle(
@@ -153,14 +158,6 @@ public final class BundleExplorerService {
                     0,
                     ex.getMessage(),
                     manifestPreview);
-        }
-    }
-
-    private static List<Path> discoverChildBundles(Path parentDir) {
-        try {
-            return BundleLoader.discoverChildBundleDirectories(parentDir);
-        } catch (RuleConfigException ignored) {
-            return Collections.emptyList();
         }
     }
 

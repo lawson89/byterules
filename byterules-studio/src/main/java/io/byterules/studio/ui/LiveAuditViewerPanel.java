@@ -1,5 +1,6 @@
 package io.byterules.studio.ui;
 
+import io.byterules.studio.StudioCliArgs;
 import io.byterules.studio.audit.AuditEventExporter;
 import io.byterules.studio.audit.AuditEventFilter;
 import io.byterules.studio.audit.AuditEventJsonParser;
@@ -486,20 +487,8 @@ public final class LiveAuditViewerPanel extends JPanel {
         }
     }
 
-    public int parseConfiguredPort() {
-        String raw = portField.getText();
-        if (raw == null || raw.trim().isEmpty()) {
-            return -1;
-        }
-        try {
-            int parsed = Integer.parseInt(raw.trim());
-            if (parsed < 1 || parsed > 65535) {
-                return -1;
-            }
-            return parsed;
-        } catch (NumberFormatException ex) {
-            return -1;
-        }
+    private int parseConfiguredPort() {
+        return StudioCliArgs.parseUdpPort(portField.getText());
     }
 
     public int getConfiguredPortOrDefault(int fallbackPort) {

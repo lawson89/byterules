@@ -223,7 +223,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
             } else if (target.hasSupertype()) {
                 String supertype = target.getSupertype();
                 if (declaringClassName.equals(supertype)
-                        || (targetClass != null && hasSupertype(targetClass, supertype))) {
+                        || (targetClass != null && ReflectHelpers.hasSupertype(targetClass, supertype))) {
                     matched.add(rule);
                 }
             }
@@ -235,10 +235,6 @@ public final class MatchingRuleRegistry implements RuleRegistry {
     @Override
     public boolean isEmpty() {
         return rules.isEmpty();
-    }
-
-    public static boolean hasSupertype(Class<?> candidate, String supertypeName) {
-        return ReflectHelpers.hasSupertype(candidate, supertypeName);
     }
 
     int tier3LiveEntryCount() {

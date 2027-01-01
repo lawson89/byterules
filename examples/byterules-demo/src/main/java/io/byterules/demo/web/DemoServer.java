@@ -344,13 +344,17 @@ public final class DemoServer implements AutoCloseable {
     }
 
     private static String readBody(InputStream input) throws IOException {
+        return new String(readAllBytes(input), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readAllBytes(InputStream input) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[1024];
+        byte[] buffer = new byte[4096];
         int read;
         while ((read = input.read(buffer)) != -1) {
             out.write(buffer, 0, read);
         }
-        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        return out.toByteArray();
     }
 
     static Map<String, String> parseForm(String body) {
@@ -411,13 +415,7 @@ public final class DemoServer implements AutoCloseable {
             if (is == null) {
                 return new byte[0];
             }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int read;
-            while ((read = is.read(buf)) != -1) {
-                out.write(buf, 0, read);
-            }
-            return out.toByteArray();
+            return readAllBytes(is);
         }
     }
 

@@ -277,8 +277,8 @@ class ByteRulesAgentTest {
             DatagramPacket pktA = new DatagramPacket(bufA, bufA.length);
             receiverA.receive(pktA);
             String jsonA = new String(pktA.getData(), 0, pktA.getLength(), StandardCharsets.UTF_8);
-            assertTrue(jsonA.contains("'appName':'agent-test-a'".replace((char) 39, '"')));
-            assertTrue(jsonA.contains("'message':'target-audited'".replace((char) 39, '"')));
+            assertTrue(jsonA.contains(jsonQuotes("'appName':'agent-test-a'")));
+            assertTrue(jsonA.contains(jsonQuotes("'message':'target-audited'")));
             assertEquals(1, appSinkEvents.size());
 
             ByteRulesAgent.agentmain(
@@ -292,7 +292,7 @@ class ByteRulesAgentTest {
             DatagramPacket pktB = new DatagramPacket(bufB, bufB.length);
             receiverB.receive(pktB);
             String jsonB = new String(pktB.getData(), 0, pktB.getLength(), StandardCharsets.UTF_8);
-            assertTrue(jsonB.contains("'appName':'agent-test-b'".replace((char) 39, '"')));
+            assertTrue(jsonB.contains(jsonQuotes("'appName':'agent-test-b'")));
 
             ByteRulesAgent.agentmain("bundles=" + bundleDir + ",reload=watch,auditUdpPort=off", inst);
             assertEquals(0, RuleDispatcher.getAuditListeners().size());
@@ -316,7 +316,7 @@ class ByteRulesAgentTest {
             DatagramPacket pktManual = new DatagramPacket(bufManual, bufManual.length);
             receiverA.receive(pktManual);
             String jsonManual = new String(pktManual.getData(), 0, pktManual.getLength(), StandardCharsets.UTF_8);
-            assertTrue(jsonManual.contains("'appName':'manual-app'".replace((char) 39, '"')));
+            assertTrue(jsonManual.contains(jsonQuotes("'appName':'manual-app'")));
         }
     }
 
@@ -402,5 +402,9 @@ class ByteRulesAgentTest {
         assertEquals("attached-v2", target.value());
         assertEquals("1.0.1", ByteRulesStatus.current().getBundles().get(0).getVersion());
         assertTrue(Files.exists(trigger));
+    }
+
+    private static String jsonQuotes(String singleQuoted) {
+        return singleQuoted.replace('\'', '"');
     }
 }
