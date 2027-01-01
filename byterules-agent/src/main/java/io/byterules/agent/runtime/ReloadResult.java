@@ -4,6 +4,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+/**
+ * Immutable summary returned by {@link DynamicRuleManager#reload()} and
+ * {@link DynamicRuleManager#updateBundlePaths(List)}.
+ */
 public final class ReloadResult {
 
     private final boolean success;
@@ -32,6 +36,15 @@ public final class ReloadResult {
         this.errorMessage = errorMessage;
     }
 
+    /**
+     * Creates a successful reload result.
+     *
+     * @param activeBundleCount number of active bundles after reload
+     * @param activeRuleCount number of active compiled rules after reload
+     * @param targetsChanged whether instrumentation target matchers changed
+     * @param retransformedClasses names of loaded classes retransformed during reload
+     * @return the successful {@link ReloadResult}
+     */
     public static ReloadResult success(
             int activeBundleCount,
             int activeRuleCount,
@@ -40,6 +53,14 @@ public final class ReloadResult {
         return new ReloadResult(true, activeBundleCount, activeRuleCount, targetsChanged, retransformedClasses, null);
     }
 
+    /**
+     * Creates a failed reload result reflecting the previously retained active counts.
+     *
+     * @param activeBundleCount number of bundles remaining active
+     * @param activeRuleCount number of rules remaining active
+     * @param errorMessage failure summary
+     * @return the failed {@link ReloadResult}
+     */
     public static ReloadResult failure(int activeBundleCount, int activeRuleCount, String errorMessage) {
         return new ReloadResult(
                 false,
@@ -50,26 +71,32 @@ public final class ReloadResult {
                 errorMessage);
     }
 
+    /** Returns {@code true} if the reload succeeded. */
     public boolean isSuccess() {
         return success;
     }
 
+    /** Returns the number of active bundles after the reload attempt. */
     public int getActiveBundleCount() {
         return activeBundleCount;
     }
 
+    /** Returns the number of active compiled rules after the reload attempt. */
     public int getActiveRuleCount() {
         return activeRuleCount;
     }
 
+    /** Returns {@code true} if instrumentation targets changed and triggered delta retransformation. */
     public boolean isTargetsChanged() {
         return targetsChanged;
     }
 
+    /** Returns the unmodifiable list of class names retransformed during the reload. */
     public List<String> getRetransformedClasses() {
         return retransformedClasses;
     }
 
+    /** Returns the failure message when {@link #isSuccess()} is {@code false}, or {@code null}. */
     public String getErrorMessage() {
         return errorMessage;
     }

@@ -27,8 +27,10 @@ import java.util.logging.Logger;
  */
 public final class UdpAuditSink implements AuditSink, AutoCloseable {
 
+    /** Strict loopback host address used for all outbound audit datagrams. */
     public static final String LOOPBACK_HOST = "127.0.0.1";
     private static final int DEFAULT_QUEUE_CAPACITY = 1024;
+    /** Default maximum serialized UDP datagram size in bytes. */
     public static final int DEFAULT_MAX_DATAGRAM_BYTES = AuditEventJsonSerializer.DEFAULT_MAX_BYTES;
 
     private static final Logger LOGGER = Logger.getLogger(UdpAuditSink.class.getName());
@@ -50,10 +52,26 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
     private volatile DatagramSocket socket;
     private volatile Thread senderThread;
 
+    /**
+     * Creates a loopback UDP audit sink targeting {@code 127.0.0.1:port} with default queue capacity
+     * and maximum datagram size.
+     *
+     * @param port destination UDP port ({@code 1..65535})
+     * @param appName optional application name (falls back to {@code sun.java.command} or {@code "unknown"})
+     */
     public UdpAuditSink(int port, String appName) {
         this(port, appName, DEFAULT_QUEUE_CAPACITY, DEFAULT_MAX_DATAGRAM_BYTES);
     }
 
+    /**
+     * Creates a loopback UDP audit sink targeting {@code 127.0.0.1:port}.
+     *
+     * @param port destination UDP port ({@code 1..65535})
+     * @param appName optional application name (falls back to {@code sun.java.command} or {@code "unknown"})
+     * @param queueCapacity bounded async queue capacity (must be positive)
+     * @param maxDatagramBytes maximum serialized UTF-8 payload size (at least
+     *     {@link AuditEventJsonSerializer#MIN_MAX_BYTES})
+     */
     public UdpAuditSink(int port, String appName, int queueCapacity, int maxDatagramBytes) {
         if (port < 1 || port > 65535) {
             throw new IllegalArgumentException("UDP port must be between 1 and 65535, got: " + port);
@@ -74,6 +92,10 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         this.queue = new ArrayBlockingQueue<>(queueCapacity);
     }
 
+    /**
+     * Opens the loopback UDP socket inside {@link RuleDispatcher#runAsAgent(Runnable)} and starts
+     * the background daemon sender thread. Safe to call when already running.
+     */
     public synchronized void start() {
         if (running.get()) {
             return;
@@ -102,6 +124,10 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         thread.start();
     }
 
+    /**
+     * Stops accepting new events, briefly drains queued events, stops the sender thread, and closes
+     * the UDP socket. Safe to call when already stopped.
+     */
     public synchronized void stop() {
         if (!running.compareAndSet(true, false)) {
             return;
@@ -130,15 +156,22 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         closeSocket();
     }
 
+    /** {@inheritDoc} */
     @Override
     public void close() {
         stop();
     }
 
+    /** Returns {@code true} if the sender thread is active and accepting events. */
     public boolean isRunning() {
         return running.get();
     }
 
+    /**
+     * Wraps a plain message as an {@code AUDIT} {@link AuditEvent} and enqueues it without blocking.
+     *
+     * @param message the message to emit (ignored when {@code null} or stopped)
+     */
     @Override
     public void audit(String message) {
         if (message == null || !running.get()) {
@@ -147,6 +180,12 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         audit(new AuditEvent(Instant.now(), null, null, RuleMetadata.ACTION_AUDIT, "", "", message));
     }
 
+    /**
+     * Non-blockingly offers an event to the bounded queue, incrementing {@link #getDroppedCount()}
+     * if full.
+     *
+     * @param event the event to emit (ignored when {@code null} or stopped)
+     */
     @Override
     public void audit(AuditEvent event) {
         if (event == null || !running.get()) {
@@ -157,6 +196,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         }
     }
 
+    /** Returns the configured destination loopback UDP port. */
     public int getPort() {
         return port;
     }
@@ -169,18 +209,22 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         return currentSocket.getLocalAddress();
     }
 
+    /** Returns the resolved application name included in serialized envelopes. */
     public String getAppName() {
         return appName;
     }
 
+    /** Returns the total number of datagrams successfully sent. */
     public long getSentCount() {
         return sentCount.get();
     }
 
+    /** Returns the total number of events dropped because the bounded queue was full. */
     public long getDroppedCount() {
         return droppedCount.get();
     }
 
+    /** Returns the total number of send or serialization errors encountered by the sender thread. */
     public long getErrorCount() {
         return errorCount.get();
     }

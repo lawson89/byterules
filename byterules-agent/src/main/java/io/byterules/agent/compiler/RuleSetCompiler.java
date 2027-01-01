@@ -20,16 +20,28 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * Orchestrates bundle loading, per-bundle Janino compilation, JEXL rule compilation, and
+ * {@link MatchingRuleRegistry} construction into an immutable {@link CompiledRuleSet}.
+ */
 public final class RuleSetCompiler {
 
     private final BundleLoader bundleLoader;
     private final JavaFileRuleCompiler javaCompiler;
     private final JexlEngine jexlEngine;
 
+    /** Creates a compiler using default {@link BundleLoader}, Janino, and sandboxed JEXL instances. */
     public RuleSetCompiler() {
         this(new BundleLoader(), new JavaFileRuleCompiler(), JexlEngineFactory.createDefaultEngine());
     }
 
+    /**
+     * Creates a compiler with explicit loader, Java compiler, and JEXL engine dependencies.
+     *
+     * @param bundleLoader manifest loader
+     * @param javaCompiler in-memory Java handler compiler
+     * @param jexlEngine base sandboxed JEXL engine
+     */
     public RuleSetCompiler(
             BundleLoader bundleLoader,
             JavaFileRuleCompiler javaCompiler,
@@ -39,6 +51,14 @@ public final class RuleSetCompiler {
         this.jexlEngine = Objects.requireNonNull(jexlEngine, "jexlEngine must not be null");
     }
 
+    /**
+     * Loads and compiles a single bundle directory or manifest file.
+     *
+     * @param bundlePath bundle directory or manifest file
+     * @param parentClassLoader parent classloader for compiled Java handlers
+     * @param testModeEnabled whether {@link RuleMode#TEST} rules should be compiled
+     * @return the compiled rule set
+     */
     public CompiledRuleSet compile(Path bundlePath, ClassLoader parentClassLoader, boolean testModeEnabled) {
         if (bundlePath == null) {
             throw new RuleCompilationException("bundlePath must not be null");
@@ -46,11 +66,27 @@ public final class RuleSetCompiler {
         return compile(Collections.singletonList(bundlePath), parentClassLoader, testModeEnabled);
     }
 
+    /**
+     * Loads and compiles one or more bundle paths.
+     *
+     * @param bundlePaths bundle directories, manifests, or parent directories
+     * @param parentClassLoader parent classloader for compiled Java handlers
+     * @param testModeEnabled whether {@link RuleMode#TEST} rules should be compiled
+     * @return the compiled rule set
+     */
     public CompiledRuleSet compile(List<Path> bundlePaths, ClassLoader parentClassLoader, boolean testModeEnabled) {
         BundleSet bundleSet = bundleLoader.loadBundles(bundlePaths, testModeEnabled);
         return compile(bundleSet, parentClassLoader, testModeEnabled);
     }
 
+    /**
+     * Compiles an already loaded {@link BundleSet}.
+     *
+     * @param bundleSet loaded bundle set to compile
+     * @param parentClassLoader parent classloader for compiled Java handlers
+     * @param testModeEnabled whether {@link RuleMode#TEST} rules should be compiled
+     * @return the compiled rule set
+     */
     public CompiledRuleSet compile(BundleSet bundleSet, ClassLoader parentClassLoader, boolean testModeEnabled) {
         if (bundleSet == null) {
             throw new RuleCompilationException("BundleSet must not be null");

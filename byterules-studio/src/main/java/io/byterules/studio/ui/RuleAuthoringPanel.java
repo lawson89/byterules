@@ -104,10 +104,16 @@ public final class RuleAuthoringPanel extends JPanel {
     private Runnable validationRequestedCallback;
     private Runnable testRuleCallback;
 
+    /** Creates an authoring panel backed by a default {@link BundleExplorerService}. */
     public RuleAuthoringPanel() {
         this(new BundleExplorerService());
     }
 
+    /**
+     * Creates an authoring panel using the given {@link BundleExplorerService}.
+     *
+     * @param explorerService bundle validation service
+     */
     public RuleAuthoringPanel(BundleExplorerService explorerService) {
         this.explorerService = explorerService;
         this.quickReferencePanel = new QuickReferencePanel(new Consumer<String>() {
@@ -314,6 +320,7 @@ public final class RuleAuthoringPanel extends JPanel {
         });
     }
 
+    /** Shows or hides the docked {@link QuickReferencePanel} snippet drawer. */
     public void setReferenceVisible(boolean visible) {
         referenceToggleButton.setSelected(visible);
         if (visible) {
@@ -355,6 +362,7 @@ public final class RuleAuthoringPanel extends JPanel {
         }
     }
 
+    /** Updates the bundle roots and test-mode flag used when validating from the editor. */
     public void setWorkspaceState(List<Path> roots, boolean testModeEnabled) {
         if (roots == null) {
             this.workspaceRoots = Collections.emptyList();
@@ -364,12 +372,14 @@ public final class RuleAuthoringPanel extends JPanel {
         this.testModeEnabled = testModeEnabled;
     }
 
+    /** Refreshes the inline diagnostics table from the latest workspace snapshot. */
     public void updateDiagnosticsFromSnapshot(BundleWorkspaceSnapshot snapshot) {
         List<ValidationDiagnostic> collected = BundleTreeModelHelper.collectDiagnostics(snapshot);
         problemsModel.setDiagnostics(collected);
         problemsSummaryLabel.setText("Problems (" + collected.size() + ")");
     }
 
+    /** Opens {@code filePath} in an editor tab, activating the existing tab if already open. */
     public void openFile(Path filePath) {
         if (filePath == null) {
             return;
@@ -419,6 +429,7 @@ public final class RuleAuthoringPanel extends JPanel {
         updateToolbarButtons();
     }
 
+    /** Opens {@code filePath} and moves the caret to the given 1-based line and column. */
     public void openFileAt(Path filePath, int line, int column) {
         openFile(filePath);
         if (filePath == null) {
@@ -560,6 +571,7 @@ public final class RuleAuthoringPanel extends JPanel {
         return true;
     }
 
+    /** Saves the currently selected editor tab. Returns {@code true} if saved or no tab is active. */
     public boolean saveActiveTab() {
         EditorTab active = getActiveTab();
         if (active == null) {
@@ -572,6 +584,7 @@ public final class RuleAuthoringPanel extends JPanel {
         return saved;
     }
 
+    /** Saves all dirty editor tabs. Returns {@code true} if every save succeeded. */
     public boolean saveAllTabs() {
         boolean allSaved = true;
         boolean anySaved = false;
@@ -659,6 +672,7 @@ public final class RuleAuthoringPanel extends JPanel {
         }.execute();
     }
 
+    /** Applies the light or dark RSyntaxTextArea theme to all open tabs and the reference panel. */
     public void applyTheme(boolean darkTheme) {
         this.darkTheme = darkTheme;
         for (EditorTab tab : openTabs.values()) {
@@ -667,6 +681,7 @@ public final class RuleAuthoringPanel extends JPanel {
         quickReferencePanel.applyTheme(darkTheme);
     }
 
+    /** Returns {@code true} if {@code filePath} is open in a tab with unsaved changes. */
     public boolean isFileDirty(Path filePath) {
         if (filePath == null) {
             return false;
@@ -675,6 +690,7 @@ public final class RuleAuthoringPanel extends JPanel {
         return tab != null && tab.dirty;
     }
 
+    /** Saves the tab for {@code filePath} if open. Returns {@code true} if saved or not open. */
     public boolean saveFile(Path filePath) {
         if (filePath == null) {
             return true;
@@ -686,6 +702,7 @@ public final class RuleAuthoringPanel extends JPanel {
         return saveTab(tab);
     }
 
+    /** Reloads {@code filePath} from disk if it is open in a tab with no unsaved edits. */
     public void reloadIfOpenAndClean(Path filePath) {
         if (filePath == null) {
             return;
@@ -715,6 +732,12 @@ public final class RuleAuthoringPanel extends JPanel {
         return false;
     }
 
+    /**
+     * Prompts the user to save, discard, or cancel when dirty tabs exist before closing.
+     *
+     * @param parent parent component for the confirmation dialog
+     * @return {@code true} if it is safe to proceed with closing
+     */
     public boolean confirmCloseAllDirtyTabs(Component parent) {
         if (!hasUnsavedChanges()) {
             return true;
@@ -764,22 +787,27 @@ public final class RuleAuthoringPanel extends JPanel {
         revertButton.setEnabled(hasActive);
     }
 
+    /** Sets the callback invoked when the user clicks Open Directory. */
     public void setOpenDirectoryCallback(Runnable openDirectoryCallback) {
         this.openDirectoryCallback = openDirectoryCallback;
     }
 
+    /** Sets the callback invoked when the user clicks New Bundle. */
     public void setNewBundleCallback(Runnable newBundleCallback) {
         this.newBundleCallback = newBundleCallback;
     }
 
+    /** Sets the callback invoked when the user clicks New Rule. */
     public void setNewRuleCallback(Runnable newRuleCallback) {
         this.newRuleCallback = newRuleCallback;
     }
 
+    /** Sets the callback invoked when validation is requested from the editor toolbar. */
     public void setValidationRequestedCallback(Runnable validationRequestedCallback) {
         this.validationRequestedCallback = validationRequestedCallback;
     }
 
+    /** Sets the callback invoked when the user requests to dry-run the current rule. */
     public void setTestRuleCallback(Runnable testRuleCallback) {
         this.testRuleCallback = testRuleCallback;
     }

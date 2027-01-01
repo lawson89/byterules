@@ -31,14 +31,27 @@ public final class BundleScaffolder {
 
     private final BundleLoader bundleLoader;
 
+    /** Creates a scaffolder backed by a default {@link BundleLoader}. */
     public BundleScaffolder() {
         this(new BundleLoader());
     }
 
+    /**
+     * Creates a scaffolder using the given {@link BundleLoader}.
+     *
+     * @param bundleLoader bundle loader used to inspect existing bundles
+     */
     public BundleScaffolder(BundleLoader bundleLoader) {
         this.bundleLoader = Objects.requireNonNull(bundleLoader, "bundleLoader must not be null");
     }
 
+    /**
+     * Creates a new bundle directory containing {@code bundle.toml}, an optional icon, and an
+     * optional starter rule.
+     *
+     * @param request scaffolding parameters
+     * @return paths to the created bundle directory, manifest, and optional starter handler/script
+     */
     public ScaffoldResult createBundle(NewBundleRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("NewBundleRequest must not be null");
@@ -208,6 +221,13 @@ public final class BundleScaffolder {
         }
     }
 
+    /**
+     * Appends a new rule table to an existing bundle manifest and generates any backing Java handler
+     * or JEXL script file.
+     *
+     * @param request new rule specification
+     * @return paths to the bundle directory, updated manifest, and optional created source file
+     */
     public ScaffoldResult addRule(NewRuleRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("NewRuleRequest must not be null");
@@ -385,6 +405,12 @@ public final class BundleScaffolder {
         }
     }
 
+    /**
+     * Suggests a valid PascalCase Java handler class name ending in {@code Handler} for a rule ID.
+     *
+     * @param ruleId raw rule identifier (may be {@code null} or blank)
+     * @return suggested class name
+     */
     public static String suggestHandlerClassName(String ruleId) {
         if (ruleId == null || ruleId.trim().isEmpty()) {
             return "CustomRuleHandler";
@@ -412,6 +438,12 @@ public final class BundleScaffolder {
         return candidate;
     }
 
+    /**
+     * Suggests a sanitized {@code .jexl} script filename for a rule ID.
+     *
+     * @param ruleId raw rule identifier (may be {@code null} or blank)
+     * @return suggested script filename
+     */
     public static String suggestScriptFileName(String ruleId) {
         if (ruleId == null || ruleId.trim().isEmpty()) {
             return "rule.jexl";

@@ -5,8 +5,12 @@ import io.byterules.bootstrap.helpers.PiiHelpers;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * Demo policy handler redacting sensitive PII keys from returned customer profile maps.
+ */
 public final class RedactPiiHandler extends AbstractRuleHandler {
 
+    /** {@inheritDoc} */
     @Override
     public void onExit(InvocationContext ctx) {
         Map<?, ?> profile = returnMap(ctx);

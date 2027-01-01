@@ -17,6 +17,7 @@ import java.util.Map;
  */
 public final class HttpHelpers {
 
+    /** Singleton instance exposed to JEXL rules as {@code http}. */
     public static final HttpHelpers INSTANCE = new HttpHelpers();
 
     private static final ClassValue<RequestAdapter> ADAPTER_CACHE = new ClassValue<RequestAdapter>() {
@@ -29,6 +30,12 @@ public final class HttpHelpers {
     private HttpHelpers() {
     }
 
+    /**
+     * Extracts the HTTP method from a request or exchange object using cached reflective lookup.
+     *
+     * @param req the request or exchange object (may be {@code null})
+     * @return the HTTP method string, or an empty string if unavailable
+     */
     public static String method(Object req) {
         if (req == null) {
             return "";
@@ -41,6 +48,12 @@ public final class HttpHelpers {
         return String.valueOf(result);
     }
 
+    /**
+     * Extracts the request URI from a request or exchange object using cached reflective lookup.
+     *
+     * @param req the request or exchange object (may be {@code null})
+     * @return the URI string, or an empty string if unavailable
+     */
     public static String uri(Object req) {
         if (req == null) {
             return "";
@@ -53,6 +66,16 @@ public final class HttpHelpers {
         return String.valueOf(result);
     }
 
+    /**
+     * Extracts a single HTTP header value by name from a request or exchange object.
+     *
+     * <p>Supports direct {@code getHeader(String)} accessors and map-backed headers
+     * ({@code getRequestHeaders()}/{@code getHeaders()}) with case-insensitive fallback.
+     *
+     * @param req the request or exchange object (may be {@code null})
+     * @param name the header name to look up
+     * @return the header value (or first value for multi-valued headers), or {@code null} if absent
+     */
     public static String header(Object req, String name) {
         if (req == null || name == null || name.isEmpty()) {
             return null;
@@ -72,6 +95,16 @@ public final class HttpHelpers {
         return null;
     }
 
+    /**
+     * Extracts a query parameter value by name from a request or exchange object.
+     *
+     * <p>Checks {@code getParameter(String)} first, then parses the raw query string from a
+     * {@link URI}, {@code getQueryString()}, or the URI string representation.
+     *
+     * @param req the request or exchange object (may be {@code null})
+     * @param name the parameter name to look up
+     * @return the URL-decoded parameter value, or {@code null} if absent
+     */
     public static String queryParam(Object req, String name) {
         if (req == null || name == null || name.isEmpty()) {
             return null;
@@ -109,6 +142,9 @@ public final class HttpHelpers {
      * <p>Reads the first non-blank comma-separated entry from {@code X-Forwarded-For} when present,
      * falling back to the remote address. Note that {@code X-Forwarded-For} is client-spoofable
      * unless stripped or overwritten by a trusted reverse proxy in front of the application.
+     *
+     * @param req the request or exchange object (may be {@code null})
+     * @return the client IP address string, or an empty string if unavailable
      */
     public static String clientIp(Object req) {
         if (req == null) {
@@ -217,6 +253,13 @@ public final class HttpHelpers {
         return null;
     }
 
+    /**
+     * Decodes a UTF-8 {@code application/x-www-form-urlencoded} string.
+     *
+     * @param value the encoded string (may be {@code null})
+     * @return the decoded string, an empty string if {@code value} is {@code null}, or the original
+     *     value if decoding fails
+     */
     public static String urlDecode(String value) {
         if (value == null) {
             return "";

@@ -19,6 +19,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Factory for strict, sandboxed Apache Commons JEXL 3 engines configured with
+ * {@link JexlPermissions#RESTRICTED} plus ByteRules bootstrap/helper packages and fluent
+ * {@link InvocationContext} property resolution.
+ */
 public final class JexlEngineFactory {
 
     private static final int DEFAULT_CACHE_SIZE = 512;
@@ -83,10 +88,23 @@ public final class JexlEngineFactory {
     private JexlEngineFactory() {
     }
 
+    /**
+     * Creates a sandboxed {@link JexlEngine} with access limited to
+     * {@code io.byterules.bootstrap.*} and {@code io.byterules.bootstrap.helpers.*}.
+     *
+     * @return a configured strict JEXL engine
+     */
     public static JexlEngine createDefaultEngine() {
         return createEngine(Collections.<String>emptyList());
     }
 
+    /**
+     * Creates a sandboxed {@link JexlEngine} granting access to the default bootstrap packages plus
+     * any additional bundle-declared {@code jexl_allow} permission specs.
+     *
+     * @param extraPermissions optional extra {@link JexlPermissions} allowlist entries (may be {@code null})
+     * @return a configured strict JEXL engine
+     */
     public static JexlEngine createEngine(List<String> extraPermissions) {
         List<String> permissionsList = new ArrayList<>();
         permissionsList.add(BOOTSTRAP_PERMISSION);

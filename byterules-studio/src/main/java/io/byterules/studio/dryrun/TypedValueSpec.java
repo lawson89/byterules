@@ -20,13 +20,21 @@ import java.util.Map;
  */
 public final class TypedValueSpec {
 
+    /** Supported synthetic value encodings for dry-run inputs. */
     public enum ValueType {
+        /** Raw text string. */
         STRING,
+        /** 32-bit signed integer. */
         INT,
+        /** 64-bit signed integer. */
         LONG,
+        /** Double-precision floating-point number. */
         DOUBLE,
+        /** Boolean value ({@code true}/{@code false}). */
         BOOLEAN,
+        /** Literal {@code null} reference. */
         NULL,
+        /** JSON value parsed into Java maps, lists, strings, numbers, or booleans. */
         JSON
     }
 
@@ -35,6 +43,13 @@ public final class TypedValueSpec {
     private final ValueType type;
     private final String rawValue;
 
+    /**
+     * Creates a typed value specification (defaulting {@code type} to {@link ValueType#STRING} and
+     * {@code rawValue} to {@code ""} when {@code null}).
+     *
+     * @param type value type
+     * @param rawValue raw textual representation
+     */
     public TypedValueSpec(ValueType type, String rawValue) {
         if (type == null) {
             this.type = ValueType.STRING;
@@ -48,10 +63,12 @@ public final class TypedValueSpec {
         }
     }
 
+    /** Creates a {@link TypedValueSpec} with the given type and raw string value. */
     public static TypedValueSpec of(ValueType type, String rawValue) {
         return new TypedValueSpec(type, rawValue);
     }
 
+    /** Creates a {@link ValueType#STRING} spec (or {@link ValueType#NULL} when {@code value} is {@code null}). */
     public static TypedValueSpec string(String value) {
         if (value == null) {
             return new TypedValueSpec(ValueType.NULL, "");
@@ -59,14 +76,22 @@ public final class TypedValueSpec {
         return new TypedValueSpec(ValueType.STRING, value);
     }
 
+    /** Returns the declared value type. */
     public ValueType getType() {
         return type;
     }
 
+    /** Returns the raw textual value. */
     public String getRawValue() {
         return rawValue;
     }
 
+    /**
+     * Parses {@link #getRawValue()} according to {@link #getType()}.
+     *
+     * @return the converted Java value (or {@code null} for {@link ValueType#NULL})
+     * @throws IllegalArgumentException if the raw value cannot be parsed as the declared type
+     */
     public Object parse() {
         if (type == ValueType.NULL) {
             return null;
@@ -146,6 +171,7 @@ public final class TypedValueSpec {
         return element.toString();
     }
 
+    /** Formats an arbitrary Java value for display in the dry-run result panel. */
     public static String formatValue(Object value) {
         if (value == null) {
             return "null";

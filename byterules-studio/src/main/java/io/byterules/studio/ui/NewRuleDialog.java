@@ -413,6 +413,15 @@ public final class NewRuleDialog extends JDialog {
         return result;
     }
 
+    /**
+     * Shows the modal New Rule wizard dialog.
+     *
+     * @param parent parent component used to resolve the owning window
+     * @param bundleDirectories available loaded bundle directories
+     * @param preselectedBundleDir initially selected bundle directory (may be {@code null})
+     * @param scaffolder scaffolding service
+     * @return the {@link ScaffoldResult}, or {@code null} if canceled
+     */
     public static ScaffoldResult showDialog(
             java.awt.Component parent,
             List<Path> bundleDirectories,

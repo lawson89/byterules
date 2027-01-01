@@ -17,6 +17,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
+/**
+ * Thread-safe {@link RuleRegistry} using a 3-tier lookup path: direct exact class/method map,
+ * string-cached parameter-descriptor matching, and a per-instance {@link WeakClassCache} for
+ * supertype matching (avoiding {@link ClassValue} pinning across hot-reloads).
+ */
 public final class MatchingRuleRegistry implements RuleRegistry {
 
     private static final int MAX_CACHE_SIZE = 16384;
@@ -50,6 +55,12 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         });
     }
 
+    /**
+     * Builds an immutable registry index from the given compiled rules.
+     *
+     * @param compiledRules compiled rules to index (may be {@code null} or empty)
+     * @return the constructed {@link MatchingRuleRegistry}
+     */
     public static MatchingRuleRegistry fromCompiledRules(List<CompiledRule> compiledRules) {
         List<CompiledRule> safeRules;
         if (compiledRules == null || compiledRules.isEmpty()) {
@@ -89,11 +100,13 @@ public final class MatchingRuleRegistry implements RuleRegistry {
                 params);
     }
 
+    /** {@inheritDoc} */
     @Override
     public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass) {
         return resolvePhaseHandlers(targetKey, targetClass).all;
     }
 
+    /** {@inheritDoc} */
     @Override
     public List<RuleHandler> resolveHandlers(String targetKey, Class<?> targetClass, boolean exit) {
         return resolvePhaseHandlers(targetKey, targetClass).forPhase(exit);
@@ -232,6 +245,7 @@ public final class MatchingRuleRegistry implements RuleRegistry {
         return PhaseHandlers.fromMatchedRules(matched);
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean isEmpty() {
         return rules.isEmpty();

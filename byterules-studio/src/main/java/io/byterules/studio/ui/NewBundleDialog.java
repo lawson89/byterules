@@ -439,6 +439,15 @@ public final class NewBundleDialog extends JDialog {
         return result;
     }
 
+    /**
+     * Shows the modal New Bundle wizard dialog.
+     *
+     * @param parent parent component used to resolve the owning window
+     * @param initialParentDir initial parent directory
+     * @param scaffolder scaffolding service
+     * @param darkTheme whether dark theme is active
+     * @return the {@link ScaffoldResult}, or {@code null} if canceled
+     */
     public static ScaffoldResult showDialog(
             Component parent,
             Path initialParentDir,

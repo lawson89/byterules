@@ -30,14 +30,21 @@ import java.util.function.Function;
  */
 public final class BundleIconLoader {
 
+    /** Standard icon size in pixels for tree nodes. */
     public static final int TREE_ICON_SIZE = 16;
+    /** Standard icon size in pixels for the bundle inspector header. */
     public static final int INSPECTOR_ICON_SIZE = 24;
+    /** Maximum permitted icon file size in bytes. */
     public static final long MAX_ICON_FILE_BYTES = StarterBundleIcon.MAX_ICON_FILE_BYTES;
     private static final int MAX_CACHE_ENTRIES = 256;
 
     private final Map<FileCacheKey, Icon> fileCache = createLruCache();
     private final Map<StarterCacheKey, Icon> starterCache = createLruCache();
 
+    /**
+     * Loads the icon for a {@link BundleEntry}, falling back to a theme-tinted mode icon if none
+     * is configured or loading fails.
+     */
     public Icon loadBundleIcon(BundleEntry entry, int size, boolean darkTheme) {
         RuleMode mode = null;
         if (entry != null && entry.getBundle() != null && entry.getBundle().getMetadata() != null) {
@@ -55,6 +62,10 @@ public final class BundleIconLoader {
         return loadFallbackIcon(mode, size, darkTheme);
     }
 
+    /**
+     * Safely decodes an {@code .svg} or {@code .png} icon file up to {@link #MAX_ICON_FILE_BYTES}
+     * with LRU caching keyed by path, timestamp, size, and theme.
+     */
     public Icon loadIconFromFile(Path iconPath, int size, boolean darkTheme) {
         if (iconPath == null || size <= 0) {
             return null;
@@ -105,6 +116,7 @@ public final class BundleIconLoader {
         }
     }
 
+    /** Loads and caches a bundled {@link StarterBundleIcon} tinted for the active theme. */
     public Icon loadStarterIcon(StarterBundleIcon starter, int size, boolean darkTheme) {
         if (starter == null || size <= 0) {
             return null;
@@ -137,6 +149,7 @@ public final class BundleIconLoader {
         }
     }
 
+    /** Returns the theme-tinted default fallback icon corresponding to {@code mode}. */
     public Icon loadFallbackIcon(RuleMode mode, int size, boolean darkTheme) {
         StarterBundleIcon fallback;
         if (mode == RuleMode.TEST) {
@@ -149,6 +162,7 @@ public final class BundleIconLoader {
         return loadStarterIcon(fallback, size, darkTheme);
     }
 
+    /** Clears all cached file and starter icons. */
     public void clearCache() {
         synchronized (fileCache) {
             fileCache.clear();

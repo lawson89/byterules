@@ -6,10 +6,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
+/**
+ * Demo service querying an in-memory H2 database so SQL inspection and injection-audit rules can
+ * be demonstrated safely.
+ */
 public final class SqlQueryService {
 
     private static final String JDBC_URL = "jdbc:h2:mem:byterules_demo;DB_CLOSE_DELAY=-1";
 
+    /** Creates the service and initializes the in-memory sample customer schema. */
     public SqlQueryService() {
         initializeSchema();
     }
@@ -33,6 +38,7 @@ public final class SqlQueryService {
         }
     }
 
+    /** Queries sample customers by {@code usernameInput} using an intentionally unparameterized statement. */
     public ServiceOutcome findCustomersByUsername(String usernameInput) {
         String safeInput;
         if (usernameInput == null) {

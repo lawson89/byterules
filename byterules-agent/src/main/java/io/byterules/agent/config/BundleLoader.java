@@ -24,9 +24,16 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 
+/**
+ * Parses and validates {@code bundle.toml} manifests into immutable {@link RuleBundle} and
+ * {@link BundleSet} instances, enforcing path-containment and manifest schema rules.
+ */
 public final class BundleLoader {
 
+    /** Standard manifest filename discovered inside bundle directories. */
     public static final String MANIFEST_FILE_NAME = "bundle.toml";
+
+    /** System property that enables loading {@link RuleMode#TEST} rules when set to {@code true}. */
     public static final String TEST_ENABLED_PROPERTY = "byterules.test.enabled";
 
     private static final Logger LOGGER = Logger.getLogger(BundleLoader.class.getName());
@@ -76,9 +83,11 @@ public final class BundleLoader {
             ))
     );
 
+    /** Creates a new {@link BundleLoader}. */
     public BundleLoader() {
     }
 
+    /** Returns {@code true} if the {@value #TEST_ENABLED_PROPERTY} system property is {@code true}. */
     public static boolean isTestModeEnabled() {
         String value = System.getProperty(TEST_ENABLED_PROPERTY);
         if (value == null) {
@@ -87,6 +96,15 @@ public final class BundleLoader {
         return "true".equalsIgnoreCase(value.trim());
     }
 
+    /**
+     * Loads and validates a single bundle from either a bundle directory (containing
+     * {@value #MANIFEST_FILE_NAME}) or an explicit manifest file path.
+     *
+     * @param bundleDirOrManifest path to a bundle directory or manifest file
+     * @param testModeEnabled whether rules with {@link RuleMode#TEST} should be activated
+     * @return the parsed {@link RuleBundle}
+     * @throws RuleConfigException if the path is missing, invalid, or fails manifest validation
+     */
     public RuleBundle loadBundle(Path bundleDirOrManifest, boolean testModeEnabled) {
         if (bundleDirOrManifest == null) {
             throw new RuleConfigException("bundleDirOrManifest must not be null");
@@ -112,6 +130,15 @@ public final class BundleLoader {
         return parseBundle(content, baseDirectory, manifestFile, testModeEnabled);
     }
 
+    /**
+     * Parses raw TOML manifest content relative to an optional base directory.
+     *
+     * @param tomlContent the TOML manifest text
+     * @param baseDirectory base directory used for relative handler/script/icon resolution (may be {@code null})
+     * @param testModeEnabled whether rules with {@link RuleMode#TEST} should be activated
+     * @return the parsed {@link RuleBundle}
+     * @throws RuleConfigException if the manifest fails validation
+     */
     public RuleBundle parseBundle(String tomlContent, Path baseDirectory, boolean testModeEnabled) {
         Path normalizedBaseDir = null;
         Path manifestFile = null;
@@ -122,6 +149,15 @@ public final class BundleLoader {
         return parseBundle(tomlContent, normalizedBaseDir, manifestFile, testModeEnabled);
     }
 
+    /**
+     * Loads one or more bundle manifests, directories, or parent directories containing child bundle
+     * subdirectories, rejecting duplicate bundle IDs.
+     *
+     * @param paths bundle files, bundle directories, or parent directories to scan
+     * @param testModeEnabled whether rules with {@link RuleMode#TEST} should be activated
+     * @return the loaded {@link BundleSet}
+     * @throws RuleConfigException if any path fails to load or duplicate bundle IDs are encountered
+     */
     public BundleSet loadBundles(List<Path> paths, boolean testModeEnabled) {
         if (paths == null || paths.isEmpty()) {
             throw new RuleConfigException("At least one bundle path must be specified");
@@ -173,6 +209,14 @@ public final class BundleLoader {
         loadedBundles.add(bundle);
     }
 
+    /**
+     * Lists immediate child directories of {@code parentDir} that contain a
+     * {@value #MANIFEST_FILE_NAME} file, sorted by directory name.
+     *
+     * @param parentDir parent directory to scan
+     * @return sorted list of discovered bundle directories
+     * @throws RuleConfigException if scanning {@code parentDir} fails
+     */
     public static List<Path> discoverChildBundleDirectories(Path parentDir) {
         List<Path> childBundles = new ArrayList<>();
         try (Stream<Path> entries = Files.list(parentDir)) {

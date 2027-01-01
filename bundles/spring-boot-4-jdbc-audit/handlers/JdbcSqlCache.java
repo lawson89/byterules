@@ -13,6 +13,7 @@ import java.util.WeakHashMap;
  */
 public final class JdbcSqlCache {
 
+    /** Key in {@link RuleContext#global()} storing the weak-keyed statement-to-SQL map. */
     public static final String GLOBAL_CACHE_KEY = "io.byterules.bundles.spring-boot-4-jdbc-audit.sqlCache";
 
     private JdbcSqlCache() {
@@ -33,6 +34,7 @@ public final class JdbcSqlCache {
         return created;
     }
 
+    /** Associates a JDBC statement instance with its SQL template string. */
     public static void put(Object statement, String sql) {
         if (statement == null || sql == null) {
             return;
@@ -48,6 +50,7 @@ public final class JdbcSqlCache {
         }
     }
 
+    /** Returns the cached SQL template for {@code statement}, or {@code null} if absent. */
     public static String get(Object statement) {
         if (statement == null) {
             return null;
@@ -63,6 +66,7 @@ public final class JdbcSqlCache {
         }
     }
 
+    /** Clears all cached statement-to-SQL mappings. */
     public static void clear() {
         try {
             Map<Object, String> existing = cache();
@@ -72,6 +76,7 @@ public final class JdbcSqlCache {
         }
     }
 
+    /** Extracts the trailing method name from a signature string, or returns {@code fallback}. */
     public static String extractOperationName(String signature, String fallback) {
         if (signature == null) {
             return fallback;
@@ -96,6 +101,7 @@ public final class JdbcSqlCache {
         return work;
     }
 
+    /** Collapses whitespace in {@code sql} into a single line truncated to {@code maxLength} chars. */
     public static String formatSingleLineSql(String sql, int maxLength) {
         if (sql == null) {
             return "";
@@ -142,9 +148,7 @@ public final class JdbcSqlCache {
         return sb.toString();
     }
 
-    /**
-     * Reads a non-negative reentrancy depth integer from the active RuleContext.
-     */
+    /** Reads a non-negative integer nesting-depth counter from {@code rc}, returning {@code 0} if absent. */
     public static int readDepth(RuleContext rc, String depthKey) {
         Object value = rc.get(depthKey);
         if (value instanceof Integer) {
@@ -153,9 +157,7 @@ public final class JdbcSqlCache {
         return 0;
     }
 
-    /**
-     * Reads a String attribute from the active RuleContext, returning null if absent or non-String.
-     */
+    /** Reads a string attribute from {@code rc}, returning {@code null} if absent or non-string. */
     public static String readStringAttr(RuleContext rc, String key) {
         Object value = rc.get(key);
         if (value instanceof String) {
@@ -164,9 +166,7 @@ public final class JdbcSqlCache {
         return null;
     }
 
-    /**
-     * Appends {@code " key=value"} to the buffer when {@code value} is non-null and non-blank.
-     */
+    /** Appends {@code " key=value"} to {@code sb} when {@code value} is non-null and non-blank. */
     public static void appendIfNonBlank(StringBuilder sb, String key, String value) {
         if (value != null && !value.trim().isEmpty()) {
             sb.append(' ').append(key).append('=').append(value.trim());

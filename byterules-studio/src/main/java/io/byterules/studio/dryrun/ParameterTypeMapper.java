@@ -14,6 +14,12 @@ public final class ParameterTypeMapper {
     private ParameterTypeMapper() {
     }
 
+    /**
+     * Maps a Java parameter type declaration to its closest {@link TypedValueSpec.ValueType}.
+     *
+     * @param javaType Java type name (e.g. {@code int}, {@code String}, {@code List<String>})
+     * @return the mapped value type
+     */
     public static TypedValueSpec.ValueType mapJavaType(String javaType) {
         if (javaType == null) {
             return TypedValueSpec.ValueType.STRING;
@@ -70,6 +76,12 @@ public final class ParameterTypeMapper {
         return TypedValueSpec.ValueType.JSON;
     }
 
+    /**
+     * Produces a sensible default {@link TypedValueSpec} value for the given Java parameter type.
+     *
+     * @param javaType Java type name
+     * @return a default value specification
+     */
     public static TypedValueSpec defaultSpecForJavaType(String javaType) {
         TypedValueSpec.ValueType valueType = mapJavaType(javaType);
         if (valueType == TypedValueSpec.ValueType.INT) {
@@ -93,6 +105,12 @@ public final class ParameterTypeMapper {
         return TypedValueSpec.of(TypedValueSpec.ValueType.JSON, "{}");
     }
 
+    /**
+     * Suggests default argument rows matching {@link TargetMatcherSpec#getParams()}.
+     *
+     * @param target target matcher specification (may be {@code null})
+     * @return list of default argument specifications (empty when no params filter is set)
+     */
     public static List<TypedValueSpec> suggestArguments(TargetMatcherSpec target) {
         List<TypedValueSpec> specs = new ArrayList<>();
         if (target == null || !target.hasParams()) {

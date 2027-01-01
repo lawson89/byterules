@@ -14,6 +14,7 @@ import java.util.Set;
  */
 public final class ProcessHelpers {
 
+    /** Singleton instance exposed to JEXL rules as {@code proc}. */
     public static final ProcessHelpers INSTANCE = new ProcessHelpers();
 
     private static final Set<String> SHELL_NAMES = Collections.unmodifiableSet(new HashSet<>(
@@ -22,6 +23,14 @@ public final class ProcessHelpers {
     private ProcessHelpers() {
     }
 
+    /**
+     * Extracts the command token list from a {@link ProcessBuilder} target or from the first
+     * invocation argument ({@code String[]}, {@link List}, or whitespace-delimited command string).
+     *
+     * @param self the invoked target object (may be {@code null})
+     * @param args the invocation arguments (may be {@code null})
+     * @return an unmodifiable list of non-null command tokens, or an empty list if unavailable
+     */
     public static List<String> command(Object self, Object[] args) {
         if (self instanceof ProcessBuilder) {
             List<String> cmd = ((ProcessBuilder) self).command();
@@ -60,6 +69,14 @@ public final class ProcessHelpers {
         return Collections.unmodifiableList(Arrays.asList(text.split("\\s+")));
     }
 
+    /**
+     * Normalizes a command path to its lower-case base executable name with any trailing
+     * {@code .exe} suffix stripped.
+     *
+     * @param raw the executable path or name (may be {@code null})
+     * @return the normalized executable name, or an empty string if {@code raw} is {@code null} or
+     *     blank
+     */
     public static String executableName(Object raw) {
         if (raw == null) {
             return "";
@@ -80,6 +97,13 @@ public final class ProcessHelpers {
         return lower;
     }
 
+    /**
+     * Returns {@code true} if the executable name corresponds to a known POSIX or Windows command
+     * shell (such as {@code sh}, {@code bash}, {@code cmd}, {@code powershell}, or {@code pwsh}).
+     *
+     * @param raw the executable path or name (may be {@code null})
+     * @return {@code true} if {@code raw} names a known shell executable
+     */
     public static boolean isShell(Object raw) {
         String name = executableName(raw);
         if (name.isEmpty()) {

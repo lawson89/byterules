@@ -9,11 +9,15 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
+/**
+ * Server-side HTML fragment renderer for the ByteRules demo dashboard.
+ */
 public final class HtmlRenderer {
 
     private static final DateTimeFormatter TS_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC);
 
+    /** Renders the full demo dashboard HTML page. */
     public String renderDashboard(
             AgentStatus status,
             boolean testModeEnabled,
@@ -69,6 +73,7 @@ public final class HtmlRenderer {
         return sb.toString();
     }
 
+    /** Renders the agent status, metrics, and bundle toggle panel fragment. */
     public String renderStatusPanel(
             AgentStatus status,
             boolean testModeEnabled,
@@ -174,6 +179,7 @@ public final class HtmlRenderer {
         return sb.toString();
     }
 
+    /** Renders the recent audit log panel fragment. */
     public String renderAuditPanel(List<String> auditEntries) {
         StringBuilder sb = new StringBuilder();
         sb.append("<section id='audit-panel' class='panel audit-panel' ")
@@ -197,6 +203,7 @@ public final class HtmlRenderer {
         return sb.toString();
     }
 
+    /** Renders a {@link ServiceOutcome} result card fragment. */
     public String renderOutcome(ServiceOutcome outcome) {
         String badgeClass;
         if (outcome.getStatus() == ServiceOutcome.Status.BLOCKED) {
@@ -345,6 +352,7 @@ public final class HtmlRenderer {
                 + "</strong></div>\n";
     }
 
+    /** Escapes HTML special characters ({@code &}, {@code <}, {@code >}, quotes) in {@code text}. */
     public static String escapeHtml(String text) {
         if (text == null) {
             return "";

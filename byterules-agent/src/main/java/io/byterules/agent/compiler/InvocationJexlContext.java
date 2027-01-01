@@ -23,10 +23,25 @@ public final class InvocationJexlContext implements JexlContext {
     private final InvocationContext ctx;
     private Map<String, Object> locals;
 
+    /**
+     * Creates a JEXL context wrapping {@code ctx}.
+     *
+     * @param ctx the invocation context backing built-in variables
+     */
     public InvocationJexlContext(InvocationContext ctx) {
         this.ctx = Objects.requireNonNull(ctx, "ctx must not be null");
     }
 
+    /**
+     * Resolves a local variable or one of the built-in variables: {@code ctx}, {@code self},
+     * {@code args}, {@code arg0}..{@code arg3}, {@code argCount}, {@code signature},
+     * {@code returnValue}, {@code thrown}, {@code user}, {@code ruleContext},
+     * {@code globalContext}, {@code rule}, {@code text}, {@code sql}, {@code http}, {@code net},
+     * {@code proc}, and {@code pii}.
+     *
+     * @param name variable name
+     * @return the resolved value, or {@code null} if unknown
+     */
     @Override
     public Object get(String name) {
         if (name == null) {
@@ -83,6 +98,7 @@ public final class InvocationJexlContext implements JexlContext {
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public void set(String name, Object value) {
         if (locals == null) {
@@ -91,6 +107,7 @@ public final class InvocationJexlContext implements JexlContext {
         locals.put(name, value);
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean has(String name) {
         if (name == null) {

@@ -18,6 +18,17 @@ public final class BundleEntry {
     private final String errorMessage;
     private final String manifestPreview;
 
+    /**
+     * Creates a bundle entry representing a discovered bundle and its validation state.
+     *
+     * @param sourcePath root directory or manifest path provided by the user
+     * @param manifestPath resolved {@code bundle.toml} path (may be {@code null})
+     * @param bundle parsed bundle (may be {@code null} on error)
+     * @param valid {@code true} if parsing and compilation succeeded
+     * @param compiledRuleCount number of compiled active rules
+     * @param errorMessage error detail when {@code valid} is {@code false}
+     * @param manifestPreview raw manifest text preview
+     */
     public BundleEntry(
             Path sourcePath,
             Path manifestPath,
@@ -35,38 +46,47 @@ public final class BundleEntry {
         this.manifestPreview = manifestPreview;
     }
 
+    /** Creates an invalid error-only {@link BundleEntry}. */
     public static BundleEntry error(Path sourcePath, String errorMessage) {
         return new BundleEntry(sourcePath, null, null, false, 0, errorMessage, "");
     }
 
+    /** Returns the configured source directory or file path. */
     public Path getSourcePath() {
         return sourcePath;
     }
 
+    /** Returns the resolved manifest path, or {@code null} if unavailable. */
     public Path getManifestPath() {
         return manifestPath;
     }
 
+    /** Returns the parsed {@link RuleBundle}, or {@code null} if loading failed. */
     public RuleBundle getBundle() {
         return bundle;
     }
 
+    /** Returns {@code true} if the bundle loaded and compiled without errors. */
     public boolean isValid() {
         return valid;
     }
 
+    /** Returns the number of compiled active rules in this bundle. */
     public int getCompiledRuleCount() {
         return compiledRuleCount;
     }
 
+    /** Returns the validation or compilation error message, or {@code null} when valid. */
     public String getErrorMessage() {
         return errorMessage;
     }
 
+    /** Returns the raw manifest preview text. */
     public String getManifestPreview() {
         return manifestPreview;
     }
 
+    /** Returns the bundle ID when parsed, falling back to the source filename or path string. */
     public String getDisplayName() {
         if (bundle != null && bundle.getMetadata() != null) {
             return bundle.getMetadata().getId();

@@ -29,15 +29,29 @@ public final class BundleExplorerService {
     private final BundleLoader bundleLoader;
     private final RuleSetCompiler ruleSetCompiler;
 
+    /** Creates a service using default {@link BundleLoader} and {@link RuleSetCompiler} instances. */
     public BundleExplorerService() {
         this(new BundleLoader(), new RuleSetCompiler());
     }
 
+    /**
+     * Creates a service with explicit loader and compiler dependencies.
+     *
+     * @param bundleLoader bundle manifest loader
+     * @param ruleSetCompiler rule set compiler
+     */
     public BundleExplorerService(BundleLoader bundleLoader, RuleSetCompiler ruleSetCompiler) {
         this.bundleLoader = Objects.requireNonNull(bundleLoader, "bundleLoader must not be null");
         this.ruleSetCompiler = Objects.requireNonNull(ruleSetCompiler, "ruleSetCompiler must not be null");
     }
 
+    /**
+     * Discovers, parses, and compiles all bundles under {@code rootPaths} into an immutable snapshot.
+     *
+     * @param rootPaths bundle directories, manifests, or parent directories to scan
+     * @param testModeEnabled whether {@link io.byterules.agent.config.RuleMode#TEST} rules are enabled
+     * @return the aggregate validation snapshot
+     */
     public BundleWorkspaceSnapshot loadAndValidate(List<Path> rootPaths, boolean testModeEnabled) {
         List<Path> normalizedRoots = new ArrayList<>();
         if (rootPaths != null) {
@@ -161,6 +175,12 @@ public final class BundleExplorerService {
         }
     }
 
+    /**
+     * Returns the inline expression or file contents backing {@code source}.
+     *
+     * @param source handler source descriptor (may be {@code null})
+     * @return source text preview, or an empty string if unavailable
+     */
     public static String readSourcePreview(HandlerSource source) {
         if (source == null) {
             return "";
@@ -174,6 +194,12 @@ public final class BundleExplorerService {
         return readFilePreview(source.getResolvedPath());
     }
 
+    /**
+     * Reads a regular file as UTF-8 text for editor/inspector preview.
+     *
+     * @param path file path to read (may be {@code null})
+     * @return file contents, an empty string if missing, or a readable error message on I/O failure
+     */
     public static String readFilePreview(Path path) {
         if (path == null || !Files.isRegularFile(path)) {
             return "";

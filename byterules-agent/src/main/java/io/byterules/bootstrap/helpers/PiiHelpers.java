@@ -13,6 +13,7 @@ import java.util.Set;
  */
 public final class PiiHelpers {
 
+    /** Singleton instance exposed to JEXL rules as {@code pii}. */
     public static final PiiHelpers INSTANCE = new PiiHelpers();
 
     private static final String REDACTED = "[REDACTED]";
@@ -20,6 +21,13 @@ public final class PiiHelpers {
     private PiiHelpers() {
     }
 
+    /**
+     * Masks the local part of an email address while preserving the domain.
+     *
+     * @param value the email value to mask (may be {@code null})
+     * @return the masked email address, {@code "***"} if malformed without a local part, or an
+     *     empty string if {@code value} is {@code null} or blank
+     */
     public static String maskEmail(Object value) {
         if (value == null) {
             return "";
@@ -39,6 +47,13 @@ public final class PiiHelpers {
         return raw.charAt(0) + "***" + domain;
     }
 
+    /**
+     * Masks all digits of a Social Security number except the last 4 digits, preserving formatting
+     * characters.
+     *
+     * @param value the SSN value to mask (may be {@code null})
+     * @return the masked SSN, or an empty string if {@code value} is {@code null} or empty
+     */
     public static String maskSsn(Object value) {
         if (value == null) {
             return "";
@@ -50,6 +65,13 @@ public final class PiiHelpers {
         return maskKeepingLastDigits(raw, 4);
     }
 
+    /**
+     * Masks all digits of a payment card number except the last 4 digits, preserving formatting
+     * characters.
+     *
+     * @param value the card number value to mask (may be {@code null})
+     * @return the masked card number, or an empty string if {@code value} is {@code null} or empty
+     */
     public static String maskCreditCard(Object value) {
         if (value == null) {
             return "";
@@ -61,6 +83,17 @@ public final class PiiHelpers {
         return maskKeepingLastDigits(raw, 4);
     }
 
+    /**
+     * Returns a shallow copy of {@code map} with values for matching keys replaced by
+     * {@code "[REDACTED]"}.
+     *
+     * <p>Key matching is case-insensitive and preserves iteration order via a
+     * {@link LinkedHashMap}.
+     *
+     * @param map the source map (may be {@code null})
+     * @param keys the key names to redact (case-insensitive)
+     * @return a redacted copy, or an empty map if {@code map} is {@code null} or empty
+     */
     public static Map<Object, Object> redactMap(Map<?, ?> map, String... keys) {
         if (map == null || map.isEmpty()) {
             return Collections.emptyMap();

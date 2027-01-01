@@ -68,6 +68,15 @@ public final class StudioMainFrame extends JFrame {
 
     private boolean darkTheme;
 
+    /**
+     * Creates and initializes the main ByteRules Studio window.
+     *
+     * @param preferences persisted user preferences
+     * @param initialBundlePaths initial bundle roots to load
+     * @param initialUdpPort initial loopback UDP audit port
+     * @param initialTestMode whether test-mode rules start enabled
+     * @param initialDarkTheme whether dark mode starts enabled
+     */
     public StudioMainFrame(
             StudioPreferences preferences,
             List<Path> initialBundlePaths,
@@ -571,6 +580,12 @@ public final class StudioMainFrame extends JFrame {
         udpStatusLabel.setText(liveAuditViewerPanel.getStatusSummary());
     }
 
+    /**
+     * Prompts to save dirty editor tabs, persists preferences, stops background listeners, and
+     * disposes the window if shutdown is confirmed.
+     *
+     * @return {@code true} if shutdown completed, {@code false} if canceled by the user
+     */
     public boolean requestShutdown() {
         if (!ruleAuthoringPanel.confirmCloseAllDirtyTabs(this)) {
             return false;
@@ -588,6 +603,7 @@ public final class StudioMainFrame extends JFrame {
         requestShutdown();
     }
 
+    /** Displays the Studio About dialog with version and icon details. */
     public void showAboutDialog() {
         String version = resolveStudioVersion();
         String message = "<html><div style='width:280px;'>"

@@ -26,6 +26,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * JMH benchmark suite comparing uninstrumented calls against Byte Buddy-instrumented dispatch
+ * paths across empty, unmatched, Java, and JEXL rule registries.
+ */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -39,42 +43,50 @@ public class InstrumentationDispatchBenchmark {
 
     private UninstrumentedTarget uninstrumentedTarget;
 
+    /** Initializes the uninstrumented baseline target instance. */
     @Setup(Level.Trial)
     public void setUpBaseline() {
         uninstrumentedTarget = new UninstrumentedTarget();
     }
 
+    /** Benchmarks a direct call on an uninstrumented target method. */
     @Benchmark
     public int baselineUninstrumented() {
         return uninstrumentedTarget.compute(ACCOUNT, AMOUNT);
     }
 
+    /** Benchmarks an instrumented target when the active registry is empty. */
     @Benchmark
     public int instrumentedEmptyRegistry(EmptyRegistryState state) {
         return state.target.compute(ACCOUNT, AMOUNT);
     }
 
+    /** Benchmarks an instrumented target whose key does not match any active rule. */
     @Benchmark
     public int instrumentedUnmatchedTargetKey(ActiveRegistryState state) {
         return state.unmatchedTarget.compute(ACCOUNT, AMOUNT);
     }
 
+    /** Benchmarks an instrumented target matched by a Janino-compiled Java handler. */
     @Benchmark
     public int instrumentedMatchedJavaHandler(ActiveRegistryState state) {
         return state.javaTarget.compute(ACCOUNT, AMOUNT);
     }
 
+    /** Benchmarks an instrumented target matched by a JEXL expression handler. */
     @Benchmark
     public int instrumentedMatchedJexlHandler(ActiveRegistryState state) {
         return state.jexlTarget.compute(ACCOUNT, AMOUNT);
     }
 
+    /** JMH state holding an instrumented target backed by an empty rule registry. */
     @State(Scope.Benchmark)
     public static class EmptyRegistryState {
         private Path tempBundleDir;
         private DynamicRuleManager ruleManager;
         EmptyRegistryInstrumentedTarget target;
 
+        /** Installs an empty rule registry on {@link EmptyRegistryInstrumentedTarget}. */
         @Setup(Level.Trial)
         public void setUp() throws IOException {
             Instrumentation inst = BootstrapBenchmarkSupport.installAndEnsureBootstrap();
@@ -93,6 +105,7 @@ public class InstrumentationDispatchBenchmark {
             target = new EmptyRegistryInstrumentedTarget();
         }
 
+        /** Shuts down the empty-registry runtime and removes temporary bundle files. */
         @TearDown(Level.Trial)
         public void tearDown() {
             cleanupRuntime(ruleManager, tempBundleDir);
@@ -101,6 +114,7 @@ public class InstrumentationDispatchBenchmark {
         }
     }
 
+    /** JMH state holding instrumented targets backed by active Java and JEXL rules. */
     @State(Scope.Benchmark)
     public static class ActiveRegistryState {
         private Path tempInstrumentDir;
@@ -110,6 +124,7 @@ public class InstrumentationDispatchBenchmark {
         JavaRuleInstrumentedTarget javaTarget;
         JexlRuleInstrumentedTarget jexlTarget;
 
+        /** Installs active Java and JEXL rule handlers on the benchmark target fixtures. */
         @Setup(Level.Trial)
         public void setUp() throws IOException {
             Instrumentation inst = BootstrapBenchmarkSupport.installAndEnsureBootstrap();
@@ -140,6 +155,7 @@ public class InstrumentationDispatchBenchmark {
             jexlTarget = new JexlRuleInstrumentedTarget();
         }
 
+        /** Shuts down the active-registry runtime and removes temporary bundle files. */
         @TearDown(Level.Trial)
         public void tearDown() {
             cleanupRuntime(ruleManager, tempInstrumentDir);
@@ -225,31 +241,41 @@ public class InstrumentationDispatchBenchmark {
         BootstrapBenchmarkSupport.writeUtf8(bundleDir.resolve("bundle.toml"), manifest.toString());
     }
 
+    /** Uninstrumented baseline target fixture. */
     public static final class UninstrumentedTarget {
+        /** Computes a deterministic checksum from {@code account} and {@code amount}. */
         public int compute(String account, int amount) {
             return account.length() + amount;
         }
     }
 
+    /** Target fixture instrumented with an empty rule registry. */
     public static final class EmptyRegistryInstrumentedTarget {
+        /** Computes a deterministic checksum from {@code account} and {@code amount}. */
         public int compute(String account, int amount) {
             return account.length() + amount;
         }
     }
 
+    /** Target fixture instrumented with an unmatched target key. */
     public static final class UnmatchedTargetKeyInstrumentedTarget {
+        /** Computes a deterministic checksum from {@code account} and {@code amount}. */
         public int compute(String account, int amount) {
             return account.length() + amount;
         }
     }
 
+    /** Target fixture instrumented with a matched Java rule handler. */
     public static final class JavaRuleInstrumentedTarget {
+        /** Computes a deterministic checksum from {@code account} and {@code amount}. */
         public int compute(String account, int amount) {
             return account.length() + amount;
         }
     }
 
+    /** Target fixture instrumented with a matched JEXL rule handler. */
     public static final class JexlRuleInstrumentedTarget {
+        /** Computes a deterministic checksum from {@code account} and {@code amount}. */
         public int compute(String account, int amount) {
             return account.length() + amount;
         }

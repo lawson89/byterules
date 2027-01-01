@@ -31,6 +31,16 @@ public final class AuditEventJsonParser {
             .setPrettyPrinting()
             .create();
 
+    /**
+     * Parses a UTF-8 JSON envelope slice into a {@link ReceivedAuditEvent}.
+     *
+     * @param payload raw datagram byte array
+     * @param offset starting offset within {@code payload}
+     * @param length byte length of the JSON slice
+     * @param sequence monotonically assigned receiver sequence number
+     * @return the validated {@link ReceivedAuditEvent}
+     * @throws AuditParseException if the slice is invalid or the envelope fails validation
+     */
     public ReceivedAuditEvent parse(byte[] payload, int offset, int length, long sequence) {
         if (payload == null) {
             throw new AuditParseException("Audit payload must not be null");
@@ -43,6 +53,14 @@ public final class AuditEventJsonParser {
         return parse(json, sequence);
     }
 
+    /**
+     * Parses a JSON envelope string into a {@link ReceivedAuditEvent}.
+     *
+     * @param json JSON envelope string
+     * @param sequence monotonically assigned receiver sequence number
+     * @return the validated {@link ReceivedAuditEvent}
+     * @throws AuditParseException if the JSON is malformed or fails schema validation
+     */
     public ReceivedAuditEvent parse(String json, long sequence) {
         if (json == null || json.trim().isEmpty()) {
             throw new AuditParseException("Audit JSON payload must not be blank");
@@ -89,11 +107,13 @@ public final class AuditEventJsonParser {
                 truncated);
     }
 
+    /** Formats {@code event} as pretty-printed JSON including {@code null} fields. */
     public static String toPrettyJson(ReceivedAuditEvent event) {
         Objects.requireNonNull(event, "event must not be null");
         return PRETTY_GSON.toJson(new AuditEventEnvelope(event));
     }
 
+    /** Formats {@code event} as a single-line compact JSON object including {@code null} fields. */
     public static String toCompactJsonLine(ReceivedAuditEvent event) {
         Objects.requireNonNull(event, "event must not be null");
         return COMPACT_GSON.toJson(new AuditEventEnvelope(event));

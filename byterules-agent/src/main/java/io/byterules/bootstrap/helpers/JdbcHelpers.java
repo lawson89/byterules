@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
  */
 public final class JdbcHelpers {
 
+    /** Singleton instance exposed to JEXL rules as {@code sql}. */
     public static final JdbcHelpers INSTANCE = new JdbcHelpers();
 
     private static final String PREPARED_STATEMENT_CLASS = "java.sql.PreparedStatement";
@@ -32,6 +33,14 @@ public final class JdbcHelpers {
     private JdbcHelpers() {
     }
 
+    /**
+     * Extracts SQL text from the first invocation argument or from a prepared statement target's
+     * {@code toString()} representation.
+     *
+     * @param self the invoked target object (may be {@code null})
+     * @param args the invocation arguments (may be {@code null})
+     * @return the extracted SQL string, or {@code null} if unavailable
+     */
     public static String extractSql(Object self, Object[] args) {
         if (args != null && args.length > 0 && args[0] != null) {
             return String.valueOf(args[0]);
@@ -42,6 +51,14 @@ public final class JdbcHelpers {
         return null;
     }
 
+    /**
+     * Returns {@code true} if the SQL text begins with a write or DDL verb after stripping SQL
+     * block and line comments.
+     *
+     * @param sql the SQL object or string to inspect (may be {@code null})
+     * @return {@code true} for {@code INSERT}, {@code UPDATE}, {@code DELETE}, {@code DROP},
+     *     {@code ALTER}, {@code TRUNCATE}, {@code MERGE}, or {@code CREATE} statements
+     */
     public static boolean isWriteQuery(Object sql) {
         if (sql == null) {
             return false;
@@ -53,6 +70,12 @@ public final class JdbcHelpers {
         return WRITE_VERB.matcher(normalized).find();
     }
 
+    /**
+     * Checks whether the SQL text contains common SQL injection signature patterns.
+     *
+     * @param sql the SQL object or string to inspect (may be {@code null})
+     * @return {@code true} if a suspicious injection pattern is detected
+     */
     public static boolean hasInjectionPattern(Object sql) {
         if (sql == null) {
             return false;
@@ -66,6 +89,12 @@ public final class JdbcHelpers {
         return INJECTION_PATTERN.matcher(collapsed).find();
     }
 
+    /**
+     * Returns {@code true} if {@code self} implements {@code java.sql.PreparedStatement}.
+     *
+     * @param self the target object to check (may be {@code null})
+     * @return {@code true} if {@code self} is a prepared statement
+     */
     public static boolean isPrepared(Object self) {
         if (self == null) {
             return false;
@@ -73,10 +102,24 @@ public final class JdbcHelpers {
         return ReflectHelpers.hasSupertype(self.getClass(), PREPARED_STATEMENT_CLASS);
     }
 
+    /**
+     * Reflectively invokes {@code getSchema()} on a {@code java.sql.Connection} without importing
+     * {@code java.sql}.
+     *
+     * @param connection the connection object (may be {@code null})
+     * @return the schema name, or {@code null} if unavailable
+     */
     public static String schema(Object connection) {
         return invokeConnectionStringMethod(connection, "getSchema");
     }
 
+    /**
+     * Reflectively invokes {@code getCatalog()} on a {@code java.sql.Connection} without importing
+     * {@code java.sql}.
+     *
+     * @param connection the connection object (may be {@code null})
+     * @return the catalog name, or {@code null} if unavailable
+     */
     public static String catalog(Object connection) {
         return invokeConnectionStringMethod(connection, "getCatalog");
     }

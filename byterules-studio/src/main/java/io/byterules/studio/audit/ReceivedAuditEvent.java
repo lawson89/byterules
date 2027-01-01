@@ -21,6 +21,23 @@ public final class ReceivedAuditEvent {
     private final String message;
     private final boolean truncated;
 
+    /**
+     * Creates an immutable received audit event.
+     *
+     * @param sequence monotonic sequence assigned by the receiver
+     * @param schemaVersion envelope schema version
+     * @param pid emitting process ID (may be {@code null})
+     * @param appName emitting application name (may be {@code null})
+     * @param timestamp ISO-8601 timestamp string
+     * @param bundleId bundle identifier (may be {@code null})
+     * @param ruleId rule identifier (may be {@code null})
+     * @param qualifiedRuleId qualified {@code bundleId:ruleId} identifier (may be {@code null})
+     * @param action action label (e.g. {@code AUDIT}, {@code BLOCK}, {@code INJECT})
+     * @param user principal/user label (may be {@code null})
+     * @param signature intercepted method signature (may be {@code null})
+     * @param message event detail message (may be {@code null})
+     * @param truncated {@code true} if the sender truncated fields to fit the datagram budget
+     */
     public ReceivedAuditEvent(
             long sequence,
             int schemaVersion,
@@ -50,58 +67,72 @@ public final class ReceivedAuditEvent {
         this.truncated = truncated;
     }
 
+    /** Returns the receiver-assigned monotonic sequence number. */
     public long getSequence() {
         return sequence;
     }
 
+    /** Returns the envelope schema version. */
     public int getSchemaVersion() {
         return schemaVersion;
     }
 
+    /** Returns the emitting process ID, or {@code null} if unavailable. */
     public Long getPid() {
         return pid;
     }
 
+    /** Returns the emitting application name, or {@code null}. */
     public String getAppName() {
         return appName;
     }
 
+    /** Returns the ISO-8601 timestamp string. */
     public String getTimestamp() {
         return timestamp;
     }
 
+    /** Returns the bundle ID, or {@code null}. */
     public String getBundleId() {
         return bundleId;
     }
 
+    /** Returns the rule ID, or {@code null}. */
     public String getRuleId() {
         return ruleId;
     }
 
+    /** Returns the qualified rule ID ({@code bundleId:ruleId}), or {@code null}. */
     public String getQualifiedRuleId() {
         return qualifiedRuleId;
     }
 
+    /** Returns the event action label. */
     public String getAction() {
         return action;
     }
 
+    /** Returns the principal/user label, or {@code null}. */
     public String getUser() {
         return user;
     }
 
+    /** Returns the intercepted method signature, or {@code null}. */
     public String getSignature() {
         return signature;
     }
 
+    /** Returns the event message, or {@code null}. */
     public String getMessage() {
         return message;
     }
 
+    /** Returns {@code true} if the sender truncated one or more fields to fit the UDP budget. */
     public boolean isTruncated() {
         return truncated;
     }
 
+    /** Returns a compact display label combining {@link #getAppName()} and {@link #getPid()}. */
     public String getAppDisplayLabel() {
         boolean hasApp = appName != null && !appName.trim().isEmpty();
         if (hasApp && pid != null) {
@@ -116,6 +147,7 @@ public final class ReceivedAuditEvent {
         return "unknown";
     }
 
+    /** Returns the best available rule identifier for table display, or {@code "-"} if absent. */
     public String getDisplayRuleId() {
         if (qualifiedRuleId != null && !qualifiedRuleId.trim().isEmpty()) {
             return qualifiedRuleId;
@@ -134,6 +166,7 @@ public final class ReceivedAuditEvent {
         return "-";
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -158,6 +191,7 @@ public final class ReceivedAuditEvent {
                 && Objects.equals(message, that.message);
     }
 
+    /** {@inheritDoc} */
     @Override
     public int hashCode() {
         return Objects.hash(
@@ -166,6 +200,7 @@ public final class ReceivedAuditEvent {
                 signature, message, truncated);
     }
 
+    /** {@inheritDoc} */
     @Override
     public String toString() {
         return "ReceivedAuditEvent{"

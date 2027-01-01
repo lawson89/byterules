@@ -32,6 +32,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * Loopback HTTP server exposing interactive endpoints for exercising ByteRules security and test
+ * rules via HTMX.
+ */
 public final class DemoServer implements AutoCloseable {
 
     private static final String HTMX_RESOURCE =
@@ -52,6 +56,14 @@ public final class DemoServer implements AutoCloseable {
     private final byte[] htmxBytes;
     private final byte[] cssBytes;
 
+    /**
+     * Creates a loopback-bound demo HTTP server.
+     *
+     * @param port port to bind ({@code 0} selects an ephemeral port)
+     * @param bundleManager manager for toggling demo bundles and triggering reloads
+     * @param auditBuffer in-memory audit event buffer displayed on the dashboard
+     * @throws IOException if binding the HTTP server or loading static assets fails
+     */
     public DemoServer(
             int port,
             BundleManager bundleManager,
@@ -81,18 +93,22 @@ public final class DemoServer implements AutoCloseable {
         registerRoutes();
     }
 
+    /** Starts serving HTTP requests on the loopback interface. */
     public void start() {
         server.start();
     }
 
+    /** Returns the bound socket address of the HTTP server. */
     public InetSocketAddress getAddress() {
         return server.getAddress();
     }
 
+    /** Returns the bound TCP port of the HTTP server. */
     public int getPort() {
         return server.getAddress().getPort();
     }
 
+    /** {@inheritDoc} */
     @Override
     public void close() {
         server.stop(0);

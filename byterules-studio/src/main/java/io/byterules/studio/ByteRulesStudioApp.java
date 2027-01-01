@@ -17,6 +17,11 @@ public final class ByteRulesStudioApp {
     private ByteRulesStudioApp() {
     }
 
+    /**
+     * Launches the ByteRules Studio Swing application using CLI arguments and persisted preferences.
+     *
+     * @param args optional command-line arguments parsed by {@link StudioCliArgs#parse(String[])}
+     */
     public static void main(String[] args) {
         StudioCliArgs cliArgs = StudioCliArgs.parse(args);
         if (cliArgs.isHelpRequested()) {

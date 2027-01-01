@@ -75,10 +75,16 @@ public final class DryRunTesterPanel extends JPanel {
     private boolean testModeEnabled = false;
     private String lastSelectedRuleId;
 
+    /** Creates a dry-run tester panel backed by a default {@link RuleDryRunService}. */
     public DryRunTesterPanel() {
         this(new RuleDryRunService());
     }
 
+    /**
+     * Creates a dry-run tester panel using the supplied {@link RuleDryRunService}.
+     *
+     * @param dryRunService in-process rule dry-run execution service
+     */
     public DryRunTesterPanel(RuleDryRunService dryRunService) {
         this.dryRunService = dryRunService;
         returnTypeCombo.setSelectedItem(TypedValueSpec.ValueType.NULL);
@@ -285,6 +291,7 @@ public final class DryRunTesterPanel extends JPanel {
         });
     }
 
+    /** Refreshes the selectable rule list from the latest workspace validation snapshot. */
     public void updateWorkspaceSnapshot(BundleWorkspaceSnapshot snapshot) {
         RuleChoice previous = (RuleChoice) ruleCombo.getSelectedItem();
         String prevId = null;
@@ -316,6 +323,7 @@ public final class DryRunTesterPanel extends JPanel {
         onRuleSelected();
     }
 
+    /** Selects the specified rule by bundle directory and qualified rule ID ({@code bundleId:ruleId}). */
     public void selectRule(Path bundleDir, String qualifiedRuleId) {
         if (qualifiedRuleId == null) {
             return;

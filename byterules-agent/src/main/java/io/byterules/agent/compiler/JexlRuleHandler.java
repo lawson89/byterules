@@ -21,6 +21,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * {@link RuleHandler} implementation that compiles and evaluates an inline JEXL expression or
+ * external {@code .jexl} script inside the ByteRules sandbox.
+ */
 public final class JexlRuleHandler implements RuleHandler {
 
     private final RuleDefinition rule;
@@ -41,10 +45,28 @@ public final class JexlRuleHandler implements RuleHandler {
         this.script = script;
     }
 
+    /**
+     * Compiles a JEXL expression or script rule with no extra {@code jexl_allow} static prefixes.
+     *
+     * @param rule rule definition whose handler source is {@code JEXL_EXPR} or {@code JEXL_SCRIPT}
+     * @param engine configured JEXL engine
+     * @return the compiled handler
+     * @throws RuleCompilationException if parsing or variable allowlist validation fails
+     */
     public static JexlRuleHandler compile(RuleDefinition rule, JexlEngine engine) {
         return compile(rule, engine, Collections.<String>emptyList());
     }
 
+    /**
+     * Compiles a JEXL expression or script rule and validates referenced variables and static
+     * class prefixes against built-in variables and {@code jexlAllow}.
+     *
+     * @param rule rule definition whose handler source is {@code JEXL_EXPR} or {@code JEXL_SCRIPT}
+     * @param engine configured JEXL engine
+     * @param jexlAllow optional bundle-level {@code jexl_allow} prefix list
+     * @return the compiled handler
+     * @throws RuleCompilationException if parsing or variable allowlist validation fails
+     */
     public static JexlRuleHandler compile(RuleDefinition rule, JexlEngine engine, List<String> jexlAllow) {
         if (rule == null) {
             throw new RuleCompilationException("RuleDefinition must not be null");
@@ -161,11 +183,13 @@ public final class JexlRuleHandler implements RuleHandler {
         return true;
     }
 
+    /** {@inheritDoc} */
     @Override
     public RuleMetadata metadata() {
         return ruleMetadata;
     }
 
+    /** {@inheritDoc} */
     @Override
     public void onEnter(InvocationContext ctx) throws Throwable {
         if (rule.getWhen().isEntry()) {
@@ -173,6 +197,7 @@ public final class JexlRuleHandler implements RuleHandler {
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public void onExit(InvocationContext ctx) throws Throwable {
         if (rule.getWhen().isExit()) {

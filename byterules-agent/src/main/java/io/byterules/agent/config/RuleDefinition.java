@@ -4,6 +4,9 @@ import io.byterules.bootstrap.RuleMetadata;
 
 import java.util.Objects;
 
+/**
+ * Immutable definition of a single rule parsed from a {@code [[rules]]} table in {@code bundle.toml}.
+ */
 public final class RuleDefinition {
 
     private final String bundleId;
@@ -16,6 +19,19 @@ public final class RuleDefinition {
     private final String message;
     private final HandlerSource handlerSource;
 
+    /**
+     * Creates an immutable rule definition.
+     *
+     * @param bundleId owning bundle ID
+     * @param id rule ID unique within the bundle
+     * @param enabled whether the rule is enabled
+     * @param target target class/method matcher specification
+     * @param when interception phase ({@link RuleWhen#ENTRY}, {@link RuleWhen#EXIT}, or {@link RuleWhen#BOTH})
+     * @param mode rule mode ({@link RuleMode#SECURITY} or {@link RuleMode#TEST})
+     * @param action enforcement action ({@link RuleAction})
+     * @param message optional violation/audit message
+     * @param handlerSource handler implementation source descriptor
+     */
     public RuleDefinition(
             String bundleId,
             String id,
@@ -47,42 +63,52 @@ public final class RuleDefinition {
         this.handlerSource = Objects.requireNonNull(handlerSource, "handlerSource must not be null");
     }
 
+    /** Returns the owning bundle identifier. */
     public String getBundleId() {
         return bundleId;
     }
 
+    /** Returns the rule identifier unique within its bundle. */
     public String getId() {
         return id;
     }
 
+    /** Returns the qualified rule identifier in {@code bundleId:ruleId} form. */
     public String getQualifiedId() {
         return bundleId + ":" + id;
     }
 
+    /** Returns {@code true} if the rule is enabled. */
     public boolean isEnabled() {
         return enabled;
     }
 
+    /** Returns the target matcher specification for this rule. */
     public TargetMatcherSpec getTarget() {
         return target;
     }
 
+    /** Returns the interception phase for this rule. */
     public RuleWhen getWhen() {
         return when;
     }
 
+    /** Returns the rule mode. */
     public RuleMode getMode() {
         return mode;
     }
 
+    /** Returns the enforcement action. */
     public RuleAction getAction() {
         return action;
     }
 
+    /** Returns the configured message, or {@code null} if omitted. */
     public String getMessage() {
         return message;
     }
 
+    /** Returns the configured message when present, otherwise a default message containing {@link #getQualifiedId()}. */
     public String getEffectiveMessage() {
         if (message != null) {
             return message;
@@ -90,10 +116,12 @@ public final class RuleDefinition {
         return "Rule violation: " + getQualifiedId();
     }
 
+    /** Returns the handler implementation source descriptor. */
     public HandlerSource getHandlerSource() {
         return handlerSource;
     }
 
+    /** Converts this definition into bootstrap {@link RuleMetadata}. */
     public RuleMetadata toRuleMetadata() {
         return new RuleMetadata(bundleId, id, action.name(), message);
     }

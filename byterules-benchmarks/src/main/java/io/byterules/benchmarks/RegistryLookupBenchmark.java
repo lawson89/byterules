@@ -29,6 +29,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * JMH benchmark suite measuring single-threaded and contended Tier 1, Tier 2, and Tier 3 lookup
+ * latencies in {@link MatchingRuleRegistry}.
+ */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -54,6 +58,7 @@ public class RegistryLookupBenchmark {
     private MatchingRuleRegistry tier2ParamsRegistry;
     private MatchingRuleRegistry tier3SupertypeRegistry;
 
+    /** Initializes Tier 1, Tier 2, and Tier 3 {@link MatchingRuleRegistry} instances. */
     @Setup(Level.Trial)
     public void setUp() {
         BundleMetadata bundle = new BundleMetadata(
@@ -86,48 +91,57 @@ public class RegistryLookupBenchmark {
         tier3SupertypeRegistry.resolveHandlers(TIER3_MISS_KEY, UnmatchedService.class, false);
     }
 
+    /** Benchmarks a Tier 1 exact class/method cache hit. */
     @Benchmark
     public List<RuleHandler> tier1ExactClassHit() {
         return tier1ExactRegistry.resolveHandlers(TIER1_HIT_KEY, Object.class, false);
     }
 
+    /** Benchmarks a Tier 1 exact class/method miss. */
     @Benchmark
     public List<RuleHandler> tier1ExactClassMiss() {
         return tier1ExactRegistry.resolveHandlers(TIER1_MISS_KEY, Object.class, false);
     }
 
+    /** Benchmarks a Tier 2 parameter-descriptor cache hit. */
     @Benchmark
     public List<RuleHandler> tier2ParamsDescriptorHit() {
         return tier2ParamsRegistry.resolveHandlers(TIER2_HIT_KEY, Object.class, false);
     }
 
+    /** Benchmarks a Tier 2 parameter-descriptor miss. */
     @Benchmark
     public List<RuleHandler> tier2ParamsDescriptorMiss() {
         return tier2ParamsRegistry.resolveHandlers(TIER2_MISS_KEY, Object.class, false);
     }
 
+    /** Benchmarks a Tier 3 supertype cache hit. */
     @Benchmark
     public List<RuleHandler> tier3SupertypeHit() {
         return tier3SupertypeRegistry.resolveHandlers(TIER3_HIT_KEY, ConcreteStripeGateway.class, false);
     }
 
+    /** Benchmarks a Tier 3 supertype miss. */
     @Benchmark
     public List<RuleHandler> tier3SupertypeMiss() {
         return tier3SupertypeRegistry.resolveHandlers(TIER3_MISS_KEY, UnmatchedService.class, false);
     }
 
+    /** Benchmarks a multi-threaded contended Tier 1 exact class/method hit. */
     @Benchmark
     @Threads(8)
     public List<RuleHandler> tier1ExactClassHitContended() {
         return tier1ExactRegistry.resolveHandlers(TIER1_HIT_KEY, Object.class, false);
     }
 
+    /** Benchmarks a multi-threaded contended Tier 2 parameter-descriptor hit. */
     @Benchmark
     @Threads(8)
     public List<RuleHandler> tier2ParamsDescriptorHitContended() {
         return tier2ParamsRegistry.resolveHandlers(TIER2_HIT_KEY, Object.class, false);
     }
 
+    /** Benchmarks a multi-threaded contended Tier 3 supertype hit. */
     @Benchmark
     @Threads(8)
     public List<RuleHandler> tier3SupertypeHitContended() {
@@ -191,21 +205,28 @@ public class RegistryLookupBenchmark {
         return new CompiledRule(bundle, definition, NO_OP_HANDLER);
     }
 
+    /** Fixture interface used for Tier 3 supertype resolution benchmarks. */
     public interface AuditableGateway {
+        /** Authorizes a payment operation. */
         void authorize(String account, int amount);
     }
 
+    /** Fixture abstract base class implementing {@link AuditableGateway}. */
     public abstract static class BasePaymentGateway implements AuditableGateway {
+        /** {@inheritDoc} */
         @Override
         public void authorize(String account, int amount) {
             // Benchmark hierarchy placeholder.
         }
     }
 
+    /** Fixture concrete subclass matched via its {@link AuditableGateway} supertype. */
     public static final class ConcreteStripeGateway extends BasePaymentGateway {
     }
 
+    /** Fixture class unrelated to {@link AuditableGateway} for miss benchmarks. */
     public static final class UnmatchedService {
+        /** No-op fixture method. */
         public void other(String account, int amount) {
             // Benchmark miss placeholder.
         }

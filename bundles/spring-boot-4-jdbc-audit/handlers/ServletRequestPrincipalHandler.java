@@ -8,16 +8,22 @@ import io.byterules.bootstrap.helpers.ReflectHelpers;
 
 /**
  * Captures Jakarta Servlet HTTP request metadata and fallback principal from
- * FrameworkServlet.processRequest and cleans up RuleContext on the outermost EXIT.
+ * {@code FrameworkServlet.processRequest} into {@link RuleContext} and cleans up on the outermost EXIT.
  */
 public final class ServletRequestPrincipalHandler extends AbstractRuleHandler {
 
+    /** {@link RuleContext} key for the HTTP request method. */
     public static final String KEY_HTTP_METHOD = "http.method";
+    /** {@link RuleContext} key for the HTTP request URI. */
     public static final String KEY_HTTP_URI = "http.uri";
+    /** {@link RuleContext} key for the resolved client IP address. */
     public static final String KEY_HTTP_CLIENT_IP = "http.clientIp";
+    /** {@link RuleContext} key tracking nested servlet filter/service depth. */
     public static final String KEY_HTTP_DEPTH = "http.depth";
+    /** Principal source label recorded when populated from Jakarta Servlet. */
     public static final String SOURCE_JAKARTA_SERVLET = "jakarta-servlet";
 
+    /** {@inheritDoc} */
     @Override
     public void onEnter(InvocationContext ctx) {
         if (ctx == null) {
@@ -48,6 +54,7 @@ public final class ServletRequestPrincipalHandler extends AbstractRuleHandler {
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public void onExit(InvocationContext ctx) {
         if (ctx == null) {

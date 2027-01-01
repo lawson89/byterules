@@ -10,14 +10,16 @@ import java.sql.Statement;
 
 /**
  * Audits all JDBC Statement/PreparedStatement/CallableStatement executions with
- * SQL correlation, write/injection flags, schema/catalog, HTTP metadata, and
- * reentrancy-depth deduplication across HikariCP/driver wrappers.
+ * principal, HTTP metadata, SQL correlation, write/injection flags, schema/catalog,
+ * and reentrancy-depth deduplication across HikariCP/driver wrappers.
  */
 public final class AuditJdbcExecutionHandler extends AbstractRuleHandler {
 
+    /** {@link RuleContext} key tracking nested JDBC execution depth on the current thread. */
     public static final String KEY_JDBC_DEPTH = "jdbc.depth";
     private static final int MAX_LOGGED_SQL_LENGTH = 2000;
 
+    /** {@inheritDoc} */
     @Override
     public void onEnter(InvocationContext ctx) {
         if (ctx == null) {
@@ -68,6 +70,7 @@ public final class AuditJdbcExecutionHandler extends AbstractRuleHandler {
         audit(ctx, msg.toString());
     }
 
+    /** {@inheritDoc} */
     @Override
     public void onExit(InvocationContext ctx) {
         if (ctx == null) {

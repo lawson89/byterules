@@ -29,9 +29,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+/**
+ * Polls one or more {@code .reload} trigger files on a daemon scheduler and invokes a reload
+ * callback when any trigger file is created or its modification time, size, or file key changes.
+ */
 public final class ReloadTriggerWatcher implements AutoCloseable {
 
+    /** Default trigger filename placed next to bundle manifests or inside bundle roots. */
     public static final String RELOAD_TRIGGER_FILENAME = ".reload";
+
+    /** Default polling interval in milliseconds when no positive interval is supplied. */
     public static final long DEFAULT_POLL_MS = 1000L;
 
     private static final Logger LOGGER = Logger.getLogger(ReloadTriggerWatcher.class.getName());
@@ -46,6 +53,13 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
 
     private ScheduledExecutorService executor;
 
+    /**
+     * Creates a watcher for a single bundle directory or manifest file.
+     *
+     * @param bundlePath bundle directory or manifest path
+     * @param pollMillis polling interval in milliseconds (non-positive uses {@link #DEFAULT_POLL_MS})
+     * @param onReload callback invoked when a trigger file change is detected
+     */
     public ReloadTriggerWatcher(Path bundlePath, long pollMillis, Runnable onReload) {
         this(
                 Collections.singletonList(Objects.requireNonNull(bundlePath, "bundlePath must not be null")),
@@ -53,6 +67,13 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
                 onReload);
     }
 
+    /**
+     * Creates a watcher for one or more bundle directories or manifest files.
+     *
+     * @param bundlePaths bundle directories or manifest paths
+     * @param pollMillis polling interval in milliseconds (non-positive uses {@link #DEFAULT_POLL_MS})
+     * @param onReload callback invoked when a trigger file change is detected
+     */
     public ReloadTriggerWatcher(List<Path> bundlePaths, long pollMillis, Runnable onReload) {
         List<Path> normalized = RuleFiles.normalizeBundlePaths(bundlePaths);
         this.triggerFiles = resolveTriggerFiles(normalized);
@@ -65,6 +86,12 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
         captureBaseline();
     }
 
+    /**
+     * Resolves deduplicated {@code .reload} trigger file paths for a collection of bundle paths.
+     *
+     * @param bundlePaths bundle directories or manifest paths (may be {@code null} or empty)
+     * @return an unmodifiable list of normalized trigger file paths
+     */
     public static List<Path> resolveTriggerFiles(Collection<Path> bundlePaths) {
         if (bundlePaths == null || bundlePaths.isEmpty()) {
             return Collections.emptyList();
@@ -82,6 +109,13 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
         return Collections.unmodifiableList(new ArrayList<>(unique));
     }
 
+    /**
+     * Resolves the {@code .reload} trigger file path associated with a bundle directory or manifest
+     * file.
+     *
+     * @param bundlePath bundle directory or manifest file path
+     * @return the normalized trigger file path
+     */
     public static Path resolveTriggerFile(Path bundlePath) {
         Objects.requireNonNull(bundlePath, "bundlePath must not be null");
         Path normalized = bundlePath.toAbsolutePath().normalize();
@@ -132,6 +166,7 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
         return triggerFile;
     }
 
+    /** Returns the unmodifiable list of resolved trigger files watched by this instance. */
     public List<Path> getTriggerFiles() {
         return triggerFiles;
     }
@@ -145,6 +180,7 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
         }
     }
 
+    /** Captures a fresh baseline snapshot and starts background polling. Safe to call repeatedly. */
     public void start() {
         synchronized (lifecycleLock) {
             if (running.get()) {
@@ -202,6 +238,7 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
         }
     }
 
+    /** Stops background polling and awaits termination of the scheduler thread. */
     public void stop() {
         ScheduledExecutorService schedulerToStop;
         synchronized (lifecycleLock) {
@@ -221,11 +258,13 @@ public final class ReloadTriggerWatcher implements AutoCloseable {
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public void close() {
         stop();
     }
 
+    /** Returns {@code true} if the watcher is currently polling. */
     public boolean isRunning() {
         return running.get();
     }

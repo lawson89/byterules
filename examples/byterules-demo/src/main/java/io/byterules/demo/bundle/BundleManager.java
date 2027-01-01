@@ -22,8 +22,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+/**
+ * Manages listing, enabling/disabling, and triggering hot-reloads for rule bundles in the
+ * ByteRules demo application.
+ */
 public final class BundleManager {
 
+    /** Reload trigger filename monitored by the ByteRules agent. */
     public static final String RELOAD_TRIGGER_FILENAME = ".reload";
 
     private static final Pattern ENABLED_LINE_PATTERN =
@@ -31,12 +36,14 @@ public final class BundleManager {
 
     private final Path bundlesDir;
 
+    /** Creates a manager rooted at {@code bundlesDir}. */
     public BundleManager(Path bundlesDir) {
         this.bundlesDir = Objects.requireNonNull(bundlesDir, "bundlesDir must not be null")
                 .toAbsolutePath()
                 .normalize();
     }
 
+    /** Lists all valid child bundle descriptors discovered under the configured bundles root. */
     public List<BundleDescriptor> listBundles() {
         if (!Files.isDirectory(bundlesDir)) {
             return Collections.emptyList();
@@ -59,12 +66,14 @@ public final class BundleManager {
         return Collections.unmodifiableList(descriptors);
     }
 
+    /** Toggles the {@code enabled} flag for the named bundle directory and touches {@code .reload}. */
     public synchronized BundleDescriptor toggleBundle(String directoryName) {
         Path manifest = resolveManifest(directoryName);
         BundleDescriptor current = parseDescriptor(directoryName, manifest);
         return setBundleEnabled(directoryName, !current.isEnabled());
     }
 
+    /** Sets the {@code enabled} flag atomically in the bundle manifest and touches {@code .reload}. */
     public synchronized BundleDescriptor setBundleEnabled(String directoryName, boolean enabled) {
         Path manifest = resolveManifest(directoryName);
         try {
@@ -79,10 +88,12 @@ public final class BundleManager {
         }
     }
 
+    /** Returns the resolved path to the {@value #RELOAD_TRIGGER_FILENAME} trigger file. */
     public Path getReloadTriggerFile() {
         return bundlesDir.resolve(RELOAD_TRIGGER_FILENAME);
     }
 
+    /** Updates the {@value #RELOAD_TRIGGER_FILENAME} marker file with a monotonically advancing timestamp. */
     public synchronized Path touchReloadTrigger() {
         Path triggerFile = getReloadTriggerFile();
         try {

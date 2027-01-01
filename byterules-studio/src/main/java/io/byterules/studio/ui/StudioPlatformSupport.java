@@ -24,6 +24,7 @@ import java.util.function.BooleanSupplier;
  */
 public final class StudioPlatformSupport {
 
+    /** Display name used for macOS application menus and window titles. */
     public static final String APP_NAME = "ByteRules Studio";
     static final String PROP_USE_SCREEN_MENU_BAR = "apple.laf.useScreenMenuBar";
     static final String PROP_APPLICATION_NAME = "apple.awt.application.name";
@@ -34,10 +35,12 @@ public final class StudioPlatformSupport {
     private StudioPlatformSupport() {
     }
 
+    /** Returns {@code true} when running on macOS. */
     public static boolean isMacOS() {
         return SystemInfo.isMacOS;
     }
 
+    /** Configures early macOS system properties (screen menu bar, app name, and appearance). */
     public static void configureEarlyMacProperties(boolean darkTheme) {
         configureEarlyMacProperties(darkTheme, isMacOS());
     }
@@ -59,6 +62,7 @@ public final class StudioPlatformSupport {
         }
     }
 
+    /** Installs the FlatLaf Light or Dark look-and-feel. */
     public static void setupLookAndFeel(boolean darkTheme) {
         if (isMacOS()) {
             setMacAppearanceProperty(darkTheme);
@@ -76,6 +80,7 @@ public final class StudioPlatformSupport {
         }
     }
 
+    /** Attempts to install the application Dock/taskbar icon via {@code java.awt.Taskbar} or legacy macOS APIs. */
     public static boolean installDockIcon(Image icon) {
         if (icon == null || GraphicsEnvironment.isHeadless()) {
             return false;
@@ -147,6 +152,7 @@ public final class StudioPlatformSupport {
         return null;
     }
 
+    /** Registers a native desktop quit handler invoking {@code onQuitRequest} on the EDT. */
     public static boolean registerQuitHandler(final BooleanSupplier onQuitRequest) {
         if (onQuitRequest == null || GraphicsEnvironment.isHeadless()) {
             return false;
@@ -219,6 +225,7 @@ public final class StudioPlatformSupport {
         return result[0];
     }
 
+    /** Registers a native desktop About menu handler invoking {@code onAboutRequest}. */
     public static boolean registerAboutHandler(final Runnable onAboutRequest) {
         if (onAboutRequest == null || GraphicsEnvironment.isHeadless()) {
             return false;
@@ -270,6 +277,7 @@ public final class StudioPlatformSupport {
         return null;
     }
 
+    /** Returns the platform menu shortcut extended modifier mask (compatible with JDK 8 and 9+). */
     public static int getMenuShortcutKeyMaskEx() {
         if (GraphicsEnvironment.isHeadless()) {
             return InputEvent.CTRL_DOWN_MASK;

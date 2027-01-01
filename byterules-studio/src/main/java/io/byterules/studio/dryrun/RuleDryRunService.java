@@ -66,14 +66,28 @@ public final class RuleDryRunService {
 
     private final RuleSetCompiler ruleSetCompiler;
 
+    /** Creates a dry-run service with a default {@link RuleSetCompiler}. */
     public RuleDryRunService() {
         this(new RuleSetCompiler());
     }
 
+    /**
+     * Creates a dry-run service using the supplied {@link RuleSetCompiler}.
+     *
+     * @param ruleSetCompiler rule set compiler
+     */
     public RuleDryRunService(RuleSetCompiler ruleSetCompiler) {
         this.ruleSetCompiler = Objects.requireNonNull(ruleSetCompiler, "ruleSetCompiler must not be null");
     }
 
+    /**
+     * Compiles and executes the requested rule on a bounded daemon thread with timeout enforcement,
+     * capturing emitted audit events and restoring {@link io.byterules.bootstrap.RuleContext} state
+     * afterward.
+     *
+     * @param request dry-run request specification
+     * @return the structured {@link DryRunResult}
+     */
     public DryRunResult execute(final DryRunRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("DryRunRequest must not be null");

@@ -9,18 +9,23 @@ import io.byterules.bootstrap.helpers.ReflectHelpers;
 import java.util.Collection;
 
 /**
- * Reflectively captures Spring Security 7 Authentication details into RuleContext
- * without compile-time Spring Security dependencies.
+ * Reflectively captures Spring Security 7 {@code Authentication} principal and authorities into
+ * {@link RuleContext} without compile-time Spring Security dependencies.
  */
 public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
 
+    /** {@link RuleContext} key identifying which source populated the principal. */
     public static final String KEY_PRINCIPAL_SOURCE = "principal.source";
+    /** {@link RuleContext} key storing the authentication flag. */
     public static final String KEY_PRINCIPAL_AUTHENTICATED = "principal.authenticated";
+    /** {@link RuleContext} key storing comma-separated granted authorities. */
     public static final String KEY_PRINCIPAL_AUTHORITIES = "principal.authorities";
+    /** Principal source label recorded when populated from Spring Security. */
     public static final String SOURCE_SPRING_SECURITY = "spring-security";
 
     private static final String CLEAR_RULE_ID = "clear-spring-security-principal";
 
+    /** {@inheritDoc} */
     @Override
     public void onEnter(InvocationContext ctx) {
         if (ctx == null) {
@@ -65,6 +70,7 @@ public final class SpringSecurityPrincipalHandler extends AbstractRuleHandler {
         rc.put(KEY_PRINCIPAL_SOURCE, SOURCE_SPRING_SECURITY);
     }
 
+    /** Clears Spring Security principal and authority attributes from {@code rc}. */
     public static void clearPrincipal(RuleContext rc) {
         if (rc == null) {
             return;

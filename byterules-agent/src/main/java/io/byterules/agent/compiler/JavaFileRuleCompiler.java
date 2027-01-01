@@ -31,14 +31,30 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+/**
+ * Compiles bundle Java rule handler sources in memory via Janino into an isolated child
+ * {@link ClassLoader} per bundle and instantiates their no-arg {@link RuleHandler} classes.
+ */
 public final class JavaFileRuleCompiler {
 
     private static final Pattern PACKAGE_PATTERN = Pattern.compile(
             "package\\s+([a-zA-Z0-9_.]+)\\s*;");
 
+    /** Creates a new {@link JavaFileRuleCompiler}. */
     public JavaFileRuleCompiler() {
     }
 
+    /**
+     * Compiles all Java source files belonging to a bundle and instantiates handlers for
+     * {@code javaRules}.
+     *
+     * @param bundleBaseDirectory bundle root directory used for containment and sibling-source discovery
+     * @param javaRules active rules referencing {@code JAVA_FILE} handlers
+     * @param excludedSourceFiles source files explicitly excluded from compilation (may be {@code null})
+     * @param parentClassLoader parent classloader for the isolated bundle classloader (may be {@code null})
+     * @return map of qualified rule ID ({@code bundleId:ruleId}) to instantiated {@link RuleHandler}
+     * @throws RuleCompilationException if any source fails containment, compilation, or instantiation
+     */
     public Map<String, RuleHandler> compileBundle(
             Path bundleBaseDirectory,
             List<RuleDefinition> javaRules,

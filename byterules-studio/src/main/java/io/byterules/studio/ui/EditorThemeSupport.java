@@ -20,6 +20,12 @@ public final class EditorThemeSupport {
     private EditorThemeSupport() {
     }
 
+    /**
+     * Applies the bundled light or dark RSyntaxTextArea XML theme to {@code textArea}.
+     *
+     * @param textArea editor component (no-op when {@code null})
+     * @param darkTheme {@code true} for dark theme, {@code false} for light theme
+     */
     public static void applyTheme(RSyntaxTextArea textArea, boolean darkTheme) {
         if (textArea == null) {
             return;
@@ -40,6 +46,12 @@ public final class EditorThemeSupport {
         }
     }
 
+    /**
+     * Selects the RSyntaxTextArea syntax style constant corresponding to {@code path}'s extension.
+     *
+     * @param path file path (may be {@code null})
+     * @return the matching syntax style constant
+     */
     public static String syntaxStyleForPath(Path path) {
         if (path == null || path.getFileName() == null) {
             return SyntaxConstants.SYNTAX_STYLE_NONE;

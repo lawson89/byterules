@@ -20,6 +20,7 @@ public final class UdpAuditReceiver implements AutoCloseable {
 
     private static final Logger LOGGER = Logger.getLogger(UdpAuditReceiver.class.getName());
 
+    /** Strict loopback address ({@code 127.0.0.1}) used for binding the UDP listener socket. */
     public static final String LOOPBACK_HOST = "127.0.0.1";
     private static final int RECEIVE_BUFFER_BYTES = 16384;
     private static final int DEFAULT_QUEUE_CAPACITY = 10000;
@@ -36,10 +37,22 @@ public final class UdpAuditReceiver implements AutoCloseable {
     private volatile DatagramSocket socket;
     private Thread receiverThread;
 
+    /**
+     * Creates a loopback UDP receiver for {@code port} using default queue capacity and parser.
+     *
+     * @param port UDP port to bind ({@code 0} requests an ephemeral port)
+     */
     public UdpAuditReceiver(int port) {
         this(port, DEFAULT_QUEUE_CAPACITY, new AuditEventJsonParser());
     }
 
+    /**
+     * Creates a loopback UDP receiver with explicit queue capacity and JSON parser.
+     *
+     * @param port UDP port to bind ({@code 0} requests an ephemeral port)
+     * @param queueCapacity bounded queue capacity (must be positive)
+     * @param parser JSON envelope parser
+     */
     public UdpAuditReceiver(int port, int queueCapacity, AuditEventJsonParser parser) {
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("UDP port must be between 0 and 65535, got: " + port);
@@ -52,10 +65,21 @@ public final class UdpAuditReceiver implements AutoCloseable {
         this.parser = Objects.requireNonNull(parser, "parser must not be null");
     }
 
+    /**
+     * Binds strictly to {@code 127.0.0.1} on the configured port and starts the receiver thread.
+     *
+     * @throws IOException if binding the UDP socket fails
+     */
     public synchronized void start() throws IOException {
         start(this.configuredPort);
     }
 
+    /**
+     * Binds strictly to {@code 127.0.0.1:port} and starts the daemon receiver thread.
+     *
+     * @param port UDP port to bind ({@code 0} requests an ephemeral port)
+     * @throws IOException if binding the UDP socket fails
+     */
     public synchronized void start(int port) throws IOException {
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("UDP port must be between 0 and 65535, got: " + port);
@@ -83,6 +107,7 @@ public final class UdpAuditReceiver implements AutoCloseable {
         thread.start();
     }
 
+    /** Stops the receiver thread and closes the bound UDP socket. */
     public synchronized void stop() {
         running = false;
         if (socket != null) {
@@ -100,16 +125,30 @@ public final class UdpAuditReceiver implements AutoCloseable {
         }
     }
 
+    /**
+     * Stops the current listener and rebinds strictly to {@code 127.0.0.1:newPort}.
+     *
+     * @param newPort replacement UDP port
+     * @throws IOException if binding the new port fails
+     */
     public synchronized void rebind(int newPort) throws IOException {
         stop();
         start(newPort);
     }
 
+    /** {@inheritDoc} */
     @Override
     public void close() {
         stop();
     }
 
+    /**
+     * Drains up to {@code maxElements} queued events into {@code target}.
+     *
+     * @param target destination collection
+     * @param maxElements maximum number of events to drain
+     * @return the number of drained events
+     */
     public int drainTo(Collection<? super ReceivedAuditEvent> target, int maxElements) {
         Objects.requireNonNull(target, "target must not be null");
         if (maxElements <= 0) {
@@ -118,10 +157,12 @@ public final class UdpAuditReceiver implements AutoCloseable {
         return queue.drainTo(target, maxElements);
     }
 
+    /** Returns {@code true} if the receiver socket is bound and actively receiving. */
     public boolean isRunning() {
         return running;
     }
 
+    /** Returns the bound local UDP port, or {@code -1} when not running. */
     public synchronized int getBoundPort() {
         if (socket == null || socket.isClosed()) {
             return -1;
@@ -129,14 +170,17 @@ public final class UdpAuditReceiver implements AutoCloseable {
         return socket.getLocalPort();
     }
 
+    /** Returns the total number of valid audit envelopes received. */
     public long getReceivedCount() {
         return receivedCount.get();
     }
 
+    /** Returns the total number of valid events dropped because the queue was full. */
     public long getDroppedCount() {
         return droppedCount.get();
     }
 
+    /** Returns the total number of malformed datagrams ignored. */
     public long getMalformedCount() {
         return malformedCount.get();
     }

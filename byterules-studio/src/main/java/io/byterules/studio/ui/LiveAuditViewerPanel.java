@@ -86,6 +86,11 @@ public final class LiveAuditViewerPanel extends JPanel {
 
     private Runnable statusListener;
 
+    /**
+     * Creates the live UDP audit viewer panel initialized to {@code initialPort}.
+     *
+     * @param initialPort loopback UDP port to prefill and bind
+     */
     public LiveAuditViewerPanel(int initialPort) {
         this.receiver = new UdpAuditReceiver(initialPort);
         this.portField = new JTextField(String.valueOf(initialPort), 6);
@@ -257,6 +262,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         });
     }
 
+    /** Starts listening on the configured loopback UDP port if valid. */
     public void startListeningIfConfigured() {
         int port = parseConfiguredPort();
         if (port < 1) {
@@ -265,6 +271,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         startOnPort(port, false);
     }
 
+    /** Toggles the loopback UDP audit listener between running and stopped states. */
     public void toggleListening() {
         if (receiver.isRunning()) {
             receiver.stop();
@@ -310,6 +317,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         }
     }
 
+    /** Stops the UDP listener and the Swing drain timer. */
     public void stopListeningAndTimer() {
         pollTimer.stop();
         receiver.stop();
@@ -317,6 +325,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         notifyStatusChanged();
     }
 
+    /** Clears all displayed and buffered audit events and resets the app filter dropdown. */
     public void clearEvents() {
         tableModel.clear();
         resetAppFilterCombo();
@@ -324,6 +333,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         updateInspector();
     }
 
+    /** Opens a save dialog to export the currently filtered events as CSV or JSONL. */
     public void exportViaDialog(String defaultFormat) {
         List<ReceivedAuditEvent> snapshot = tableModel.getFilteredEventsSnapshot();
         if (snapshot.isEmpty()) {
@@ -491,6 +501,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         return StudioCliArgs.parseUdpPort(portField.getText());
     }
 
+    /** Returns the configured UDP port when valid, otherwise {@code fallbackPort}. */
     public int getConfiguredPortOrDefault(int fallbackPort) {
         int parsed = parseConfiguredPort();
         if (parsed < 1) {
@@ -499,6 +510,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         return parsed;
     }
 
+    /** Returns a short status-bar summary of the receiver state and bound port. */
     public String getStatusSummary() {
         String state;
         if (receiver.isRunning()) {
@@ -512,6 +524,7 @@ public final class LiveAuditViewerPanel extends JPanel {
                 + " | Bad: " + receiver.getMalformedCount();
     }
 
+    /** Sets the listener notified when receiver status text changes. */
     public void setStatusListener(Runnable statusListener) {
         this.statusListener = statusListener;
     }

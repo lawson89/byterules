@@ -14,6 +14,7 @@ import java.util.Locale;
  */
 public final class NetHelpers {
 
+    /** Singleton instance exposed to JEXL rules as {@code net}. */
     public static final NetHelpers INSTANCE = new NetHelpers();
 
     private static final byte[] AWS_IPV6_METADATA_BYTES = new byte[]{
@@ -26,6 +27,14 @@ public final class NetHelpers {
     private NetHelpers() {
     }
 
+    /**
+     * Extracts the host name or literal IP address from a {@link URL}, {@link URI},
+     * {@link InetSocketAddress}, {@link Socket}, {@link InetAddress}, or string without performing
+     * DNS resolution.
+     *
+     * @param target the network target or string (may be {@code null})
+     * @return the host string with surrounding IPv6 brackets removed, or an empty string if absent
+     */
     public static String host(Object target) {
         if (target == null) {
             return "";
@@ -76,6 +85,13 @@ public final class NetHelpers {
         return stripBrackets(raw);
     }
 
+    /**
+     * Extracts the numeric port from a {@link URL}, {@link URI}, {@link InetSocketAddress},
+     * {@link Socket}, or string without performing DNS resolution.
+     *
+     * @param target the network target or string (may be {@code null})
+     * @return the port number ({@code 0..65535}), or {@code -1} if absent or invalid
+     */
     public static int port(Object target) {
         if (target == null) {
             return -1;
@@ -117,6 +133,15 @@ public final class NetHelpers {
         return -1;
     }
 
+    /**
+     * Returns {@code true} if the literal host represents a loopback, unspecified, link-local,
+     * carrier-grade NAT, or RFC 1918 / ULA private address.
+     *
+     * <p>Performs literal IPv4, IPv6, and IPv4-mapped IPv6 parsing only; never performs DNS lookups.
+     *
+     * @param host the host name or literal IP address (may be {@code null})
+     * @return {@code true} if {@code host} matches a loopback or private address
+     */
     public static boolean isLoopbackOrPrivate(String host) {
         if (host == null) {
             return false;
@@ -147,6 +172,14 @@ public final class NetHelpers {
         return false;
     }
 
+    /**
+     * Returns {@code true} if the literal host matches a known cloud instance metadata endpoint
+     * ({@code 169.254.169.254}, {@code 169.254.170.2}, {@code 100.100.100.200},
+     * {@code fd00:ec2::254}, IPv4-mapped equivalents, or {@code metadata.google.internal}).
+     *
+     * @param host the host name or literal IP address (may be {@code null})
+     * @return {@code true} if {@code host} is a known cloud metadata address
+     */
     public static boolean isCloudMetadataIp(String host) {
         if (host == null) {
             return false;
@@ -174,6 +207,14 @@ public final class NetHelpers {
         return false;
     }
 
+    /**
+     * Checks whether the scheme/protocol of {@code target} matches any of the supplied schemes
+     * (case-insensitive).
+     *
+     * @param target a {@link URL}, {@link URI}, or string representation (may be {@code null})
+     * @param schemes candidate schemes to match against
+     * @return {@code true} if the extracted scheme matches any candidate
+     */
     public static boolean isScheme(Object target, String... schemes) {
         if (target == null || schemes == null || schemes.length == 0) {
             return false;

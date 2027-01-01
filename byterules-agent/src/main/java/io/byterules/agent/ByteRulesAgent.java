@@ -9,6 +9,14 @@ import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+/**
+ * Java agent entrypoint for ByteRules supporting both static startup ({@link #premain}) and
+ * dynamic attach ({@link #agentmain}).
+ *
+ * <p>Injects the embedded {@code byterules-bootstrap.jar} onto the bootstrap classloader when not
+ * already visible, starts the runtime, and treats subsequent {@code agentmain} calls as idempotent
+ * re-attach/reload requests.
+ */
 public final class ByteRulesAgent {
 
     private static final Logger LOGGER = Logger.getLogger(ByteRulesAgent.class.getName());
@@ -21,14 +29,28 @@ public final class ByteRulesAgent {
     private ByteRulesAgent() {
     }
 
+    /**
+     * Static JVM startup entrypoint invoked via {@code -javaagent}.
+     *
+     * @param agentArgs optional agent configuration string parsed by {@link AgentConfig#parse(String)}
+     * @param inst the JVM {@link Instrumentation} instance
+     */
     public static void premain(String agentArgs, Instrumentation inst) {
         initialize(agentArgs, inst, "premain");
     }
 
+    /**
+     * Dynamic JVM attach entrypoint. Initializes the runtime on first attach, or triggers an
+     * idempotent reconfigure/reload when already initialized.
+     *
+     * @param agentArgs optional agent configuration string parsed by {@link AgentConfig#parse(String)}
+     * @param inst the JVM {@link Instrumentation} instance
+     */
     public static void agentmain(String agentArgs, Instrumentation inst) {
         initialize(agentArgs, inst, "agentmain");
     }
 
+    /** Returns {@code true} if the agent runtime is currently initialized and active. */
     public static boolean isInitialized() {
         synchronized (INIT_LOCK) {
             return activeRuntime != null;
@@ -41,6 +63,7 @@ public final class ByteRulesAgent {
         }
     }
 
+    /** Shuts down the active agent runtime, stops watchers/sinks, and clears instrumentation. */
     public static void shutdown() {
         synchronized (INIT_LOCK) {
             if (activeRuntime != null) {

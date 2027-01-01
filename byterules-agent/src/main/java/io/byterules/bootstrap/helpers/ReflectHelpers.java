@@ -16,6 +16,15 @@ public final class ReflectHelpers {
     private ReflectHelpers() {
     }
 
+    /**
+     * Finds a public method declared on a public class or interface matching {@code name} and
+     * {@code paramTypes}, searching the class, its interfaces, and its superclass hierarchy.
+     *
+     * @param type the starting type to inspect (may be {@code null})
+     * @param name the method name
+     * @param paramTypes the exact parameter types
+     * @return the accessible public method, or {@code null} if none is found
+     */
     public static Method findPublicMethod(Class<?> type, String name, Class<?>... paramTypes) {
         if (type == null || type == Object.class || name == null) {
             return null;
@@ -41,6 +50,14 @@ public final class ReflectHelpers {
         return findPublicMethod(type.getSuperclass(), name, paramTypes);
     }
 
+    /**
+     * Reflectively invokes a public zero-argument method on {@code target}, returning {@code null}
+     * if the target, method, or invocation fails.
+     *
+     * @param target the target instance (may be {@code null})
+     * @param methodName the public zero-argument method name
+     * @return the return value of the method, or {@code null} on failure
+     */
     public static Object invokePublicNoArg(Object target, String methodName) {
         if (target == null || methodName == null) {
             return null;
@@ -56,6 +73,14 @@ public final class ReflectHelpers {
         }
     }
 
+    /**
+     * Returns {@code true} if {@code candidate} is or inherits/implements the named supertype
+     * (checked breadth-first across interfaces and superclasses).
+     *
+     * @param candidate the class to inspect (may be {@code null})
+     * @param supertypeName the fully qualified binary class or interface name
+     * @return {@code true} if {@code supertypeName} is present in {@code candidate}'s hierarchy
+     */
     public static boolean hasSupertype(Class<?> candidate, String supertypeName) {
         if (candidate == null || supertypeName == null || supertypeName.isEmpty()) {
             return false;

@@ -13,9 +13,16 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * Immutable parsed configuration for {@link ByteRulesAgent}, populated from {@code premain} /
+ * {@code agentmain} arguments and the {@value #BUNDLES_SYSTEM_PROPERTY} system property fallback.
+ */
 public final class AgentConfig {
 
+    /** System property used as a fallback source for bundle paths when not specified in agent args. */
     public static final String BUNDLES_SYSTEM_PROPERTY = "byterules.bundles";
+
+    /** Sentinel value indicating that loopback UDP audit streaming is disabled. */
     public static final int NO_AUDIT_UDP_PORT = 0;
 
     private final List<Path> bundlePaths;
@@ -49,6 +56,17 @@ public final class AgentConfig {
         this.auditAppNameExplicit = auditAppNameExplicit;
     }
 
+    /**
+     * Parses agent arguments into an {@link AgentConfig}.
+     *
+     * <p>Accepts either a bare path/path-list or comma-separated {@code key=value} tokens
+     * ({@code bundles}, {@code reload}, {@code pollMs}, {@code auditUdpPort}, {@code auditAppName}).
+     * Falls back to {@code -Dbyterules.bundles} when {@code bundles} is omitted.
+     *
+     * @param agentArgs raw argument string from {@code premain} or {@code agentmain} (may be {@code null})
+     * @return the validated immutable configuration
+     * @throws IllegalArgumentException if an argument is invalid, unknown, or no bundle path is configured
+     */
     public static AgentConfig parse(String agentArgs) {
         List<String> rawBundlePaths = new ArrayList<>();
         ReloadPolicy reloadPolicy = ReloadPolicy.WATCH;
@@ -212,26 +230,32 @@ public final class AgentConfig {
                 auditAppNameExplicit || current.auditAppNameExplicit);
     }
 
+    /** Returns the normalized, deduplicated list of configured bundle directories or manifest files. */
     public List<Path> getBundlePaths() {
         return bundlePaths;
     }
 
+    /** Returns the configured reload trigger policy. */
     public ReloadPolicy getReloadPolicy() {
         return reloadPolicy;
     }
 
+    /** Returns the trigger-file polling interval in milliseconds. */
     public long getPollMillis() {
         return pollMillis;
     }
 
+    /** Returns {@code true} if loopback UDP audit streaming is enabled. */
     public boolean isAuditUdpEnabled() {
         return auditUdpPort > NO_AUDIT_UDP_PORT;
     }
 
+    /** Returns the target loopback UDP port, or {@link #NO_AUDIT_UDP_PORT} when disabled. */
     public int getAuditUdpPort() {
         return auditUdpPort;
     }
 
+    /** Returns the explicit application name override for UDP audit events, or {@code null} if unset. */
     public String getAuditAppName() {
         return auditAppName;
     }

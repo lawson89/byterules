@@ -38,6 +38,11 @@ public final class QuickReferencePanel extends JPanel {
     private final List<JPanel> entryCards = new ArrayList<>();
     private final JTextArea subtitleArea;
 
+    /**
+     * Creates the snippet quick-reference panel.
+     *
+     * @param snippetConsumer callback invoked when the user clicks to insert a snippet
+     */
     public QuickReferencePanel(Consumer<String> snippetConsumer) {
         this.snippetConsumer = snippetConsumer;
         setLayout(new BorderLayout(4, 4));
@@ -141,6 +146,7 @@ public final class QuickReferencePanel extends JPanel {
         return scroll;
     }
 
+    /** Updates snippet code-block styling for the active light or dark theme. */
     public void applyTheme(boolean darkTheme) {
         Color border = StudioThemeColors.resolveComponentBorderColor();
         Color muted = DialogFormHelper.resolveMutedForeground();

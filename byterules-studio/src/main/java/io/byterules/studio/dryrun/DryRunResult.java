@@ -26,6 +26,22 @@ public final class DryRunResult {
     private final List<AuditEvent> auditEvents;
     private final Map<String, Object> contextSnapshot;
 
+    /**
+     * Creates an immutable dry-run execution result.
+     *
+     * @param outcome classification outcome
+     * @param durationMillis elapsed duration in milliseconds
+     * @param blockedRuleId qualified ID of the blocking rule, if blocked
+     * @param blockedMessage block message, if blocked
+     * @param initialReturnValue return value before rule execution
+     * @param finalReturnValue return value after rule execution
+     * @param returnValueOverridden {@code true} if the rule overrode the return value
+     * @param errorClassName exception class name on error, or {@code null}
+     * @param errorMessage error message on failure, or {@code null}
+     * @param stackTrace formatted stack trace on failure, or {@code null}
+     * @param auditEvents captured audit events emitted during execution
+     * @param contextSnapshot snapshot of {@link io.byterules.bootstrap.RuleContext} after execution
+     */
     public DryRunResult(
             DryRunOutcome outcome,
             long durationMillis,
@@ -61,50 +77,62 @@ public final class DryRunResult {
         }
     }
 
+    /** Returns the execution outcome classification. */
     public DryRunOutcome getOutcome() {
         return outcome;
     }
 
+    /** Returns the elapsed execution duration in milliseconds. */
     public long getDurationMillis() {
         return durationMillis;
     }
 
+    /** Returns the blocking rule ID when blocked, or {@code null}. */
     public String getBlockedRuleId() {
         return blockedRuleId;
     }
 
+    /** Returns the block message when blocked, or {@code null}. */
     public String getBlockedMessage() {
         return blockedMessage;
     }
 
+    /** Returns the initial return value passed to the dry-run. */
     public Object getInitialReturnValue() {
         return initialReturnValue;
     }
 
+    /** Returns the final return value after rule execution. */
     public Object getFinalReturnValue() {
         return finalReturnValue;
     }
 
+    /** Returns {@code true} if the rule overrode the return value. */
     public boolean isReturnValueOverridden() {
         return returnValueOverridden;
     }
 
+    /** Returns the error exception class name, or {@code null}. */
     public String getErrorClassName() {
         return errorClassName;
     }
 
+    /** Returns the error detail message, or {@code null}. */
     public String getErrorMessage() {
         return errorMessage;
     }
 
+    /** Returns the formatted stack trace on error, or {@code null}. */
     public String getStackTrace() {
         return stackTrace;
     }
 
+    /** Returns the unmodifiable list of audit events emitted during execution. */
     public List<AuditEvent> getAuditEvents() {
         return auditEvents;
     }
 
+    /** Returns the unmodifiable snapshot of context attributes after execution. */
     public Map<String, Object> getContextSnapshot() {
         return contextSnapshot;
     }

@@ -3,8 +3,12 @@ package io.byterules.demo.service;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * Demo service returning sample customer PII records to demonstrate exit-phase redaction rules.
+ */
 public class CustomerService {
 
+    /** Returns a mutable sample customer profile map for {@code customerId}. */
     public Map<String, String> getCustomerProfile(String customerId) {
         String id;
         if (customerId == null || customerId.trim().isEmpty()) {

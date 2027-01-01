@@ -108,10 +108,19 @@ public final class BundleExplorerPanel extends JPanel {
     private Runnable newBundleListener;
     private Runnable newRuleListener;
 
+    /** Creates a bundle explorer panel using a default {@link BundleExplorerService}. */
     public BundleExplorerPanel(List<Path> initialRoots, boolean initialTestMode) {
         this(new BundleExplorerService(), initialRoots, initialTestMode);
     }
 
+    /**
+     * Creates a bundle explorer panel with an explicit validation service, initial roots, and
+     * test-mode flag.
+     *
+     * @param explorerService validation service
+     * @param initialRoots initial bundle directories or manifests
+     * @param initialTestMode whether test-mode rules start enabled
+     */
     public BundleExplorerPanel(
             BundleExplorerService explorerService,
             List<Path> initialRoots,
@@ -437,6 +446,7 @@ public final class BundleExplorerPanel extends JPanel {
         popup.show(bundleTree, e.getX(), e.getY());
     }
 
+    /** Opens a directory chooser to add a bundle directory or manifest root and revalidate. */
     public void addDirectoryViaChooser() {
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("Select Bundle Directory");
@@ -483,6 +493,7 @@ public final class BundleExplorerPanel extends JPanel {
         }
     }
 
+    /** Re-scans and re-validates all configured bundle roots asynchronously. */
     public void revalidateBundles() {
         if (activeWorker != null && !activeWorker.isDone()) {
             activeWorker.cancel(true);
@@ -656,6 +667,7 @@ public final class BundleExplorerPanel extends JPanel {
         }
     }
 
+    /** Updates theme-dependent icon tints, inspector HTML, and toolbar styling. */
     public void applyTheme(boolean darkTheme) {
         this.darkTheme = darkTheme;
         iconLoader.clearCache();
@@ -667,6 +679,7 @@ public final class BundleExplorerPanel extends JPanel {
         bundleTree.repaint();
     }
 
+    /** Returns a copy of the currently configured bundle root paths. */
     public List<Path> getRootPaths() {
         List<Path> paths = new ArrayList<>(rootPathsModel.getSize());
         for (int i = 0; i < rootPathsModel.getSize(); i++) {
@@ -675,10 +688,12 @@ public final class BundleExplorerPanel extends JPanel {
         return Collections.unmodifiableList(paths);
     }
 
+    /** Returns {@code true} if the test-mode toggle is currently enabled. */
     public boolean isTestModeEnabled() {
         return testModeCheckbox.isSelected();
     }
 
+    /** Adds {@code bundlePath} to the root list (if absent) and triggers revalidation. */
     public void addBundleRootAndRevalidate(Path bundlePath) {
         if (bundlePath == null) {
             return;
@@ -691,10 +706,12 @@ public final class BundleExplorerPanel extends JPanel {
         revalidateBundles();
     }
 
+    /** Returns the most recently computed workspace validation snapshot, or {@code null}. */
     public BundleWorkspaceSnapshot getLatestSnapshot() {
         return latestSnapshot;
     }
 
+    /** Returns the directory of the currently selected bundle or rule node, or {@code null}. */
     public Path getSelectedBundleDirectory() {
         Object selected = bundleTree.getLastSelectedPathComponent();
         if (!(selected instanceof DefaultMutableTreeNode)) {
@@ -776,30 +793,37 @@ public final class BundleExplorerPanel extends JPanel {
         testRuleButton.setEnabled(getSelectedRule() != null);
     }
 
+    /** Sets the listener notified when root paths or test-mode state change. */
     public void setStateChangeListener(Runnable stateChangeListener) {
         this.stateChangeListener = stateChangeListener;
     }
 
+    /** Sets the listener notified after each bundle revalidation finishes. */
     public void setSnapshotListener(Consumer<BundleWorkspaceSnapshot> snapshotListener) {
         this.snapshotListener = snapshotListener;
     }
 
+    /** Sets the listener invoked when the user opens a manifest or handler source file. */
     public void setOpenFileListener(Consumer<Path> openFileListener) {
         this.openFileListener = openFileListener;
     }
 
+    /** Sets the listener invoked when the user selects a diagnostic entry to jump to source. */
     public void setOpenDiagnosticListener(Consumer<ValidationDiagnostic> openDiagnosticListener) {
         this.openDiagnosticListener = openDiagnosticListener;
     }
 
+    /** Sets the listener invoked with {@code (bundleDir, qualifiedRuleId)} to open the Dry-Run Tester. */
     public void setTestRuleListener(BiConsumer<Path, String> testRuleListener) {
         this.testRuleListener = testRuleListener;
     }
 
+    /** Sets the listener invoked when the user triggers New Bundle from the explorer. */
     public void setNewBundleListener(Runnable newBundleListener) {
         this.newBundleListener = newBundleListener;
     }
 
+    /** Sets the listener invoked when the user triggers New Rule from the explorer. */
     public void setNewRuleListener(Runnable newRuleListener) {
         this.newRuleListener = newRuleListener;
     }

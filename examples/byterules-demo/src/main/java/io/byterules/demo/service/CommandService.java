@@ -8,11 +8,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Demo service executing commands via {@link ProcessBuilder} so shell-blocking rules can be
+ * exercised interactively.
+ */
 public final class CommandService {
 
     private static final int MAX_OUTPUT_BYTES = 4096;
     private static final long TIMEOUT_SECONDS = 3L;
 
+    /** Executes the tokenized command line with a bounded timeout and captures the outcome. */
     public ServiceOutcome execute(String commandLine) {
         if (commandLine == null || commandLine.trim().isEmpty()) {
             return new ServiceOutcome(

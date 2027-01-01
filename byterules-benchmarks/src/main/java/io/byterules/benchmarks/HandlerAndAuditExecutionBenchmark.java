@@ -29,6 +29,9 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * JMH benchmark suite measuring standalone handler invocation and loopback UDP audit sink overhead.
+ */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -54,6 +57,7 @@ public class HandlerAndAuditExecutionBenchmark {
     private DatagramSocket drainSocket;
     private Thread drainThread;
 
+    /** Initializes the Janino handler, JEXL handler, and loopback UDP audit sink fixtures. */
     @Setup(Level.Trial)
     public void setUp() throws IOException {
         BootstrapBenchmarkSupport.installAndEnsureBootstrap();
@@ -110,6 +114,7 @@ public class HandlerAndAuditExecutionBenchmark {
         udpAuditSink.start();
     }
 
+    /** Stops the loopback UDP sink, drains the local receiver, and removes temporary bundle files. */
     @TearDown(Level.Trial)
     public void tearDown() {
         if (udpAuditSink != null) {
@@ -136,21 +141,25 @@ public class HandlerAndAuditExecutionBenchmark {
         tempBundleDir = null;
     }
 
+    /** Benchmarks a no-op pass-through Janino-compiled Java rule handler invocation. */
     @Benchmark
     public void janinoJavaPassThrough() throws Throwable {
         RuleDispatcher.onEnter(JAVA_PASS_KEY, BenchTarget.class, JAVA_PASS_SIG, receiver, callArgs);
     }
 
+    /** Benchmarks a Janino-compiled Java rule handler that emits one audit event. */
     @Benchmark
     public void janinoJavaAuditEmit() throws Throwable {
         RuleDispatcher.onEnter(JAVA_AUDIT_KEY, BenchTarget.class, JAVA_AUDIT_SIG, receiver, callArgs);
     }
 
+    /** Benchmarks a pass-through JEXL expression rule handler evaluation. */
     @Benchmark
     public void jexlExpressionPassThrough() throws Throwable {
         RuleDispatcher.onEnter(JEXL_PASS_KEY, BenchTarget.class, JEXL_PASS_SIG, receiver, callArgs);
     }
 
+    /** Benchmarks non-blocking enqueue and loopback UDP send through {@link UdpAuditSink}. */
     @Benchmark
     public void udpAuditSinkEnqueueAndLoopbackSend() {
         udpAuditSink.audit(preallocatedEvent);
@@ -222,7 +231,9 @@ public class HandlerAndAuditExecutionBenchmark {
         BootstrapBenchmarkSupport.writeUtf8(bundleDir.resolve("bundle.toml"), manifest);
     }
 
+    /** Fixture target class used when constructing synthetic {@link InvocationContext} instances. */
     public static final class BenchTarget {
+        /** Returns a deterministic value computed from {@code account} and {@code amount}. */
         public int compute(String account, int amount) {
             return account.length() + amount;
         }

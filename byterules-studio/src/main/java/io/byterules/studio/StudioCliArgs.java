@@ -14,8 +14,13 @@ import java.util.List;
  */
 public final class StudioCliArgs {
 
+    /** Default loopback UDP port listened to by Studio. */
     public static final int DEFAULT_UDP_PORT = 41234;
+
+    /** Minimum valid UDP port number. */
     public static final int MIN_UDP_PORT = 1;
+
+    /** Maximum valid UDP port number. */
     public static final int MAX_UDP_PORT = 65535;
 
     private final List<Path> bundlePaths;
@@ -37,6 +42,12 @@ public final class StudioCliArgs {
         this.errorMessage = errorMessage;
     }
 
+    /**
+     * Parses command-line arguments ({@code --bundles}, {@code --port}, {@code -h}/{@code --help}).
+     *
+     * @param args raw command-line arguments (may be {@code null})
+     * @return immutable parsed result containing either validated options or an error message
+     */
     public static StudioCliArgs parse(String[] args) {
         List<Path> bundlePaths = new ArrayList<>();
         int udpPort = DEFAULT_UDP_PORT;
@@ -162,6 +173,7 @@ public final class StudioCliArgs {
         }
     }
 
+    /** Returns the formatted CLI usage/help text. */
     public static String usageText() {
         return "Usage: java -jar byterules-studio.jar [options]\n"
                 + "Options:\n"
@@ -170,22 +182,27 @@ public final class StudioCliArgs {
                 + "  -h, --help                Show this help message\n";
     }
 
+    /** Returns the unmodifiable list of bundle paths passed via {@code --bundles}. */
     public List<Path> getBundlePaths() {
         return bundlePaths;
     }
 
+    /** Returns the configured or default loopback UDP port. */
     public int getUdpPort() {
         return udpPort;
     }
 
+    /** Returns {@code true} if {@code --port} was explicitly supplied on the command line. */
     public boolean isPortExplicit() {
         return portExplicit;
     }
 
+    /** Returns {@code true} if {@code -h} or {@code --help} was requested. */
     public boolean isHelpRequested() {
         return helpRequested;
     }
 
+    /** Returns the parse error message, or {@code null} if parsing succeeded. */
     public String getErrorMessage() {
         return errorMessage;
     }

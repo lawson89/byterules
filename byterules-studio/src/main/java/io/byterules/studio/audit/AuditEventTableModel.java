@@ -15,12 +15,19 @@ public final class AuditEventTableModel extends AbstractTableModel {
 
     private static final int DEFAULT_CAPACITY = 10000;
 
+    /** Column index for the event timestamp. */
     public static final int COL_TIME = 0;
+    /** Column index for the event action. */
     public static final int COL_ACTION = 1;
+    /** Column index for the emitting app/PID label. */
     public static final int COL_APP = 2;
+    /** Column index for the rule identifier. */
     public static final int COL_RULE = 3;
+    /** Column index for the user/principal label. */
     public static final int COL_USER = 4;
+    /** Column index for the intercepted method signature. */
     public static final int COL_SIGNATURE = 5;
+    /** Column index for the event message. */
     public static final int COL_MESSAGE = 6;
 
     private static final String[] COLUMN_NAMES = {
@@ -36,10 +43,16 @@ public final class AuditEventTableModel extends AbstractTableModel {
     private AuditEventFilter filter = AuditEventFilter.empty();
     private boolean paused;
 
+    /** Creates a table model with the default capacity of {@value #DEFAULT_CAPACITY} retained events. */
     public AuditEventTableModel() {
         this(DEFAULT_CAPACITY);
     }
 
+    /**
+     * Creates a table model with a bounded retention capacity.
+     *
+     * @param capacity maximum number of retained events (must be positive)
+     */
     public AuditEventTableModel(int capacity) {
         if (capacity <= 0) {
             throw new IllegalArgumentException("capacity must be positive, got: " + capacity);
@@ -49,6 +62,11 @@ public final class AuditEventTableModel extends AbstractTableModel {
         this.pauseBuffer = new ArrayDeque<>(Math.min(capacity, 256));
     }
 
+    /**
+     * Appends a batch of received events to the model (or to the pause buffer when paused).
+     *
+     * @param batch events to append (ignored when {@code null} or empty)
+     */
     public void appendBatch(List<ReceivedAuditEvent> batch) {
         if (batch == null || batch.isEmpty()) {
             return;
@@ -106,6 +124,11 @@ public final class AuditEventTableModel extends AbstractTableModel {
         }
     }
 
+    /**
+     * Pauses or resumes live table updates, flushing any buffered events when resuming.
+     *
+     * @param paused {@code true} to buffer incoming events without updating rows
+     */
     public void setPaused(boolean paused) {
         if (this.paused == paused) {
             return;
@@ -118,14 +141,21 @@ public final class AuditEventTableModel extends AbstractTableModel {
         }
     }
 
+    /** Returns {@code true} if live table updates are currently paused. */
     public boolean isPaused() {
         return paused;
     }
 
+    /** Returns the number of events currently held in the pause buffer. */
     public int getPausedBufferedCount() {
         return pauseBuffer.size();
     }
 
+    /**
+     * Applies a new filter and rebuilds the visible row list.
+     *
+     * @param newFilter filter criteria (a {@code null} value resets to {@link AuditEventFilter#empty()})
+     */
     public void setFilter(AuditEventFilter newFilter) {
         if (newFilter == null) {
             this.filter = AuditEventFilter.empty();
@@ -136,6 +166,7 @@ public final class AuditEventTableModel extends AbstractTableModel {
         fireTableDataChanged();
     }
 
+    /** Clears all retained, buffered, and filtered events and known app labels. */
     public void clear() {
         allEvents.clear();
         pauseBuffer.clear();
@@ -144,6 +175,7 @@ public final class AuditEventTableModel extends AbstractTableModel {
         fireTableDataChanged();
     }
 
+    /** Returns the filtered event at {@code row}, or {@code null} if out of bounds. */
     public ReceivedAuditEvent getEventAt(int row) {
         if (row < 0 || row >= filteredEvents.size()) {
             return null;
@@ -151,38 +183,46 @@ public final class AuditEventTableModel extends AbstractTableModel {
         return filteredEvents.get(row);
     }
 
+    /** Returns an unmodifiable snapshot of the currently visible filtered events. */
     public List<ReceivedAuditEvent> getFilteredEventsSnapshot() {
         return Collections.unmodifiableList(new ArrayList<>(filteredEvents));
     }
 
+    /** Returns the total number of retained events before filtering. */
     public int getTotalRetainedCount() {
         return allEvents.size();
     }
 
+    /** Returns an unmodifiable snapshot of all app display labels observed so far. */
     public Set<String> getKnownAppLabels() {
         return Collections.unmodifiableSet(new LinkedHashSet<>(knownAppLabels));
     }
 
+    /** {@inheritDoc} */
     @Override
     public int getRowCount() {
         return filteredEvents.size();
     }
 
+    /** {@inheritDoc} */
     @Override
     public int getColumnCount() {
         return COLUMN_NAMES.length;
     }
 
+    /** {@inheritDoc} */
     @Override
     public String getColumnName(int column) {
         return COLUMN_NAMES[column];
     }
 
+    /** {@inheritDoc} */
     @Override
     public Class<?> getColumnClass(int columnIndex) {
         return String.class;
     }
 
+    /** {@inheritDoc} */
     @Override
     public Object getValueAt(int rowIndex, int columnIndex) {
         ReceivedAuditEvent event = filteredEvents.get(rowIndex);

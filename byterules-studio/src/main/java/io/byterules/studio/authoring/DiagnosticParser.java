@@ -35,6 +35,13 @@ public final class DiagnosticParser {
     private DiagnosticParser() {
     }
 
+    /**
+     * Extracts structured {@link ValidationDiagnostic} entries from a throwable cause chain.
+     *
+     * @param error root throwable (may be {@code null})
+     * @param defaultManifestPath fallback manifest path when an error message omits a file location
+     * @return parsed diagnostics (empty when {@code error} is {@code null})
+     */
     public static List<ValidationDiagnostic> parseThrowable(Throwable error, Path defaultManifestPath) {
         if (error == null) {
             return Collections.emptyList();
@@ -57,6 +64,13 @@ public final class DiagnosticParser {
         return parse(combined.toString(), defaultManifestPath);
     }
 
+    /**
+     * Parses compiler, TOML, JEXL, and config validation error messages into structured diagnostics.
+     *
+     * @param errorMessage raw error text (may be {@code null} or blank)
+     * @param defaultManifestPath fallback manifest path when an error omits a file location
+     * @return list of parsed diagnostics
+     */
     public static List<ValidationDiagnostic> parse(String errorMessage, Path defaultManifestPath) {
         if (errorMessage == null || errorMessage.trim().isEmpty()) {
             return Collections.emptyList();

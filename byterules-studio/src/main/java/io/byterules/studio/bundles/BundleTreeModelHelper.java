@@ -19,6 +19,7 @@ public final class BundleTreeModelHelper {
     private BundleTreeModelHelper() {
     }
 
+    /** Returns {@code true} if the bundle metadata or error text matches {@code query}. */
     public static boolean matchesBundleHeader(BundleEntry entry, String query) {
         String normalized = normalizeQuery(query);
         if (normalized.isEmpty()) {
@@ -52,6 +53,7 @@ public final class BundleTreeModelHelper {
         return false;
     }
 
+    /** Returns {@code true} if the bundle header or any active/skipped rule matches {@code query}. */
     public static boolean matchesBundleFilter(BundleEntry entry, String query) {
         String normalized = normalizeQuery(query);
         if (normalized.isEmpty()) {
@@ -79,6 +81,7 @@ public final class BundleTreeModelHelper {
         return false;
     }
 
+    /** Returns {@code true} if a rule's ID, message, action, mode, or phase matches {@code query}. */
     public static boolean matchesRuleFilter(RuleDefinition rule, String query) {
         String normalized = normalizeQuery(query);
         if (normalized.isEmpty()) {
@@ -105,6 +108,7 @@ public final class BundleTreeModelHelper {
         return false;
     }
 
+    /** Formats a compact summary of active and skipped test rule counts for a bundle. */
     public static String formatRuleCountSummary(RuleBundle bundle) {
         if (bundle == null) {
             return "0 rules";
@@ -120,6 +124,7 @@ public final class BundleTreeModelHelper {
         return activeCount + " rules";
     }
 
+    /** Counts all rules skipped due to inactive test mode across the snapshot. */
     public static int countSkippedTestRules(BundleWorkspaceSnapshot snapshot) {
         if (snapshot == null) {
             return 0;
@@ -133,6 +138,7 @@ public final class BundleTreeModelHelper {
         return skipped;
     }
 
+    /** Formats the status-bar summary describing overall workspace validity and rule counts. */
     public static String formatWorkspaceStatusSummary(BundleWorkspaceSnapshot snapshot) {
         if (snapshot == null) {
             return "No bundles loaded";
@@ -171,6 +177,7 @@ public final class BundleTreeModelHelper {
         return "Validation failed";
     }
 
+    /** Aggregates parsed {@link ValidationDiagnostic} items from all invalid entries in {@code snapshot}. */
     public static List<ValidationDiagnostic> collectDiagnostics(BundleWorkspaceSnapshot snapshot) {
         List<ValidationDiagnostic> all = new ArrayList<>();
         if (snapshot == null) {

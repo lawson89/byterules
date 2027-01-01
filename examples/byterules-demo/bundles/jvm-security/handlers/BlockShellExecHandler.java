@@ -4,8 +4,12 @@ import io.byterules.bootstrap.helpers.ProcessHelpers;
 
 import java.util.List;
 
+/**
+ * Demo security handler blocking shell executable invocations via {@link ProcessHelpers}.
+ */
 public final class BlockShellExecHandler extends AbstractRuleHandler {
 
+    /** {@inheritDoc} */
     @Override
     public void onEnter(InvocationContext ctx) {
         List<String> command = ProcessHelpers.command(ctx.self(), ctx.args());

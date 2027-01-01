@@ -23,6 +23,10 @@ import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+/**
+ * Coordinates compilation, atomic {@link RuleRegistry} hot-swapping, delta class retransformation,
+ * rollback on failure, and {@link ByteRulesStatus} publication for active rule bundles.
+ */
 public final class DynamicRuleManager {
 
     private static final Logger LOGGER = Logger.getLogger(DynamicRuleManager.class.getName());
@@ -37,12 +41,26 @@ public final class DynamicRuleManager {
     private CompiledRuleSet activeRuleSet;
     private boolean shutDown = false;
 
+    /**
+     * Creates a rule manager for a single bundle path using default compiler and system test-mode
+     * settings.
+     *
+     * @param instrumentation JVM {@link Instrumentation} instance
+     * @param bundlePath bundle directory or manifest path
+     */
     public DynamicRuleManager(Instrumentation instrumentation, Path bundlePath) {
         this(
                 instrumentation,
                 Collections.singletonList(Objects.requireNonNull(bundlePath, "bundlePath must not be null")));
     }
 
+    /**
+     * Creates a rule manager for one or more bundle paths using default compiler and system
+     * test-mode settings.
+     *
+     * @param instrumentation JVM {@link Instrumentation} instance
+     * @param bundlePaths bundle directories or manifest paths
+     */
     public DynamicRuleManager(Instrumentation instrumentation, List<Path> bundlePaths) {
         this(
                 instrumentation,
@@ -52,6 +70,15 @@ public final class DynamicRuleManager {
                 DynamicRuleManager.class.getClassLoader());
     }
 
+    /**
+     * Creates a rule manager with explicit compiler, test-mode flag, and handler parent classloader.
+     *
+     * @param instrumentation JVM {@link Instrumentation} instance
+     * @param compiler rule set compiler
+     * @param bundlePaths bundle directories or manifest paths
+     * @param testModeEnabled whether {@link io.byterules.agent.config.RuleMode#TEST} rules are enabled
+     * @param handlerParentClassLoader parent classloader for compiled Java handlers (defaults to this class's loader)
+     */
     public DynamicRuleManager(
             Instrumentation instrumentation,
             RuleSetCompiler compiler,
@@ -69,6 +96,14 @@ public final class DynamicRuleManager {
         }
     }
 
+    /**
+     * Compiles the configured bundles and atomically installs the new {@link RuleRegistry}.
+     *
+     * <p>Skips class retransformation for logic-only updates. On compilation or retransformation
+     * failure, retains the previous rule set and publishes the error in {@link ByteRulesStatus}.
+     *
+     * @return the outcome of the reload attempt
+     */
     public ReloadResult reload() {
         synchronized (lifecycleLock) {
             if (this.shutDown) {
@@ -152,6 +187,13 @@ public final class DynamicRuleManager {
         return ReloadResult.failure(currentBundleCount, currentRuleCount, errorMessage);
     }
 
+    /**
+     * Atomically replaces the configured bundle paths and triggers a {@link #reload()}, restoring
+     * the previous bundle paths if the reload fails.
+     *
+     * @param newBundlePaths replacement bundle directories or manifest paths
+     * @return the outcome of the reload attempt
+     */
     public ReloadResult updateBundlePaths(List<Path> newBundlePaths) {
         List<Path> normalized = RuleFiles.normalizeBundlePaths(newBundlePaths);
         synchronized (lifecycleLock) {
@@ -173,6 +215,7 @@ public final class DynamicRuleManager {
         }
     }
 
+    /** Clears the active registry, resets {@link ByteRulesStatus}, and removes installed instrumentation. */
     public void shutdown() {
         synchronized (lifecycleLock) {
             if (this.shutDown) {
@@ -186,6 +229,7 @@ public final class DynamicRuleManager {
         }
     }
 
+    /** Returns {@code true} if {@link #shutdown()} has been called on this manager. */
     public boolean isShutDown() {
         synchronized (lifecycleLock) {
             return this.shutDown;
@@ -232,10 +276,12 @@ public final class DynamicRuleManager {
         return Collections.unmodifiableList(statuses);
     }
 
+    /** Returns the currently configured unmodifiable list of normalized bundle paths. */
     public List<Path> getBundlePaths() {
         return bundlePaths;
     }
 
+    /** Returns the cumulative number of class retransformations executed by this manager. */
     public long getRetransformationCount() {
         return instrumentationEngine.getRetransformationCount();
     }

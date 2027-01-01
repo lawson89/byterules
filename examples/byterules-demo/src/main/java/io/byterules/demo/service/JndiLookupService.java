@@ -3,10 +3,14 @@ package io.byterules.demo.service;
 import javax.naming.InitialContext;
 import javax.naming.NamingException;
 
+/**
+ * Demo service performing simulated JNDI lookups to exercise JNDI-blocking security rules.
+ */
 public final class JndiLookupService {
 
     private final DemoInitialContext context;
 
+    /** Creates a {@link JndiLookupService}. */
     public JndiLookupService() {
         try {
             this.context = new DemoInitialContext();
@@ -15,6 +19,7 @@ public final class JndiLookupService {
         }
     }
 
+    /** Performs a simulated JNDI lookup for {@code name} and returns the outcome. */
     public ServiceOutcome lookup(String name) {
         if (name == null || name.trim().isEmpty()) {
             return new ServiceOutcome(

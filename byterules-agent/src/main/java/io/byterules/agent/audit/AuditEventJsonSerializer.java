@@ -13,8 +13,13 @@ import java.util.function.Supplier;
  */
 public final class AuditEventJsonSerializer {
 
+    /** Envelope schema version emitted in serialized JSON objects. */
     public static final int SCHEMA_VERSION = 1;
+
+    /** Default maximum serialized UTF-8 datagram size in bytes. */
     public static final int DEFAULT_MAX_BYTES = 8192;
+
+    /** Minimum supported maximum datagram size in bytes. */
     public static final int MIN_MAX_BYTES = 256;
 
     private static final String ELLIPSIS = "...";
@@ -23,10 +28,34 @@ public final class AuditEventJsonSerializer {
     private AuditEventJsonSerializer() {
     }
 
+    /**
+     * Serializes an {@link AuditEvent} into a compact UTF-8 JSON payload bounded by
+     * {@link #DEFAULT_MAX_BYTES}.
+     *
+     * @param event the event to serialize
+     * @param pid the emitting process ID (may be {@code null})
+     * @param appName the emitting application name (may be {@code null})
+     * @return the compact UTF-8 JSON bytes
+     */
     public static byte[] serialize(AuditEvent event, Long pid, String appName) {
         return serialize(event, pid, appName, DEFAULT_MAX_BYTES);
     }
 
+    /**
+     * Serializes an {@link AuditEvent} into a compact UTF-8 JSON payload bounded by {@code maxBytes}.
+     *
+     * <p>When the full JSON exceeds {@code maxBytes}, sets {@code truncated=true} and progressively
+     * truncates {@code message}, {@code signature}, {@code user}, and {@code appName} without
+     * splitting UTF-16 surrogate pairs or JSON escape sequences.
+     *
+     * @param event the event to serialize
+     * @param pid the emitting process ID (may be {@code null})
+     * @param appName the emitting application name (may be {@code null})
+     * @param maxBytes maximum allowed UTF-8 payload size (must be at least {@link #MIN_MAX_BYTES})
+     * @return the compact UTF-8 JSON bytes
+     * @throws IllegalArgumentException if {@code event} is {@code null} or {@code maxBytes} is below
+     *     {@link #MIN_MAX_BYTES}
+     */
     public static byte[] serialize(AuditEvent event, Long pid, String appName, int maxBytes) {
         if (event == null) {
             throw new IllegalArgumentException("AuditEvent must not be null");

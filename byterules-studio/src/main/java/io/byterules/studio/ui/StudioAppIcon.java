@@ -18,12 +18,19 @@ import java.util.List;
 public final class StudioAppIcon {
 
     static final String RESOURCE_PATH = "io/byterules/studio/icons/app-icon.svg";
+    /** Edge size in pixels for the rasterized application dock icon. */
     public static final int DOCK_ICON_SIZE = 512;
     private static final int[] WINDOW_ICON_SIZES = {16, 32, 64, 128, 256, 512};
 
     private StudioAppIcon() {
     }
 
+    /**
+     * Rasterizes the studio SVG app icon into a square ARGB {@link BufferedImage}.
+     *
+     * @param size width and height in pixels (must be positive)
+     * @return the rendered icon image
+     */
     public static BufferedImage loadIcon(int size) {
         if (size <= 0) {
             throw new IllegalArgumentException("Icon size must be positive: " + size);
@@ -42,6 +49,7 @@ public final class StudioAppIcon {
         return image;
     }
 
+    /** Returns an unmodifiable list of rasterized window icons at standard desktop sizes. */
     public static List<Image> loadWindowIcons() {
         List<Image> icons = new ArrayList<Image>(WINDOW_ICON_SIZES.length);
         for (int size : WINDOW_ICON_SIZES) {
@@ -50,10 +58,17 @@ public final class StudioAppIcon {
         return Collections.unmodifiableList(icons);
     }
 
+    /** Returns the dock icon rasterized at {@link #DOCK_ICON_SIZE} pixels. */
     public static Image loadDockIcon() {
         return loadIcon(DOCK_ICON_SIZE);
     }
 
+    /**
+     * Loads the vector SVG icon for display in the About dialog.
+     *
+     * @param size icon width and height in pixels (must be positive)
+     * @return the SVG {@link Icon}
+     */
     public static Icon loadAboutIcon(int size) {
         if (size <= 0) {
             throw new IllegalArgumentException("Icon size must be positive: " + size);

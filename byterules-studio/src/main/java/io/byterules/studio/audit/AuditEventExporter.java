@@ -19,6 +19,13 @@ public final class AuditEventExporter {
     private AuditEventExporter() {
     }
 
+    /**
+     * Writes {@code events} as UTF-8 RFC 4180 CSV to {@code outputFile}.
+     *
+     * @param events events to export
+     * @param outputFile destination file path
+     * @throws IOException if writing fails
+     */
     public static void exportCsv(List<ReceivedAuditEvent> events, Path outputFile) throws IOException {
         Objects.requireNonNull(events, "events must not be null");
         Objects.requireNonNull(outputFile, "outputFile must not be null");
@@ -27,6 +34,12 @@ public final class AuditEventExporter {
         }
     }
 
+    /**
+     * Formats {@code events} as RFC 4180 CSV with a header row.
+     *
+     * @param events events to format
+     * @return the formatted CSV string
+     */
     public static String formatCsv(List<ReceivedAuditEvent> events) {
         Objects.requireNonNull(events, "events must not be null");
         StringBuilder sb = new StringBuilder(256);
@@ -64,6 +77,13 @@ public final class AuditEventExporter {
         return sb.toString();
     }
 
+    /**
+     * Writes {@code events} as UTF-8 JSON Lines (JSONL) to {@code outputFile}.
+     *
+     * @param events events to export
+     * @param outputFile destination file path
+     * @throws IOException if writing fails
+     */
     public static void exportJsonl(List<ReceivedAuditEvent> events, Path outputFile) throws IOException {
         Objects.requireNonNull(events, "events must not be null");
         Objects.requireNonNull(outputFile, "outputFile must not be null");
@@ -72,6 +92,12 @@ public final class AuditEventExporter {
         }
     }
 
+    /**
+     * Formats {@code events} as newline-delimited compact JSON objects.
+     *
+     * @param events events to format
+     * @return the formatted JSONL string
+     */
     public static String formatJsonl(List<ReceivedAuditEvent> events) {
         Objects.requireNonNull(events, "events must not be null");
         StringBuilder sb = new StringBuilder(256);

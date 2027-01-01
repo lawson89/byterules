@@ -5,10 +5,12 @@ package io.byterules.studio.audit;
  */
 public class AuditParseException extends RuntimeException {
 
+    /** Creates an exception with the given detail message. */
     public AuditParseException(String message) {
         super(message);
     }
 
+    /** Creates an exception with the given detail message and cause. */
     public AuditParseException(String message, Throwable cause) {
         super(message, cause);
     }

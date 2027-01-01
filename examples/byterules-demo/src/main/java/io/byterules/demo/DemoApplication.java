@@ -12,6 +12,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.concurrent.CountDownLatch;
 
+/**
+ * Main entrypoint for the ByteRules interactive demo web application.
+ */
 public final class DemoApplication {
 
     private static final int DEFAULT_PORT = 8080;
@@ -19,6 +22,13 @@ public final class DemoApplication {
     private DemoApplication() {
     }
 
+    /**
+     * Starts the loopback demo HTTP server and registers the {@link AuditLogBuffer} sink with
+     * {@link RuleDispatcher}.
+     *
+     * @param args optional CLI arguments (port, bundles directory)
+     * @throws Exception if server initialization fails
+     */
     public static void main(String[] args) throws Exception {
         int port = parsePort(args);
         Path bundlesDir = resolveBundlesDir(args);
