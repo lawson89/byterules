@@ -369,7 +369,7 @@ ctx.setReturnValue(false);
 For complex logic, collection manipulation, or full Java library access, extend `io.byterules.bootstrap.AbstractRuleHandler` (or implement `RuleHandler`) in a `.java` file under `handlers/`.
 
 - **Java 8 Compatibility:** Handlers are compiled in-memory at load time by Janino—write standard Java 8 syntax (avoid Java 10+ `var`, switch expressions, or records inside handler files).
-- **Multi-File Bundle Compilation:** All `.java` files within a bundle (e.g., `handlers/` and sibling helper classes) are compiled together into a single disposable `ClassLoader` per bundle reload, so handlers can import and share bundle-local helper classes while remaining hot-reload GC-able.
+- **Multi-File Bundle Compilation:** All `.java` files within a bundle (e.g., `handlers/` and sibling helper classes) are compiled together into a single disposable `ClassLoader` per bundle reload, so handlers can import and share bundle-local helper classes while remaining hot-reload GC-able. See [`docs/classloading.md`](docs/classloading.md) for how `BundleClassLoader` isolation interacts with Spring Boot executable fat JARs (`LaunchedClassLoader`), multi-WAR Tomcat, parent-first vs. child-first classloaders, and hot-reload GC safety.
 - **`AbstractRuleHandler` Helpers:** Extend `AbstractRuleHandler` for concise `argOrNull(ctx, i)`, `argString(ctx, i)`, `argMap(ctx, i)`, `argList(ctx, i)`, `argAs(ctx, i, type)`, `argLong(ctx, i, def)`, `argDouble(ctx, i, def)`, `returnString(ctx)`, `returnMap(ctx)`, `returnList(ctx)`, `returnValueAs(ctx, type)`, `enforce(ctx, msg)`, and `audit(ctx, msg)` helpers. No constructor is required—`RuleDispatcher` automatically binds `RuleMetadata` onto `ctx.rule()`.
 - **Cast-Free Common Helpers vs. Generic Helpers (Janino):** Prefer `argString`, `argMap`, `argList`, `returnString`, `returnMap`, and `returnList` to avoid casts for common types. Janino does not infer generic return types from method parameters, so explicit casts are only needed for custom types with `returnValueAs` or `argAs`, such as `(MyType) returnValueAs(ctx, MyType.class)` or `(MyType) argAs(ctx, 0, MyType.class)`.
 - **Action-Aware Enforcement:** Prefer `enforce(ctx, "custom message")` / `ctx.enforce(...)` over throwing exceptions directly. `ctx.enforce(...)` automatically emits an `AuditEvent` and throws `RuleBlockedException` when `action = "BLOCK"`, or logs an audit event without blocking when `action = "AUDIT"` or `"INJECT"`.
@@ -596,6 +596,7 @@ For interactive exploration, diagnostics, and dry-run testing, open your bundle 
 ## Community & Documentation
 
 - [`docs/rule-lifecycle.md`](docs/rule-lifecycle.md) — End-to-end rule lifecycle diagram and runtime architecture deep dive
+- [`docs/classloading.md`](docs/classloading.md) — Java rule handler classloading guide (Spring Boot fat JARs, multi-WAR Tomcat, child-first loaders, and hot-reload GC safety)
 - [`CHANGELOG.md`](CHANGELOG.md) — Release history and notable changes
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — Development setup, conventions, and PR checklist
 - [`SECURITY.md`](SECURITY.md) — Security model and vulnerability reporting

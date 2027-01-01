@@ -60,7 +60,7 @@ flowchart TD
 2. Calls `RuleFiles.extractEmbeddedBootstrapJar(ByteRulesAgent.class)` (`byterules-agent/src/main/java/io/byterules/agent/config/RuleFiles.java:50-64`) to copy the embedded `/META-INF/byterules-bootstrap.jar` resource (`RuleFiles.EMBEDDED_BOOTSTRAP_JAR_RESOURCE`) to a temporary JAR marked `deleteOnExit()`.
 3. Appends the JAR via `Instrumentation.appendToBootstrapClassLoaderSearch(new JarFile(...))`.
 
-Because `byterules-bootstrap` lives on the Bootstrap ClassLoader on Java 9+, it has zero third-party dependencies and only references `java.base` types (no direct `java.sql.*` imports).
+Because `byterules-bootstrap` lives on the Bootstrap ClassLoader on Java 9+, it has zero third-party dependencies and only references `java.base` types (no direct `java.sql.*` imports). See [`classloading.md`](classloading.md) for the complete 3-tier classloader topology, Spring Boot / multi-WAR Tomcat behavior, and parent-first vs. child-first delegation details.
 
 ### Ordered Bundle Discovery & Containment
 `AgentConfig.parse(...)` splits `bundles` on `File.pathSeparator` via `RuleFiles.splitPathTokens(...)` before passing the resulting `List<Path>` to `BundleLoader.loadBundles(List<Path> paths, boolean testModeEnabled)` (`byterules-agent/src/main/java/io/byterules/agent/config/BundleLoader.java:127-189`), which normalizes each path and resolves entries in order:
@@ -88,7 +88,7 @@ Before compilation (`BundleLoader.java:242-252`, `RuleSetCompiler.java:62-101`):
 
 - **Janino `.java` handlers (`JavaFileRuleCompiler.compileBundle`)**:
   - Compiles all active `.java` files in a bundle together in memory so handlers can share sibling helper classes within the bundle.
-  - Loads the compiled bytecode into a disposable per-bundle, per-reload `BundleClassLoader` (eligible for garbage collection once a reload replaces the registry).
+  - Loads the compiled bytecode into a disposable per-bundle, per-reload `BundleClassLoader` (eligible for garbage collection once a reload replaces the registry). See [`classloading.md`](classloading.md) for `BundleClassLoader` isolation, compile-time vs. runtime visibility, and memory-safety patterns for `RuleContext.global()`.
   - Instantiates the handler via its no-arg constructor and wraps it in `PhaseAwareRuleHandler`, binding `RuleMetadata` and restricting `onEnter`/`onExit` calls to the rule's configured `RuleWhen`.
 - **Restricted JEXL 3 expressions & scripts (`JexlEngineFactory`, `JexlRuleHandler.compile`)**:
   - Builds a restricted Apache Commons JEXL 3 engine using `JexlPermissions.RESTRICTED` plus `io.byterules.bootstrap.*`, `io.byterules.bootstrap.helpers.*`, and any bundle-scoped `jexl_allow` patterns.
