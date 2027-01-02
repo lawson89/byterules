@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -166,25 +167,25 @@ class BundleLoaderTest {
                 standalone.resolve("bundle.toml"));
 
         // Load from parent directory + direct manifest path
-        BundleSet set = loader.loadBundles(Arrays.asList(root, standaloneManifest), false);
-        assertEquals(3, set.size());
-        assertEquals("io.byterules.a", set.getBundles().get(0).getMetadata().getId());
-        assertTrue(set.getBundles().get(0).getMetadata().isEnabled());
-        assertEquals(1, set.getBundles().get(0).getRules().size());
+        List<RuleBundle> bundles = loader.loadBundles(Arrays.asList(root, standaloneManifest), false);
+        assertEquals(3, bundles.size());
+        assertEquals("io.byterules.a", bundles.get(0).getMetadata().getId());
+        assertTrue(bundles.get(0).getMetadata().isEnabled());
+        assertEquals(1, bundles.get(0).getRules().size());
         assertEquals(
                 "io.byterules.a:shared-rule-id",
-                set.getBundles().get(0).getRules().get(0).getQualifiedId());
-        assertEquals("io.byterules.b", set.getBundles().get(1).getMetadata().getId());
-        assertFalse(set.getBundles().get(1).getMetadata().isEnabled());
-        assertEquals("io.byterules.standalone", set.getBundles().get(2).getMetadata().getId());
-        assertTrue(set.getBundles().get(2).getMetadata().isEnabled());
-        assertEquals(1, set.getBundles().get(2).getRules().size());
+                bundles.get(0).getRules().get(0).getQualifiedId());
+        assertEquals("io.byterules.b", bundles.get(1).getMetadata().getId());
+        assertFalse(bundles.get(1).getMetadata().isEnabled());
+        assertEquals("io.byterules.standalone", bundles.get(2).getMetadata().getId());
+        assertTrue(bundles.get(2).getMetadata().isEnabled());
+        assertEquals(1, bundles.get(2).getRules().size());
         assertEquals(
                 "io.byterules.standalone:shared-rule-id",
-                set.getBundles().get(2).getRules().get(0).getQualifiedId());
+                bundles.get(2).getRules().get(0).getQualifiedId());
 
         // Single bundle directory
-        BundleSet single = loader.loadBundles(Collections.singletonList(aBundle), false);
+        List<RuleBundle> single = loader.loadBundles(Collections.singletonList(aBundle), false);
         assertEquals(1, single.size());
     }
 

@@ -438,7 +438,7 @@ class DynamicRuleManagerTest {
     }
 
     @Test
-    void reloadAndUpdateAfterShutdownFailWithoutReactivating(@TempDir Path tempDir) throws Exception {
+    void reloadAfterShutdownFailsWithoutReactivating(@TempDir Path tempDir) throws Exception {
         TestResources.copyTo(
                 "fixtures/runtime/hotreload/AlphaHandlerV1.java",
                 tempDir.resolve("handlers").resolve("AlphaHandler.java"));
@@ -460,36 +460,6 @@ class DynamicRuleManagerTest {
         assertTrue(afterShutdownReload.getErrorMessage().contains("shut down"));
         assertFalse(ByteRulesStatus.isActive());
         assertTrue(RuleDispatcher.getRegistry().isEmpty());
-
-        ReloadResult afterShutdownUpdate = localManager.updateBundlePaths(Collections.singletonList(tempDir));
-        assertFalse(afterShutdownUpdate.isSuccess());
-        assertTrue(afterShutdownUpdate.getErrorMessage().contains("shut down"));
-        assertFalse(ByteRulesStatus.isActive());
-        assertTrue(RuleDispatcher.getRegistry().isEmpty());
-    }
-
-    @Test
-    void failedUpdateBundlePathsRestoresPreviousBundlePaths(@TempDir Path tempDir) throws Exception {
-        Path validDir = tempDir.resolve("valid-bundle");
-        TestResources.copyTo(
-                "fixtures/runtime/hotreload/AlphaHandlerV1.java",
-                validDir.resolve("handlers").resolve("AlphaHandler.java"));
-        TestResources.copyTo(
-                "fixtures/runtime/hotreload/bundle-v1.toml",
-                validDir.resolve("bundle.toml"));
-
-        Path brokenDir = tempDir.resolve("broken-bundle");
-        Files.createDirectories(brokenDir);
-        Files.write(brokenDir.resolve("bundle.toml"), "[bundle\nbroken = ".getBytes(StandardCharsets.UTF_8));
-
-        manager = new DynamicRuleManager(instrumentation, validDir);
-        assertTrue(manager.reload().isSuccess());
-        List<Path> originalPaths = manager.getBundlePaths();
-
-        ReloadResult failedUpdate = manager.updateBundlePaths(Collections.singletonList(brokenDir));
-        assertFalse(failedUpdate.isSuccess());
-        assertEquals(originalPaths, manager.getBundlePaths());
-        assertTrue(manager.reload().isSuccess());
     }
 
     @Test
@@ -501,12 +471,6 @@ class DynamicRuleManagerTest {
         TestResources.copyTo(
                 "fixtures/runtime/hotreload/bundle-v1.toml",
                 bundleA.resolve("bundle.toml"));
-
-        Path bundleB = tempDir.resolve("bundle-b");
-        Files.createDirectories(bundleB);
-        TestResources.copyTo(
-                "fixtures/runtime/hotreload/bundle-beta-only.toml",
-                bundleB.resolve("bundle.toml"));
 
         AtomicReference<Throwable> injectedError = new AtomicReference<>();
         Instrumentation failingInst = (Instrumentation) Proxy.newProxyInstance(
@@ -532,17 +496,18 @@ class DynamicRuleManagerTest {
         manager = new DynamicRuleManager(failingInst, bundleA);
         assertTrue(manager.reload().isSuccess());
         io.byterules.bootstrap.RuleRegistry registryBefore = RuleDispatcher.getRegistry();
-        List<Path> pathsBefore = manager.getBundlePaths();
+
+        TestResources.copyTo(
+                "fixtures/runtime/hotreload/bundle-beta-only.toml",
+                bundleA.resolve("bundle.toml"));
 
         injectedError.set(new LinkageError("simulated verify failure"));
-        ReloadResult failedLinkage = manager.updateBundlePaths(Collections.singletonList(bundleB));
+        ReloadResult failedLinkage = manager.reload();
         assertFalse(failedLinkage.isSuccess());
-        assertEquals(pathsBefore, manager.getBundlePaths());
         assertEquals(registryBefore, RuleDispatcher.getRegistry());
 
         injectedError.set(new InternalError("simulated vm error"));
-        assertThrows(InternalError.class, () -> manager.updateBundlePaths(Collections.singletonList(bundleB)));
-        assertEquals(pathsBefore, manager.getBundlePaths());
+        assertThrows(InternalError.class, () -> manager.reload());
         assertEquals(registryBefore, RuleDispatcher.getRegistry());
     }
 

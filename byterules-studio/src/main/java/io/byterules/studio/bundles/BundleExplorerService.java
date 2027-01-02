@@ -4,7 +4,6 @@ import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleCompilationException;
 import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
-import io.byterules.agent.config.BundleSet;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleBundle;
@@ -192,8 +191,8 @@ public final class BundleExplorerService {
         RuleBundle loadedBundle = null;
         try {
             loadedBundle = bundleLoader.loadBundle(targetPath, testModeEnabled);
-            CompiledRuleSet compiled = ruleSetCompiler.compile(
-                    new BundleSet(Collections.singletonList(loadedBundle)),
+            CompiledRuleSet compiled = ruleSetCompiler.compileBundles(
+                    Collections.singletonList(loadedBundle),
                     null,
                     testModeEnabled);
             return new BundleEntry(

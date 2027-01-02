@@ -2,7 +2,6 @@ package io.byterules.agent.compiler;
 
 import io.byterules.agent.config.BundleLoader;
 import io.byterules.agent.config.BundleMetadata;
-import io.byterules.agent.config.BundleSet;
 import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleDefinition;
@@ -75,27 +74,27 @@ public final class RuleSetCompiler {
      * @return the compiled rule set
      */
     public CompiledRuleSet compile(List<Path> bundlePaths, ClassLoader parentClassLoader, boolean testModeEnabled) {
-        BundleSet bundleSet = bundleLoader.loadBundles(bundlePaths, testModeEnabled);
-        return compile(bundleSet, parentClassLoader, testModeEnabled);
+        List<RuleBundle> bundles = bundleLoader.loadBundles(bundlePaths, testModeEnabled);
+        return compileBundles(bundles, parentClassLoader, testModeEnabled);
     }
 
     /**
-     * Compiles an already loaded {@link BundleSet}.
+     * Compiles an already loaded list of {@link RuleBundle} instances.
      *
-     * @param bundleSet loaded bundle set to compile
+     * @param bundles loaded bundles to compile
      * @param parentClassLoader parent classloader for compiled Java handlers
      * @param testModeEnabled whether {@link RuleMode#TEST} rules should be compiled
      * @return the compiled rule set
      */
-    public CompiledRuleSet compile(BundleSet bundleSet, ClassLoader parentClassLoader, boolean testModeEnabled) {
-        if (bundleSet == null) {
-            throw new RuleCompilationException("BundleSet must not be null");
+    public CompiledRuleSet compileBundles(List<RuleBundle> bundles, ClassLoader parentClassLoader, boolean testModeEnabled) {
+        if (bundles == null) {
+            throw new RuleCompilationException("bundles must not be null");
         }
 
         List<BundleMetadata> activeBundles = new ArrayList<>();
         List<CompiledRule> compiledRules = new ArrayList<>();
 
-        for (RuleBundle bundle : bundleSet.getBundles()) {
+        for (RuleBundle bundle : bundles) {
             BundleMetadata metadata = bundle.getMetadata();
             if (!metadata.isEnabled()) {
                 continue;

@@ -33,7 +33,7 @@ public final class DynamicRuleManager {
 
     private final RuleSetCompiler compiler;
     private final ByteBuddyInstrumentationEngine instrumentationEngine;
-    private volatile List<Path> bundlePaths;
+    private final List<Path> bundlePaths;
     private final boolean testModeEnabled;
     private final ClassLoader handlerParentClassLoader;
     private final Object lifecycleLock = new Object();
@@ -185,34 +185,6 @@ public final class DynamicRuleManager {
         }
         publishStatus(this.activeRuleSet, false, errorMessage);
         return ReloadResult.failure(currentBundleCount, currentRuleCount, errorMessage);
-    }
-
-    /**
-     * Atomically replaces the configured bundle paths and triggers a {@link #reload()}, restoring
-     * the previous bundle paths if the reload fails.
-     *
-     * @param newBundlePaths replacement bundle directories or manifest paths
-     * @return the outcome of the reload attempt
-     */
-    public ReloadResult updateBundlePaths(List<Path> newBundlePaths) {
-        List<Path> normalized = RuleFiles.normalizeBundlePaths(newBundlePaths);
-        synchronized (lifecycleLock) {
-            if (this.shutDown) {
-                return ReloadResult.failure(0, 0, "DynamicRuleManager is shut down");
-            }
-            List<Path> previousBundlePaths = this.bundlePaths;
-            this.bundlePaths = normalized;
-            boolean succeeded = false;
-            try {
-                ReloadResult result = reload();
-                succeeded = result.isSuccess();
-                return result;
-            } finally {
-                if (!succeeded) {
-                    this.bundlePaths = previousBundlePaths;
-                }
-            }
-        }
     }
 
     /** Clears the active registry, resets {@link ByteRulesStatus}, and removes installed instrumentation. */

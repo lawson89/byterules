@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -27,39 +26,24 @@ public final class AgentConfig {
 
     private final List<Path> bundlePaths;
     private final ReloadPolicy reloadPolicy;
-    private final boolean reloadPolicyExplicit;
     private final long pollMillis;
-    private final boolean pollMillisExplicit;
     private final int auditUdpPort;
-    private final boolean auditUdpPortExplicit;
     private final String auditAppName;
-    private final boolean auditAppNameExplicit;
     private final AuditStderrMode auditStderrMode;
-    private final boolean auditStderrModeExplicit;
 
     private AgentConfig(
             List<Path> bundlePaths,
             ReloadPolicy reloadPolicy,
-            boolean reloadPolicyExplicit,
             long pollMillis,
-            boolean pollMillisExplicit,
             int auditUdpPort,
-            boolean auditUdpPortExplicit,
             String auditAppName,
-            boolean auditAppNameExplicit,
-            AuditStderrMode auditStderrMode,
-            boolean auditStderrModeExplicit) {
+            AuditStderrMode auditStderrMode) {
         this.bundlePaths = Collections.unmodifiableList(new ArrayList<>(bundlePaths));
         this.reloadPolicy = reloadPolicy;
-        this.reloadPolicyExplicit = reloadPolicyExplicit;
         this.pollMillis = pollMillis;
-        this.pollMillisExplicit = pollMillisExplicit;
         this.auditUdpPort = auditUdpPort;
-        this.auditUdpPortExplicit = auditUdpPortExplicit;
         this.auditAppName = auditAppName;
-        this.auditAppNameExplicit = auditAppNameExplicit;
         this.auditStderrMode = auditStderrMode;
-        this.auditStderrModeExplicit = auditStderrModeExplicit;
     }
 
     /**
@@ -76,15 +60,10 @@ public final class AgentConfig {
     public static AgentConfig parse(String agentArgs) {
         List<String> rawBundlePaths = new ArrayList<>();
         ReloadPolicy reloadPolicy = ReloadPolicy.WATCH;
-        boolean reloadPolicyExplicit = false;
         long pollMs = ReloadTriggerWatcher.DEFAULT_POLL_MS;
-        boolean pollMillisExplicit = false;
         int auditUdpPort = NO_AUDIT_UDP_PORT;
-        boolean auditUdpPortExplicit = false;
         String auditAppName = null;
-        boolean auditAppNameExplicit = false;
         AuditStderrMode auditStderrMode = AuditStderrMode.ASYNC;
-        boolean auditStderrModeExplicit = false;
 
         if (agentArgs != null && !agentArgs.trim().isEmpty()) {
             String trimmed = agentArgs.trim();
@@ -110,7 +89,6 @@ public final class AgentConfig {
                             break;
                         case "reload":
                             reloadPolicy = ReloadPolicy.parse(value);
-                            reloadPolicyExplicit = true;
                             break;
                         case "pollMs":
                             try {
@@ -123,22 +101,18 @@ public final class AgentConfig {
                                 throw new IllegalArgumentException(
                                         "pollMs must be positive, got: " + pollMs);
                             }
-                            pollMillisExplicit = true;
                             break;
                         case "auditUdpPort":
                             auditUdpPort = parseAuditUdpPort(value);
-                            auditUdpPortExplicit = true;
                             break;
                         case "auditAppName":
                             if (value.isEmpty()) {
                                 throw new IllegalArgumentException("auditAppName must not be blank");
                             }
                             auditAppName = value;
-                            auditAppNameExplicit = true;
                             break;
                         case "auditStderr":
                             auditStderrMode = AuditStderrMode.parse(value);
-                            auditStderrModeExplicit = true;
                             break;
                         default:
                             throw new IllegalArgumentException("Unknown agent argument key '" + key + "'");
@@ -167,15 +141,10 @@ public final class AgentConfig {
         return new AgentConfig(
                 new ArrayList<>(resolved),
                 reloadPolicy,
-                reloadPolicyExplicit,
                 pollMs,
-                pollMillisExplicit,
                 auditUdpPort,
-                auditUdpPortExplicit,
                 auditAppName,
-                auditAppNameExplicit,
-                auditStderrMode,
-                auditStderrModeExplicit);
+                auditStderrMode);
     }
 
     private static int parseAuditUdpPort(String rawValue) {
@@ -199,59 +168,6 @@ public final class AgentConfig {
                     "auditUdpPort must be between 1 and 65535, got: " + parsed);
         }
         return parsed;
-    }
-
-    boolean isPolicyChangeAttemptedFrom(AgentConfig current) {
-        return reloadPolicyExplicit && reloadPolicy != current.reloadPolicy;
-    }
-
-    boolean isPollMillisChangeAttemptedFrom(AgentConfig current) {
-        return pollMillisExplicit && pollMillis != current.pollMillis;
-    }
-
-    boolean isAuditUdpChangeAttemptedFrom(AgentConfig current) {
-        boolean portChanged = auditUdpPortExplicit && auditUdpPort != current.auditUdpPort;
-        boolean appChanged = auditAppNameExplicit && !Objects.equals(auditAppName, current.auditAppName);
-        return portChanged || appChanged;
-    }
-
-    boolean isAuditStderrChangeAttemptedFrom(AgentConfig current) {
-        return auditStderrModeExplicit && auditStderrMode != current.auditStderrMode;
-    }
-
-    AgentConfig resolveAgainst(AgentConfig current) {
-        ReloadPolicy resolvedPolicy = current.reloadPolicy;
-        if (reloadPolicyExplicit) {
-            resolvedPolicy = reloadPolicy;
-        }
-        long resolvedPollMillis = current.pollMillis;
-        if (pollMillisExplicit) {
-            resolvedPollMillis = pollMillis;
-        }
-        int resolvedAuditUdpPort = current.auditUdpPort;
-        if (auditUdpPortExplicit) {
-            resolvedAuditUdpPort = auditUdpPort;
-        }
-        String resolvedAuditAppName = current.auditAppName;
-        if (auditAppNameExplicit) {
-            resolvedAuditAppName = auditAppName;
-        }
-        AuditStderrMode resolvedAuditStderrMode = current.auditStderrMode;
-        if (auditStderrModeExplicit) {
-            resolvedAuditStderrMode = auditStderrMode;
-        }
-        return new AgentConfig(
-                bundlePaths,
-                resolvedPolicy,
-                reloadPolicyExplicit || current.reloadPolicyExplicit,
-                resolvedPollMillis,
-                pollMillisExplicit || current.pollMillisExplicit,
-                resolvedAuditUdpPort,
-                auditUdpPortExplicit || current.auditUdpPortExplicit,
-                resolvedAuditAppName,
-                auditAppNameExplicit || current.auditAppNameExplicit,
-                resolvedAuditStderrMode,
-                auditStderrModeExplicit || current.auditStderrModeExplicit);
     }
 
     /** Returns the normalized, deduplicated list of configured bundle directories or manifest files. */

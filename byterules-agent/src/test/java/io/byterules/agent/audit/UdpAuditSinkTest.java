@@ -97,13 +97,13 @@ class UdpAuditSinkTest {
     @Test
     void countsDroppedEventsDeterministicallyWhenQueueIsFull() {
         try (UdpAuditSink sink = new UdpAuditSink(65000, "full-queue", 2, 1024)) {
-            sink.running.set(true);
+            sink.worker.running.set(true);
             AuditEvent event = new AuditEvent(Instant.now(), "b", "r", "AUDIT", "s", "u", "msg");
             sink.audit(event);
             sink.audit(event);
             sink.audit(event);
             sink.audit(event);
-            sink.running.set(false);
+            sink.worker.running.set(false);
             assertEquals(2L, sink.getDroppedCount());
             assertEquals(0L, sink.getSentCount());
         }

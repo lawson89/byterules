@@ -7,7 +7,6 @@ import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.studio.bundles.BundleEntry;
 import io.byterules.studio.bundles.BundleWorkspaceSnapshot;
 import io.byterules.studio.dryrun.DryRunOutcome;
-import io.byterules.studio.dryrun.DryRunPhase;
 import io.byterules.studio.dryrun.DryRunRequest;
 import io.byterules.studio.dryrun.DryRunResult;
 import io.byterules.studio.dryrun.ParameterTypeMapper;
@@ -50,7 +49,7 @@ public final class DryRunTesterPanel extends JPanel {
 
     private final JComboBox<RuleChoice> ruleCombo = new JComboBox<>();
     private final JLabel ruleMetaLabel = new JLabel("Select a rule to test.");
-    private final JComboBox<DryRunPhase> phaseCombo = new JComboBox<>(DryRunPhase.values());
+    private final JComboBox<RuleWhen> phaseCombo = new JComboBox<>(RuleWhen.values());
     private final JButton runButton = new JButton("Run Dry-Run");
 
     private final JTextField signatureField = new JTextField(36);
@@ -357,13 +356,7 @@ public final class DryRunTesterPanel extends JPanel {
                 + " | When: " + rule.getWhen()
                 + " | Handler: " + rule.getHandlerSource().getType());
 
-        if (rule.getWhen() == RuleWhen.ENTRY) {
-            phaseCombo.setSelectedItem(DryRunPhase.ENTRY);
-        } else if (rule.getWhen() == RuleWhen.EXIT) {
-            phaseCombo.setSelectedItem(DryRunPhase.EXIT);
-        } else {
-            phaseCombo.setSelectedItem(DryRunPhase.BOTH);
-        }
+        phaseCombo.setSelectedItem(rule.getWhen());
 
         signatureField.setText(suggestSignature(rule.getTarget()));
 
@@ -426,7 +419,7 @@ public final class DryRunTesterPanel extends JPanel {
                 selected.bundleDirectory,
                 selected.rule.getQualifiedId(),
                 testModeEnabled,
-                (DryRunPhase) phaseCombo.getSelectedItem(),
+                (RuleWhen) phaseCombo.getSelectedItem(),
                 signatureField.getText(),
                 args,
                 retSpec,

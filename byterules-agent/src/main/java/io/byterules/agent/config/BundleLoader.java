@@ -25,8 +25,8 @@ import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 /**
- * Parses and validates {@code bundle.toml} manifests into immutable {@link RuleBundle} and
- * {@link BundleSet} instances, enforcing path-containment and manifest schema rules.
+ * Parses and validates {@code bundle.toml} manifests into immutable {@link RuleBundle}
+ * instances, enforcing path-containment and manifest schema rules.
  */
 public final class BundleLoader {
 
@@ -155,10 +155,10 @@ public final class BundleLoader {
      *
      * @param paths bundle files, bundle directories, or parent directories to scan
      * @param testModeEnabled whether rules with {@link RuleMode#TEST} should be activated
-     * @return the loaded {@link BundleSet}
+     * @return an unmodifiable list of loaded {@link RuleBundle} instances
      * @throws RuleConfigException if any path fails to load or duplicate bundle IDs are encountered
      */
-    public BundleSet loadBundles(List<Path> paths, boolean testModeEnabled) {
+    public List<RuleBundle> loadBundles(List<Path> paths, boolean testModeEnabled) {
         if (paths == null || paths.isEmpty()) {
             throw new RuleConfigException("At least one bundle path must be specified");
         }
@@ -195,7 +195,7 @@ public final class BundleLoader {
             }
         }
 
-        return new BundleSet(loadedBundles);
+        return Collections.unmodifiableList(new ArrayList<>(loadedBundles));
     }
 
     private static void addUniqueBundle(

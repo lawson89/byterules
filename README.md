@@ -503,23 +503,22 @@ java -javaagent:byterules-agent/target/byterules-agent-0.1.0.jar=bundles=/opt/by
 Or via system property `-Dbyterules.bundles=/opt/byterules/bundles`. Supported agent arguments:
 
 - `bundles=<paths>`: Required bundle directories or `bundle.toml` files (also read from `-Dbyterules.bundles`).
-- `reload=watch|manual|none` *(default `watch`)*:
-  - `watch`: Starts `ReloadTriggerWatcher` to poll `<bundleRoot>/.reload` trigger files for atomic multi-file hot-reload (e.g., `touch /opt/byterules/bundles/.reload`) and allows dynamic `agentmain` reconfiguration.
-  - `manual`: Disables file watching; allows `agentmain` re-attach only to reload the originally configured `bundles` paths (refusing path, policy, `auditStderr`, or UDP audit changes).
-  - `none`: Disables file watching and rejects all `agentmain` reload or reconfiguration attempts after startup.
+- `reload=watch|none` *(default `watch`)*:
+  - `watch`: Starts `ReloadTriggerWatcher` to poll `<bundleRoot>/.reload` trigger files for atomic multi-file hot-reload (e.g., `touch /opt/byterules/bundles/.reload`).
+  - `none`: Disables background `.reload` polling for immutable deployments.
+  - Duplicate `premain`/`agentmain` attaches after initial startup are ignored with a warning log.
 - `pollMs=<ms>` *(default `1000`)*: Positive `.reload` trigger-file polling interval in milliseconds.
 - `auditStderr=async|sync|off|none` *(default `async`)*: Controls how the agent writes audit events to `stderr` when no custom host primary `AuditSink` is installed via `RuleDispatcher.setAuditSink(...)`.
   - `async`: Installs `AsyncStderrAuditSink` with a bounded `4096`-entry non-blocking `ArrayBlockingQueue` drained in batches of up to `64` items on the single daemon thread `byterules-audit-stderr-writer` (zero formatting on caller threads, throttled drop-summary warnings, graceful shutdown drain).
   - `sync`: Keeps the zero-thread bootstrap `System.err::println` fallback sink on caller threads.
   - `off` / `none`: Suppresses `stderr` audit output using a quiet no-op primary sink (recommended when pairing with `auditUdpPort`).
-  - Host applications that call `RuleDispatcher.setAuditSink(...)` before dynamic attach or after `premain` always take precedence and are never overwritten during reconfiguration or `shutdown()`.
+  - Host applications that call `RuleDispatcher.setAuditSink(...)` before dynamic attach or after `premain` always take precedence and are never overwritten during startup or `shutdown()`.
 - `auditUdpPort=<1..65535|off|none>` *(default `off`)*: Opt-in local UDP audit tap port. When set to `1..65535`, the agent streams compact UTF-8 JSON `AuditEvent` envelopes strictly to `127.0.0.1:<port>` on a non-blocking daemon thread alongside `stderr` (unless `auditStderr=off`) or any application-configured `AuditSink`.
 - `auditAppName=<name>` *(optional)*: Application label included in UDP JSON audit envelopes (defaults to the main class/command token from `sun.java.command`).
 
 **Recommended Deployment Profiles:**
 
 - **Development / Kubernetes ConfigMap Hot-Reload:** `bundles=/etc/byterules/bundles,reload=watch`
-- **Controlled Production (Explicit Locked-Path Reloads):** `bundles=/etc/byterules/bundles,reload=manual`
 - **Strict Immutable Production:** `bundles=/etc/byterules/bundles,reload=none` with a read-only bundle mount and `-XX:+DisableAttachMechanism`
 
 > **Java 21+ Note:** Starting with JDK 21, attaching an agent dynamically after startup (`agentmain`) emits a JVM warning unless `-XX:+EnableDynamicAgentLoading` is passed. Startup attachment via `-javaagent:...` requires no extra flags.

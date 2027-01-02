@@ -4,7 +4,7 @@ import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleSetCompiler;
 import io.byterules.agent.config.BundleLoader;
-import io.byterules.agent.config.BundleSet;
+import io.byterules.agent.config.RuleBundle;
 import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.InvocationContext;
 import io.byterules.bootstrap.RuleContext;
@@ -39,8 +39,8 @@ class StarterBundlesValidationTest {
     void starterBundlesLoadAndCompileInSecurityAndTestModes() {
         Path bundlesDir = resolveBundlesDir();
         BundleLoader loader = new BundleLoader();
-        BundleSet prodBundleSet = loader.loadBundles(java.util.Collections.singletonList(bundlesDir), false);
-        assertEquals(3, prodBundleSet.size());
+        List<RuleBundle> prodBundles = loader.loadBundles(java.util.Collections.singletonList(bundlesDir), false);
+        assertEquals(3, prodBundles.size());
 
         RuleSetCompiler compiler = new RuleSetCompiler();
         CompiledRuleSet prodCompiled = compiler.compile(

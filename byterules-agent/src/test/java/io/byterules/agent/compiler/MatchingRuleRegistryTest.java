@@ -2,7 +2,6 @@ package io.byterules.agent.compiler;
 
 import io.byterules.agent.TestResources;
 import io.byterules.agent.config.BundleLoader;
-import io.byterules.agent.config.BundleSet;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.RuleAction;
 import io.byterules.agent.config.RuleBundle;
@@ -64,9 +63,8 @@ class MatchingRuleRegistryTest {
 
         BundleLoader loader = new BundleLoader();
         RuleBundle bundle = loader.parseBundle(toml, tempDir, false);
-        BundleSet bundleSet = new BundleSet(Collections.singletonList(bundle));
         RuleSetCompiler compiler = new RuleSetCompiler();
-        CompiledRuleSet ruleSet = compiler.compile(bundleSet, null, false);
+        CompiledRuleSet ruleSet = compiler.compileBundles(Collections.singletonList(bundle), null, false);
 
         assertFalse(ruleSet.getRegistry().isEmpty());
         OrderService instance = new OrderService();

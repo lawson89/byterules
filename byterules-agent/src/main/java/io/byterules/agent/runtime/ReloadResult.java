@@ -5,8 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Immutable summary returned by {@link DynamicRuleManager#reload()} and
- * {@link DynamicRuleManager#updateBundlePaths(List)}.
+ * Immutable summary returned by {@link DynamicRuleManager#reload()}.
  */
 public final class ReloadResult {
 

@@ -13,9 +13,6 @@ import java.net.InetAddress;
 import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.time.Instant;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -23,7 +20,7 @@ import java.util.logging.Logger;
 /**
  * Non-blocking, strictly loopback ({@code 127.0.0.1}) UDP {@link AuditSink} that serializes
  * {@link AuditEvent}s to compact UTF-8 JSON on a single daemon sender thread fed by a bounded
- * {@link ArrayBlockingQueue}.
+ * {@link java.util.concurrent.ArrayBlockingQueue}.
  */
 public final class UdpAuditSink implements AuditSink, AutoCloseable {
 
@@ -34,7 +31,6 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
     public static final int DEFAULT_MAX_DATAGRAM_BYTES = AuditEventJsonSerializer.DEFAULT_MAX_BYTES;
 
     private static final Logger LOGGER = Logger.getLogger(UdpAuditSink.class.getName());
-    private static final long STOP_DRAIN_MILLIS = 250L;
     private static final int MAX_APP_NAME_LENGTH = 128;
 
     private final int port;
@@ -42,15 +38,10 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
     private final Long pid;
     private final int maxDatagramBytes;
     private final InetAddress loopbackAddress;
-    private final ArrayBlockingQueue<AuditEvent> queue;
-    final AtomicBoolean running = new AtomicBoolean(false);
-    private final AtomicBoolean forceStop = new AtomicBoolean(false);
+    final AsyncAuditWorker<AuditEvent> worker;
     private final AtomicLong sentCount = new AtomicLong(0L);
-    private final AtomicLong droppedCount = new AtomicLong(0L);
-    private final AtomicLong errorCount = new AtomicLong(0L);
 
     private volatile DatagramSocket socket;
-    private volatile Thread senderThread;
 
     /**
      * Creates a loopback UDP audit sink targeting {@code 127.0.0.1:port} with default queue capacity
@@ -76,9 +67,6 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         if (port < 1 || port > 65535) {
             throw new IllegalArgumentException("UDP port must be between 1 and 65535, got: " + port);
         }
-        if (queueCapacity <= 0) {
-            throw new IllegalArgumentException("queueCapacity must be positive, got: " + queueCapacity);
-        }
         if (maxDatagramBytes < AuditEventJsonSerializer.MIN_MAX_BYTES) {
             throw new IllegalArgumentException(
                     "maxDatagramBytes must be at least " + AuditEventJsonSerializer.MIN_MAX_BYTES
@@ -89,7 +77,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
         this.pid = resolvePid();
         this.maxDatagramBytes = maxDatagramBytes;
         this.loopbackAddress = resolveLoopbackAddress();
-        this.queue = new ArrayBlockingQueue<>(queueCapacity);
+        this.worker = new AsyncAuditWorker<AuditEvent>(queueCapacity, "byterules-audit-udp-sender");
     }
 
     /**
@@ -97,7 +85,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
      * the background daemon sender thread. Safe to call when already running.
      */
     public synchronized void start() {
-        if (running.get()) {
+        if (worker.isRunning()) {
             return;
         }
         final DatagramSocket[] opened = new DatagramSocket[1];
@@ -116,12 +104,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
             throw new IllegalStateException("Failed to open UDP audit DatagramSocket", openError[0]);
         }
         this.socket = opened[0];
-        this.forceStop.set(false);
-        this.running.set(true);
-        Thread thread = new Thread(this::runSenderLoop, "byterules-audit-udp-sender");
-        thread.setDaemon(true);
-        this.senderThread = thread;
-        thread.start();
+        worker.start(this::runSenderLoop);
     }
 
     /**
@@ -129,29 +112,8 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
      * the UDP socket. Safe to call when already stopped.
      */
     public synchronized void stop() {
-        if (!running.compareAndSet(true, false)) {
+        if (!worker.stop()) {
             return;
-        }
-        Thread thread = this.senderThread;
-        if (thread != null) {
-            if (queue.isEmpty()) {
-                thread.interrupt();
-            }
-            try {
-                thread.join(STOP_DRAIN_MILLIS);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
-            if (thread.isAlive()) {
-                forceStop.set(true);
-                thread.interrupt();
-                try {
-                    thread.join(100L);
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-            this.senderThread = null;
         }
         closeSocket();
     }
@@ -164,7 +126,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
 
     /** Returns {@code true} if the sender thread is active and accepting events. */
     public boolean isRunning() {
-        return running.get();
+        return worker.isRunning();
     }
 
     /**
@@ -174,7 +136,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
      */
     @Override
     public void audit(String message) {
-        if (message == null || !running.get()) {
+        if (message == null || !worker.isRunning()) {
             return;
         }
         audit(new AuditEvent(Instant.now(), null, null, RuleMetadata.ACTION_AUDIT, "", "", message));
@@ -188,12 +150,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
      */
     @Override
     public void audit(AuditEvent event) {
-        if (event == null || !running.get()) {
-            return;
-        }
-        if (!queue.offer(event)) {
-            droppedCount.incrementAndGet();
-        }
+        worker.offer(event);
     }
 
     /** Returns the configured destination loopback UDP port. */
@@ -221,28 +178,24 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
 
     /** Returns the total number of events dropped because the bounded queue was full. */
     public long getDroppedCount() {
-        return droppedCount.get();
+        return worker.getDroppedCount();
     }
 
     /** Returns the total number of send or serialization errors encountered by the sender thread. */
     public long getErrorCount() {
-        return errorCount.get();
+        return worker.getErrorCount();
     }
 
     private void runSenderLoop() {
-        while (!forceStop.get() && (running.get() || !queue.isEmpty())) {
+        while (worker.shouldContinue()) {
             AuditEvent event;
-            if (!running.get()) {
-                event = queue.poll();
-            } else {
-                try {
-                    event = queue.poll(100L, TimeUnit.MILLISECONDS);
-                } catch (InterruptedException ex) {
-                    if (forceStop.get()) {
-                        break;
-                    }
-                    continue;
+            try {
+                event = worker.pollNext();
+            } catch (InterruptedException ex) {
+                if (worker.isForceStopped()) {
+                    break;
                 }
+                continue;
             }
             if (event == null) {
                 continue;
@@ -265,7 +218,7 @@ public final class UdpAuditSink implements AuditSink, AutoCloseable {
                     currentSocket.send(packet);
                     sentCount.incrementAndGet();
                 } catch (IOException | RuntimeException ex) {
-                    errorCount.incrementAndGet();
+                    worker.incrementErrorCount();
                     LOGGER.log(Level.FINE, "Failed to send UDP audit event to 127.0.0.1:" + port, ex);
                 }
             }

@@ -25,7 +25,7 @@ flowchart TD
     subgraph S3["3. Phase-Aware Bytecode Attachment & Atomic Hot-Reload"]
         ReloadMgr["DynamicRuleManager.reload<br/>1. Offline compile (keeps old rules on failure)<br/>2. Atomic volatile swap: RuleDispatcher.setRegistry()<br/>3. Diff Map&lt;TargetMatcherSpec, RuleWhen&gt;"]
         ByteBuddy["ByteBuddyInstrumentationEngine<br/>Minimal Advice + @TargetKey LDC constant:<br/>• MethodEntryAdvice (ENTRY)<br/>• VoidMethodExitAdvice / NonVoidMethodExitAdvice (method EXIT)<br/>• ConstructorExitAdvice (&lt;init&gt; EXIT)<br/>Retransform ONLY delta loaded classes (0 if logic-only)"]
-        Watcher["Hot-Reload Triggers (reload=watch|manual)<br/>ReloadTriggerWatcher polls &lt;bundleRoot&gt;/.reload<br/>or dynamic agentmain re-attach"]
+        Watcher["Hot-Reload Triggers (reload=watch)<br/>ReloadTriggerWatcher polls &lt;bundleRoot&gt;/.reload"]
         ReloadMgr --> ByteBuddy
         Watcher -.->|triggers atomic reload| ReloadMgr
     end
@@ -47,11 +47,11 @@ flowchart TD
 
 ## Stage 1 — Agent Initialization & Bundle Discovery
 
-### Entry Points & Re-Attach Routing
-- **JVM startup (`-javaagent:...`)**: `ByteRulesAgent.premain(String agentArgs, Instrumentation inst)` (`byterules-agent/src/main/java/io/byterules/agent/ByteRulesAgent.java:24`).
-- **Dynamic attach**: `ByteRulesAgent.agentmain(String agentArgs, Instrumentation inst)` (`ByteRulesAgent.java:28`).
-- Both delegate to `ByteRulesAgent.initialize(...)` (`ByteRulesAgent.java:53-86`), which parses `AgentConfig.parse(agentArgs)` (`bundles`, `reload=watch|manual|none`, `pollMs`, `auditStderr=async|sync|off`, `auditUdpPort`, `auditAppName`, or fallback `-Dbyterules.bundles`).
-- If the agent is already initialized, subsequent `agentmain` calls route through `ByteRulesRuntime.handleReattach(agentArgs, mode)` (`ByteRulesRuntime.java:58`).
+### Entry Points
+- **JVM startup (`-javaagent:...`)**: `ByteRulesAgent.premain(String agentArgs, Instrumentation inst)` (`byterules-agent/src/main/java/io/byterules/agent/ByteRulesAgent.java`).
+- **Dynamic attach**: `ByteRulesAgent.agentmain(String agentArgs, Instrumentation inst)` (`ByteRulesAgent.java`).
+- Both delegate to `ByteRulesAgent.initialize(...)`, which parses `AgentConfig.parse(agentArgs)` (`bundles`, `reload=watch|none`, `pollMs`, `auditStderr=async|sync|off`, `auditUdpPort`, `auditAppName`, or fallback `-Dbyterules.bundles`).
+- If the agent is already initialized, duplicate `premain`/`agentmain` attaches log a `Level.WARNING` message and return without reconfiguring or reloading.
 
 ### Bootstrap ClassLoader Injection
 `ByteRulesAgent.ensureBootstrapJarInjected(Instrumentation inst)` (`ByteRulesAgent.java:88-110`) ensures instrumented JDK classes (such as `java.lang.ProcessBuilder`, `java.net.Socket`, or `java.sql.Statement`) and application classes across any `ClassLoader` share one zero-dependency runtime SPI:
@@ -135,7 +135,7 @@ This eliminates per-invocation `Method` reflection and string concatenation on h
 ### Atomic Hot-Reload & Delta Retransformation
 Hot-reloads are triggered by:
 - **`ReloadTriggerWatcher`** polling `<bundleRoot>/.reload` every `pollMs` when `reload=watch`.
-- **Dynamic `agentmain` re-attach** when `reload=watch` or `reload=manual`.
+- **Programmatic `DynamicRuleManager.reload()`** calls.
 
 Inside `DynamicRuleManager.reload()` (`byterules-agent/src/main/java/io/byterules/agent/runtime/DynamicRuleManager.java:72-138`):
 1. **Offline compilation first:** Bundles are parsed and compiled completely before mutating runtime state. If compilation fails, the active `CompiledRuleSet` stays untouched and the error is recorded in `ByteRulesStatus`.

@@ -3,6 +3,7 @@ package io.byterules.studio.dryrun;
 import io.byterules.agent.compiler.CompiledRule;
 import io.byterules.agent.compiler.CompiledRuleSet;
 import io.byterules.agent.compiler.RuleSetCompiler;
+import io.byterules.agent.config.RuleWhen;
 import io.byterules.bootstrap.AuditEvent;
 import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.InvocationContext;
@@ -316,11 +317,11 @@ public final class RuleDryRunService {
                     directSink);
 
             try {
-                DryRunPhase phase = request.getPhase();
-                if (phase == DryRunPhase.ENTRY || phase == DryRunPhase.BOTH) {
+                RuleWhen phase = request.getPhase();
+                if (phase.isEntry()) {
                     RuleDispatcher.invokeEnter(handler, ctx);
                 }
-                if (phase == DryRunPhase.EXIT || phase == DryRunPhase.BOTH) {
+                if (phase.isExit()) {
                     RuleDispatcher.invokeExit(handler, ctx);
                 }
 

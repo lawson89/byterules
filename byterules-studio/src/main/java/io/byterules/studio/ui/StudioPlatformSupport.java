@@ -2,21 +2,19 @@ package io.byterules.studio.ui;
 
 import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLightLaf;
+import com.formdev.flatlaf.extras.FlatDesktop;
 import com.formdev.flatlaf.themes.FlatMacDarkLaf;
 import com.formdev.flatlaf.themes.FlatMacLightLaf;
 import com.formdev.flatlaf.util.SystemInfo;
 
 import javax.swing.SwingUtilities;
-import java.awt.Desktop;
 import java.awt.Event;
 import java.awt.GraphicsEnvironment;
 import java.awt.Image;
 import java.awt.Toolkit;
 import java.awt.event.InputEvent;
-import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -158,49 +156,16 @@ public final class StudioPlatformSupport {
             return false;
         }
         try {
-            if (!Desktop.isDesktopSupported()) {
-                return false;
-            }
-            Desktop desktop = Desktop.getDesktop();
-            final Class<?> quitHandlerClass = Class.forName("java.awt.desktop.QuitHandler");
-            Method setQuitHandlerMethod = desktop.getClass().getMethod("setQuitHandler", quitHandlerClass);
-            Object proxy = Proxy.newProxyInstance(
-                    StudioPlatformSupport.class.getClassLoader(),
-                    new Class<?>[]{quitHandlerClass},
-                    new InvocationHandler() {
-                        @Override
-                        public Object invoke(Object proxyObj, Method method, Object[] args) {
-                            if (method.getDeclaringClass() == Object.class) {
-                                return handleObjectMethod(proxyObj, method, args);
-                            }
-                            if ("handleQuitRequestWith".equals(method.getName())
-                                    && args != null && args.length == 2 && args[1] != null) {
-                                handleQuitRequest(onQuitRequest, args[1]);
-                            }
-                            return null;
-                        }
-                    });
-            setQuitHandlerMethod.invoke(desktop, proxy);
+            FlatDesktop.setQuitHandler(response -> {
+                if (invokeQuitCallbackOnEdt(onQuitRequest)) {
+                    response.performQuit();
+                } else {
+                    response.cancelQuit();
+                }
+            });
             return true;
-        } catch (ReflectiveOperationException | UnsupportedOperationException
-                 | SecurityException | LinkageError ex) {
+        } catch (UnsupportedOperationException | SecurityException | LinkageError ex) {
             return false;
-        }
-    }
-
-    private static void handleQuitRequest(final BooleanSupplier onQuitRequest, Object quitResponse) {
-        boolean allowQuit = invokeQuitCallbackOnEdt(onQuitRequest);
-        String responseMethodName;
-        if (allowQuit) {
-            responseMethodName = "performQuit";
-        } else {
-            responseMethodName = "cancelQuit";
-        }
-        try {
-            Method responseMethod = quitResponse.getClass().getMethod(responseMethodName);
-            responseMethod.invoke(quitResponse);
-        } catch (ReflectiveOperationException | UnsupportedOperationException | SecurityException ex) {
-            // Ignore response invocation errors during shutdown.
         }
     }
 
@@ -231,50 +196,11 @@ public final class StudioPlatformSupport {
             return false;
         }
         try {
-            if (!Desktop.isDesktopSupported()) {
-                return false;
-            }
-            Desktop desktop = Desktop.getDesktop();
-            Class<?> aboutHandlerClass = Class.forName("java.awt.desktop.AboutHandler");
-            Method setAboutHandlerMethod = desktop.getClass().getMethod("setAboutHandler", aboutHandlerClass);
-            Object proxy = Proxy.newProxyInstance(
-                    StudioPlatformSupport.class.getClassLoader(),
-                    new Class<?>[]{aboutHandlerClass},
-                    new InvocationHandler() {
-                        @Override
-                        public Object invoke(Object proxyObj, Method method, Object[] args) {
-                            if (method.getDeclaringClass() == Object.class) {
-                                return handleObjectMethod(proxyObj, method, args);
-                            }
-                            if ("handleAbout".equals(method.getName())) {
-                                SwingUtilities.invokeLater(onAboutRequest);
-                            }
-                            return null;
-                        }
-                    });
-            setAboutHandlerMethod.invoke(desktop, proxy);
+            FlatDesktop.setAboutHandler(() -> SwingUtilities.invokeLater(onAboutRequest));
             return true;
-        } catch (ReflectiveOperationException | UnsupportedOperationException
-                 | SecurityException | LinkageError ex) {
+        } catch (UnsupportedOperationException | SecurityException | LinkageError ex) {
             return false;
         }
-    }
-
-    private static Object handleObjectMethod(Object proxyObj, Method method, Object[] args) {
-        String name = method.getName();
-        if ("equals".equals(name)) {
-            if (args != null && args.length == 1) {
-                return Boolean.valueOf(proxyObj == args[0]);
-            }
-            return Boolean.FALSE;
-        }
-        if ("hashCode".equals(name)) {
-            return Integer.valueOf(System.identityHashCode(proxyObj));
-        }
-        if ("toString".equals(name)) {
-            return proxyObj.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(proxyObj));
-        }
-        return null;
     }
 
     /** Returns the platform menu shortcut extended modifier mask (compatible with JDK 8 and 9+). */

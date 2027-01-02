@@ -1,5 +1,7 @@
 package io.byterules.studio.dryrun;
 
+import io.byterules.agent.config.RuleWhen;
+
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -18,7 +20,7 @@ public final class DryRunRequest {
     private final Path bundlePath;
     private final String qualifiedRuleId;
     private final boolean testModeEnabled;
-    private final DryRunPhase phase;
+    private final RuleWhen phase;
     private final String signature;
     private final List<TypedValueSpec> arguments;
     private final TypedValueSpec returnValue;
@@ -32,7 +34,7 @@ public final class DryRunRequest {
      * @param bundlePath bundle directory or manifest path
      * @param qualifiedRuleId qualified {@code bundleId:ruleId} identifier
      * @param testModeEnabled whether test-mode rules are enabled
-     * @param phase execution phase (defaults to {@link DryRunPhase#ENTRY} when {@code null})
+     * @param phase execution phase (defaults to {@link RuleWhen#ENTRY} when {@code null})
      * @param signature synthetic method signature
      * @param arguments synthetic invocation arguments
      * @param returnValue synthetic return value for exit-phase runs
@@ -44,7 +46,7 @@ public final class DryRunRequest {
             Path bundlePath,
             String qualifiedRuleId,
             boolean testModeEnabled,
-            DryRunPhase phase,
+            RuleWhen phase,
             String signature,
             List<TypedValueSpec> arguments,
             TypedValueSpec returnValue,
@@ -55,7 +57,7 @@ public final class DryRunRequest {
         this.qualifiedRuleId = qualifiedRuleId;
         this.testModeEnabled = testModeEnabled;
         if (phase == null) {
-            this.phase = DryRunPhase.ENTRY;
+            this.phase = RuleWhen.ENTRY;
         } else {
             this.phase = phase;
         }
@@ -103,7 +105,7 @@ public final class DryRunRequest {
     }
 
     /** Returns the simulated execution phase. */
-    public DryRunPhase getPhase() {
+    public RuleWhen getPhase() {
         return phase;
     }
 

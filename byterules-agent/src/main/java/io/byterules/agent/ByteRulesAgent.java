@@ -14,8 +14,8 @@ import java.util.logging.Logger;
  * dynamic attach ({@link #agentmain}).
  *
  * <p>Injects the embedded {@code byterules-bootstrap.jar} onto the bootstrap classloader when not
- * already visible, starts the runtime, and treats subsequent {@code agentmain} calls as idempotent
- * re-attach/reload requests.
+ * already visible, starts the runtime, and ignores duplicate {@code premain}/{@code agentmain}
+ * attaches after initialization.
  */
 public final class ByteRulesAgent {
 
@@ -40,8 +40,8 @@ public final class ByteRulesAgent {
     }
 
     /**
-     * Dynamic JVM attach entrypoint. Initializes the runtime on first attach, or triggers an
-     * idempotent reconfigure/reload when already initialized.
+     * Dynamic JVM attach entrypoint. Initializes the runtime on first attach and ignores
+     * subsequent duplicate attaches with a warning log.
      *
      * @param agentArgs optional agent configuration string parsed by {@link AgentConfig#parse(String)}
      * @param inst the JVM {@link Instrumentation} instance
@@ -80,7 +80,10 @@ public final class ByteRulesAgent {
 
         synchronized (INIT_LOCK) {
             if (activeRuntime != null) {
-                activeRuntime.handleReattach(agentArgs, mode);
+                LOGGER.log(
+                        Level.WARNING,
+                        "ByteRules agent is already initialized; ignoring duplicate attach via {0}",
+                        mode);
                 return;
             }
 

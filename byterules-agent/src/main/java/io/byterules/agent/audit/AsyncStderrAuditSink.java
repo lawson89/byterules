@@ -7,9 +7,6 @@ import io.byterules.bootstrap.RuleDispatcher;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -27,20 +24,12 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
     public static final int DEFAULT_QUEUE_CAPACITY = 4096;
 
     private static final int MAX_BATCH_SIZE = 64;
-    private static final long POLL_TIMEOUT_MILLIS = 100L;
-    private static final long STOP_DRAIN_MILLIS = 250L;
-    private static final long FORCE_STOP_JOIN_MILLIS = 100L;
     private static final long DROP_WARNING_INTERVAL_NANOS = 5_000_000_000L;
     private static final String WRITER_THREAD_NAME = "byterules-audit-stderr-writer";
 
     private final PrintStream targetStream;
-    private final ArrayBlockingQueue<Object> queue;
-    final AtomicBoolean running = new AtomicBoolean(false);
-    private final AtomicBoolean forceStop = new AtomicBoolean(false);
+    private final AsyncAuditWorker<Object> worker;
     private final AtomicLong writtenCount = new AtomicLong(0L);
-    private final AtomicLong droppedCount = new AtomicLong(0L);
-    private final AtomicLong errorCount = new AtomicLong(0L);
-    private volatile Thread writerThread;
 
     private long lastReportedDroppedCount = 0L;
     private boolean hasReportedDrops = false;
@@ -62,14 +51,10 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
      * @throws IllegalArgumentException if {@code queueCapacity <= 0} or {@code targetStream == null}
      */
     public AsyncStderrAuditSink(int queueCapacity, PrintStream targetStream) {
-        if (queueCapacity <= 0) {
-            throw new IllegalArgumentException(
-                    "queueCapacity must be positive, got: " + queueCapacity);
-        }
         if (targetStream == null) {
             throw new IllegalArgumentException("targetStream must not be null");
         }
-        this.queue = new ArrayBlockingQueue<>(queueCapacity);
+        this.worker = new AsyncAuditWorker<Object>(queueCapacity, WRITER_THREAD_NAME);
         this.targetStream = targetStream;
     }
 
@@ -78,47 +63,16 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
      * no-op.
      */
     public synchronized void start() {
-        if (running.get()) {
-            return;
-        }
-        forceStop.set(false);
-        running.set(true);
-        Thread thread = new Thread(this::runWriterLoop, WRITER_THREAD_NAME);
-        thread.setDaemon(true);
-        this.writerThread = thread;
-        thread.start();
+        worker.start(this::runWriterLoop);
     }
 
     /**
      * Stops accepting new events and gracefully drains queued items for up to
-     * {@value #STOP_DRAIN_MILLIS} milliseconds before forcing the writer thread to terminate.
-     * Calling this method when already stopped is a no-op.
+     * {@value AsyncAuditWorker#STOP_DRAIN_MILLIS} milliseconds before forcing the writer thread to
+     * terminate. Calling this method when already stopped is a no-op.
      */
     public synchronized void stop() {
-        if (!running.compareAndSet(true, false)) {
-            return;
-        }
-        Thread thread = this.writerThread;
-        if (thread != null) {
-            if (queue.isEmpty()) {
-                thread.interrupt();
-            }
-            try {
-                thread.join(STOP_DRAIN_MILLIS);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
-            if (thread.isAlive()) {
-                forceStop.set(true);
-                thread.interrupt();
-                try {
-                    thread.join(FORCE_STOP_JOIN_MILLIS);
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-            this.writerThread = null;
-        }
+        worker.stop();
     }
 
     /**
@@ -137,12 +91,7 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
      */
     @Override
     public void audit(String message) {
-        if (message == null || !running.get()) {
-            return;
-        }
-        if (!queue.offer(message)) {
-            droppedCount.incrementAndGet();
-        }
+        worker.offer(message);
     }
 
     /**
@@ -154,12 +103,7 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
      */
     @Override
     public void audit(AuditEvent event) {
-        if (event == null || !running.get()) {
-            return;
-        }
-        if (!queue.offer(event)) {
-            droppedCount.incrementAndGet();
-        }
+        worker.offer(event);
     }
 
     /**
@@ -168,7 +112,7 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
      * @return {@code true} if active
      */
     public boolean isRunning() {
-        return running.get();
+        return worker.isRunning();
     }
 
     /**
@@ -187,7 +131,7 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
      * @return count of dropped items
      */
     public long getDroppedCount() {
-        return droppedCount.get();
+        return worker.getDroppedCount();
     }
 
     /**
@@ -197,7 +141,7 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
      * @return count of writer errors
      */
     public long getErrorCount() {
-        return errorCount.get();
+        return worker.getErrorCount();
     }
 
     private void runWriterLoop() {
@@ -205,39 +149,34 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
         StringBuilder buffer = new StringBuilder(1024);
         String lineSeparator = System.lineSeparator();
 
-        while (!forceStop.get() && (running.get() || !queue.isEmpty())) {
+        while (worker.shouldContinue()) {
             try {
-                Object first;
-                if (!running.get()) {
-                    first = queue.poll();
-                } else {
-                    first = queue.poll(POLL_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
-                }
+                Object first = worker.pollNext();
                 if (first == null) {
                     flushDropWarningIfDue(buffer, lineSeparator, false);
                     continue;
                 }
                 batch.clear();
                 batch.add(first);
-                queue.drainTo(batch, MAX_BATCH_SIZE - 1);
+                worker.drainTo(batch, MAX_BATCH_SIZE - 1);
                 writeBatch(batch, buffer, lineSeparator);
             } catch (InterruptedException ignored) {
-                if (forceStop.get()) {
+                if (worker.isForceStopped()) {
                     break;
                 }
-                if (!running.get() && queue.isEmpty()) {
+                if (!worker.shouldContinue()) {
                     break;
                 }
             } catch (RuntimeException ex) {
-                errorCount.incrementAndGet();
+                worker.incrementErrorCount();
             }
         }
 
-        if (!forceStop.get()) {
+        if (!worker.isForceStopped()) {
             try {
                 flushDropWarningIfDue(buffer, lineSeparator, true);
             } catch (RuntimeException ex) {
-                errorCount.incrementAndGet();
+                worker.incrementErrorCount();
             }
         }
     }
@@ -277,7 +216,7 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
     }
 
     private boolean appendDropWarningIfDue(StringBuilder buffer, String lineSeparator, boolean force) {
-        long totalDropped = droppedCount.get();
+        long totalDropped = worker.getDroppedCount();
         long unreported = totalDropped - lastReportedDroppedCount;
         if (unreported <= 0L) {
             return false;
