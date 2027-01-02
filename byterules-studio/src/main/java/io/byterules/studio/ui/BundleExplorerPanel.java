@@ -1,6 +1,5 @@
 package io.byterules.studio.ui;
 
-import io.byterules.agent.config.BundleMetadata;
 import io.byterules.agent.config.HandlerSource;
 import io.byterules.agent.config.HandlerSourceType;
 import io.byterules.agent.config.RuleBundle;
@@ -30,14 +29,9 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
-import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.JTree;
-import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
-import javax.swing.UIManager;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
 import javax.swing.tree.DefaultMutableTreeNode;
@@ -45,7 +39,6 @@ import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeSelectionModel;
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
@@ -89,13 +82,7 @@ public final class BundleExplorerPanel extends JPanel {
     private final RSyntaxTextArea sourcePreviewArea = new RSyntaxTextArea();
     private final RTextScrollPane sourceScroll;
 
-    private final JPanel diagnosticsPanel = new JPanel(new BorderLayout(4, 2));
-    private final JLabel validationStatusLabel = new JLabel("No bundles loaded");
-    private final JButton toggleDiagnosticsButton = new JButton("Details");
-    private final DiagnosticsTableModel diagnosticsTableModel = new DiagnosticsTableModel(false);
-    private final JTable diagnosticsTable = new JTable(diagnosticsTableModel);
-    private final JScrollPane diagnosticsTableScroll = new JScrollPane(diagnosticsTable);
-    private boolean diagnosticsExpanded = false;
+    private final CollapsibleDiagnosticsBar diagnosticsBar = new CollapsibleDiagnosticsBar();
 
     private boolean darkTheme = false;
     private SwingWorker<BundleWorkspaceSnapshot, Void> activeWorker;
@@ -242,28 +229,7 @@ public final class BundleExplorerPanel extends JPanel {
         mainSplit.setContinuousLayout(true);
         add(mainSplit, BorderLayout.CENTER);
 
-        diagnosticsPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioThemeColors.resolveSeparatorColor()),
-                BorderFactory.createEmptyBorder(3, 6, 3, 6)));
-
-        JPanel diagHeader = new JPanel(new BorderLayout(8, 0));
-        diagHeader.setOpaque(false);
-        validationStatusLabel.setFont(validationStatusLabel.getFont().deriveFont(Font.BOLD));
-        diagHeader.add(validationStatusLabel, BorderLayout.CENTER);
-        toggleDiagnosticsButton.setMargin(new java.awt.Insets(1, 8, 1, 8));
-        diagHeader.add(toggleDiagnosticsButton, BorderLayout.EAST);
-        diagnosticsPanel.add(diagHeader, BorderLayout.NORTH);
-
-        diagnosticsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        diagnosticsTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
-        diagnosticsTable.getColumnModel().getColumn(0).setPreferredWidth(70);
-        diagnosticsTable.getColumnModel().getColumn(1).setPreferredWidth(180);
-        diagnosticsTable.getColumnModel().getColumn(2).setPreferredWidth(55);
-        diagnosticsTableScroll.setPreferredSize(new Dimension(200, 115));
-        diagnosticsTableScroll.setVisible(false);
-        diagnosticsPanel.add(diagnosticsTableScroll, BorderLayout.CENTER);
-
-        add(diagnosticsPanel, BorderLayout.SOUTH);
+        add(diagnosticsBar, BorderLayout.SOUTH);
     }
 
     private void wireEvents() {
@@ -295,22 +261,12 @@ public final class BundleExplorerPanel extends JPanel {
             }
         });
 
-        treeFilterField.getDocument().addDocumentListener(new DocumentListener() {
+        treeFilterField.getDocument().addDocumentListener(DialogFormHelper.onTextChanged(new Runnable() {
             @Override
-            public void insertUpdate(DocumentEvent e) {
+            public void run() {
                 rebuildTreeFromSnapshot();
             }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                rebuildTreeFromSnapshot();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                rebuildTreeFromSnapshot();
-            }
-        });
+        }));
 
         editInAuthoringButton.addActionListener(new ActionListener() {
             @Override
@@ -326,22 +282,11 @@ public final class BundleExplorerPanel extends JPanel {
             }
         });
 
-        toggleDiagnosticsButton.addActionListener(new ActionListener() {
+        diagnosticsBar.setDiagnosticClickListener(new Consumer<ValidationDiagnostic>() {
             @Override
-            public void actionPerformed(ActionEvent e) {
-                setDiagnosticsExpanded(!diagnosticsExpanded);
-            }
-        });
-
-        diagnosticsTable.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                int row = diagnosticsTable.rowAtPoint(e.getPoint());
-                if (row >= 0) {
-                    ValidationDiagnostic diag = diagnosticsTableModel.getAt(row);
-                    if (diag != null && diag.getFilePath() != null && openDiagnosticListener != null) {
-                        openDiagnosticListener.accept(diag);
-                    }
+            public void accept(ValidationDiagnostic diag) {
+                if (openDiagnosticListener != null) {
+                    openDiagnosticListener.accept(diag);
                 }
             }
         });
@@ -373,19 +318,6 @@ public final class BundleExplorerPanel extends JPanel {
             }
         });
         updateSelectionActionButtons();
-    }
-
-    private void setDiagnosticsExpanded(boolean expanded) {
-        this.diagnosticsExpanded = expanded;
-        diagnosticsTableScroll.setVisible(expanded);
-        if (expanded) {
-            toggleDiagnosticsButton.setText("Hide");
-        } else {
-            toggleDiagnosticsButton.setText("Details");
-        }
-        diagnosticsPanel.revalidate();
-        diagnosticsPanel.repaint();
-        revalidate();
     }
 
     JPopupMenu buildTreePopupMenu() {
@@ -501,8 +433,7 @@ public final class BundleExplorerPanel extends JPanel {
 
         final List<Path> roots = getRootPaths();
         final boolean testMode = isTestModeEnabled();
-        validationStatusLabel.setText("Validating...");
-        validationStatusLabel.setForeground(UIManager.getColor("Label.foreground"));
+        diagnosticsBar.setValidating();
 
         SwingWorker<BundleWorkspaceSnapshot, Void> worker = new SwingWorker<BundleWorkspaceSnapshot, Void>() {
             @Override
@@ -519,8 +450,6 @@ public final class BundleExplorerPanel extends JPanel {
                     BundleWorkspaceSnapshot snapshot = get();
                     applySnapshot(snapshot);
                 } catch (Exception ex) {
-                    validationStatusLabel.setText("Validation Failed: " + ex.getMessage());
-                    validationStatusLabel.setForeground(StudioThemeColors.STATUS_ERROR_COLOR);
                     List<ValidationDiagnostic> list = new ArrayList<>();
                     list.add(new ValidationDiagnostic(
                             ValidationDiagnostic.Severity.ERROR,
@@ -528,8 +457,7 @@ public final class BundleExplorerPanel extends JPanel {
                             1,
                             1,
                             "Unexpected error during bundle validation: " + ex.getMessage()));
-                    diagnosticsTableModel.setDiagnostics(list);
-                    setDiagnosticsExpanded(true);
+                    diagnosticsBar.showError("Validation Failed: " + ex.getMessage(), list);
                 }
             }
         };
@@ -542,25 +470,7 @@ public final class BundleExplorerPanel extends JPanel {
         iconLoader.clearCache();
         rebuildTreeFromSnapshot();
 
-        List<ValidationDiagnostic> diagnostics = BundleTreeModelHelper.collectDiagnostics(snapshot);
-        diagnosticsTableModel.setDiagnostics(diagnostics);
-
-        if (snapshot.getRootPaths().isEmpty()) {
-            validationStatusLabel.setText("No bundle directories configured — click Open Bundle Directory to begin");
-            validationStatusLabel.setForeground(DialogFormHelper.resolveMutedForeground());
-            setDiagnosticsExpanded(false);
-            toggleDiagnosticsButton.setEnabled(false);
-        } else if (snapshot.isOverallValid()) {
-            validationStatusLabel.setText(BundleTreeModelHelper.formatWorkspaceStatusSummary(snapshot));
-            validationStatusLabel.setForeground(StudioThemeColors.STATUS_PASS_COLOR);
-            toggleDiagnosticsButton.setEnabled(false);
-            setDiagnosticsExpanded(false);
-        } else {
-            validationStatusLabel.setText(BundleTreeModelHelper.formatWorkspaceStatusSummary(snapshot));
-            validationStatusLabel.setForeground(StudioThemeColors.STATUS_ERROR_COLOR);
-            toggleDiagnosticsButton.setEnabled(!diagnostics.isEmpty());
-            setDiagnosticsExpanded(!diagnostics.isEmpty());
-        }
+        diagnosticsBar.updateFromSnapshot(snapshot);
 
         updateInspectorFromSelection();
         updateSelectionActionButtons();
@@ -620,16 +530,7 @@ public final class BundleExplorerPanel extends JPanel {
             Icon bundleIcon = iconLoader.loadBundleIcon(entry, BundleIconLoader.INSPECTOR_ICON_SIZE, darkTheme);
             inspectorIconLabel.setIcon(bundleIcon);
             inspectorIconLabel.setVisible(bundleIcon != null);
-            String title = entry.getDisplayName();
-            if (entry.getBundle() != null && entry.getBundle().getMetadata() != null) {
-                BundleMetadata meta = entry.getBundle().getMetadata();
-                if (meta.getName() != null && !meta.getName().trim().isEmpty()) {
-                    title = meta.getName();
-                } else if (meta.getId() != null && !meta.getId().trim().isEmpty()) {
-                    title = meta.getId();
-                }
-            }
-            inspectorTitleLabel.setText(title);
+            inspectorTitleLabel.setText(entry.getDisplayTitle());
             detailsPane.setText(BundleInspectorHtmlFormatter.formatBundleHtml(entry, darkTheme));
             detailsPane.setCaretPosition(0);
             Path manifest = entry.getManifestPath();
@@ -672,9 +573,7 @@ public final class BundleExplorerPanel extends JPanel {
         this.darkTheme = darkTheme;
         iconLoader.clearCache();
         EditorThemeSupport.applyTheme(sourcePreviewArea, darkTheme);
-        diagnosticsPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioThemeColors.resolveSeparatorColor()),
-                BorderFactory.createEmptyBorder(3, 6, 3, 6)));
+        diagnosticsBar.applyTheme();
         updateInspectorFromSelection();
         bundleTree.repaint();
     }
@@ -747,13 +646,7 @@ public final class BundleExplorerPanel extends JPanel {
         Object userObject = ((DefaultMutableTreeNode) selected).getUserObject();
         if (userObject instanceof BundleTreeNodes.BundleTreeNode) {
             BundleEntry entry = ((BundleTreeNodes.BundleTreeNode) userObject).entry;
-            if (entry.getManifestPath() != null) {
-                return entry.getManifestPath();
-            }
-            if (entry.getSourcePath() != null) {
-                return entry.getSourcePath().resolve("bundle.toml");
-            }
-            return null;
+            return entry.resolveManifestOrDefault();
         }
         if (userObject instanceof BundleTreeNodes.RuleTreeNode) {
             BundleTreeNodes.RuleTreeNode ruleNode = (BundleTreeNodes.RuleTreeNode) userObject;
@@ -763,12 +656,7 @@ public final class BundleExplorerPanel extends JPanel {
                     && hs.getResolvedPath() != null) {
                 return hs.getResolvedPath();
             }
-            if (ruleNode.parentEntry.getManifestPath() != null) {
-                return ruleNode.parentEntry.getManifestPath();
-            }
-            if (ruleNode.parentEntry.getSourcePath() != null) {
-                return ruleNode.parentEntry.getSourcePath().resolve("bundle.toml");
-            }
+            return ruleNode.parentEntry.resolveManifestOrDefault();
         }
         return null;
     }

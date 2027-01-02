@@ -11,8 +11,6 @@ import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.bootstrap.RuleHandler;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -191,9 +189,7 @@ public final class RuleDryRunService {
                         return runIsolated(
                                 request,
                                 handler,
-                                inputs.args,
-                                inputs.returnValue,
-                                inputs.attributes,
+                                inputs,
                                 startNanos,
                                 cancelled,
                                 capturedEvents,
@@ -207,20 +203,11 @@ public final class RuleDryRunService {
                     future.cancel(true);
                 }
                 RuleDispatcher.removeAuditSink(dispatcherSink);
-                long elapsedMillis = elapsedMillis(startNanos);
-                return new DryRunResult(
-                        DryRunOutcome.TIMED_OUT,
-                        elapsedMillis,
-                        null,
-                        null,
+                return DryRunResult.timedOut(
+                        elapsedMillis(startNanos),
+                        request.getTimeoutMillis(),
                         inputs.returnValue,
-                        inputs.returnValue,
-                        false,
-                        TimeoutException.class.getName(),
-                        "Dry-run timed out after " + request.getTimeoutMillis() + " ms",
-                        null,
-                        Collections.<AuditEvent>emptyList(),
-                        Collections.<String, Object>emptyMap());
+                        Collections.<AuditEvent>emptyList());
             } catch (InterruptedException ex) {
                 cancelled.set(true);
                 if (future != null) {
@@ -265,32 +252,11 @@ public final class RuleDryRunService {
         }
     }
 
-    private static DryRunResult runIsolated(
-            DryRunRequest request,
-            RuleHandler handler,
-            Object[] parsedArgs,
-            Object initialReturnValue,
-            Map<String, Object> parsedAttributes,
-            long startNanos,
+    private static AuditSink createDirectCaptureSink(
+            final DryRunRequest request,
             final AtomicBoolean cancelled,
-            final List<AuditEvent> capturedEvents,
-            AuditSink dispatcherSink) {
-        if (cancelled.get()) {
-            return new DryRunResult(
-                    DryRunOutcome.TIMED_OUT,
-                    elapsedMillis(startNanos),
-                    null,
-                    null,
-                    initialReturnValue,
-                    initialReturnValue,
-                    false,
-                    TimeoutException.class.getName(),
-                    "Dry-run cancelled before execution",
-                    null,
-                    Collections.<AuditEvent>emptyList(),
-                    Collections.<String, Object>emptyMap());
-        }
-        AuditSink directSink = new AuditSink() {
+            final List<AuditEvent> capturedEvents) {
+        return new AuditSink() {
             @Override
             public void audit(String message) {
                 if (cancelled.get()) {
@@ -314,20 +280,38 @@ public final class RuleDryRunService {
                 capturedEvents.add(event);
             }
         };
+    }
+
+    private static DryRunResult runIsolated(
+            DryRunRequest request,
+            RuleHandler handler,
+            ParsedDryRunInputs inputs,
+            long startNanos,
+            final AtomicBoolean cancelled,
+            final List<AuditEvent> capturedEvents,
+            AuditSink dispatcherSink) {
+        if (cancelled.get()) {
+            return DryRunResult.timedOut(
+                    elapsedMillis(startNanos),
+                    request.getTimeoutMillis(),
+                    inputs.returnValue,
+                    Collections.<AuditEvent>emptyList());
+        }
+        AuditSink directSink = createDirectCaptureSink(request, cancelled, capturedEvents);
 
         try (RuleContext rc = RuleContext.open()) {
             if (request.getUser() != null && !request.getUser().trim().isEmpty()) {
                 rc.setUser(request.getUser().trim());
             }
-            for (Map.Entry<String, Object> entry : parsedAttributes.entrySet()) {
+            for (Map.Entry<String, Object> entry : inputs.attributes.entrySet()) {
                 rc.put(entry.getKey(), entry.getValue());
             }
 
             InvocationContext ctx = new InvocationContext(
                     request.getSignature(),
                     null,
-                    parsedArgs,
-                    initialReturnValue,
+                    inputs.args,
+                    inputs.returnValue,
                     null,
                     directSink);
 
@@ -340,53 +324,31 @@ public final class RuleDryRunService {
                     RuleDispatcher.invokeExit(handler, ctx);
                 }
 
-                Object finalReturn = ctx.returnValue();
-                boolean overridden = ctx.isReturnValueOverridden();
-                DryRunOutcome outcome;
-                if (overridden) {
-                    outcome = DryRunOutcome.RETURN_OVERRIDDEN;
-                } else {
-                    outcome = DryRunOutcome.ALLOWED;
-                }
-                return new DryRunResult(
-                        outcome,
+                return DryRunResult.allowed(
                         elapsedMillis(startNanos),
-                        null,
-                        null,
-                        initialReturnValue,
-                        finalReturn,
-                        overridden,
-                        null,
-                        null,
-                        null,
+                        inputs.returnValue,
+                        ctx.returnValue(),
+                        ctx.isReturnValueOverridden(),
                         capturedEvents,
                         rc.snapshot());
             } catch (RuleBlockedException blocked) {
-                return new DryRunResult(
-                        DryRunOutcome.BLOCKED,
+                return DryRunResult.blocked(
                         elapsedMillis(startNanos),
                         blocked.getQualifiedRuleId(),
                         blocked.getMessage(),
-                        initialReturnValue,
+                        inputs.returnValue,
                         ctx.returnValue(),
                         ctx.isReturnValueOverridden(),
-                        RuleBlockedException.class.getName(),
-                        blocked.getMessage(),
-                        null,
                         capturedEvents,
                         rc.snapshot());
             } catch (Throwable ex) {
-                return new DryRunResult(
+                return DryRunResult.error(
                         DryRunOutcome.HANDLER_ERROR,
                         elapsedMillis(startNanos),
-                        null,
-                        null,
-                        initialReturnValue,
+                        inputs.returnValue,
                         ctx.returnValue(),
                         ctx.isReturnValueOverridden(),
-                        ex.getClass().getName(),
-                        ex.getMessage(),
-                        formatStackTrace(ex),
+                        ex,
                         capturedEvents,
                         rc.snapshot());
             }
@@ -400,28 +362,18 @@ public final class RuleDryRunService {
             long startNanos,
             Object initialReturnValue,
             Throwable ex) {
-        return new DryRunResult(
+        return DryRunResult.error(
                 outcome,
                 elapsedMillis(startNanos),
-                null,
-                null,
                 initialReturnValue,
                 initialReturnValue,
                 false,
-                ex.getClass().getName(),
-                ex.getMessage(),
-                formatStackTrace(ex),
+                ex,
                 Collections.<AuditEvent>emptyList(),
                 Collections.<String, Object>emptyMap());
     }
 
     private static long elapsedMillis(long startNanos) {
         return Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
-    }
-
-    private static String formatStackTrace(Throwable ex) {
-        StringWriter sw = new StringWriter();
-        ex.printStackTrace(new PrintWriter(sw));
-        return sw.toString();
     }
 }

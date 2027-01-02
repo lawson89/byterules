@@ -1,7 +1,6 @@
 package io.byterules.agent;
 
 import io.byterules.agent.audit.AsyncStderrAuditSink;
-import io.byterules.agent.config.RuleFiles;
 import io.byterules.bootstrap.AuditEvent;
 import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.ByteRulesStatus;
@@ -120,16 +119,6 @@ class ByteRulesAgentTest {
                 () -> AgentConfig.parse("bundles=" + bundleA + ",auditStderr="));
         assertThrows(IllegalArgumentException.class,
                 () -> AgentConfig.parse("bundles=" + bundleA + ",auditStderr=stderr"));
-    }
-
-    @Test
-    void splitsBundlePathsForWindowsAndUnixSeparatorsWithoutBreakingDriveLetters() {
-        assertEquals(
-                Arrays.asList("C:\\bundles\\one", "D:\\bundles\\two"),
-                RuleFiles.splitPathTokens(" C:\\bundles\\one ; ; D:\\bundles\\two ", ';'));
-        assertEquals(
-                Arrays.asList("/opt/bundles/one", "/opt/bundles/two"),
-                RuleFiles.splitPathTokens(" /opt/bundles/one : : /opt/bundles/two ", ':'));
     }
 
     @Test

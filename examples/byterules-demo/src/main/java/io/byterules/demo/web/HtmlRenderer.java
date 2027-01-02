@@ -12,13 +12,13 @@ import java.util.List;
 /**
  * Server-side HTML fragment renderer for the ByteRules demo dashboard.
  */
-public final class HtmlRenderer {
+final class HtmlRenderer {
 
     private static final DateTimeFormatter TS_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC);
 
     /** Renders the full demo dashboard HTML page. */
-    public String renderDashboard(
+    String renderDashboard(
             AgentStatus status,
             boolean testModeEnabled,
             List<BundleDescriptor> bundles,
@@ -74,7 +74,7 @@ public final class HtmlRenderer {
     }
 
     /** Renders the agent status, metrics, and bundle toggle panel fragment. */
-    public String renderStatusPanel(
+    String renderStatusPanel(
             AgentStatus status,
             boolean testModeEnabled,
             List<BundleDescriptor> bundles,
@@ -180,7 +180,7 @@ public final class HtmlRenderer {
     }
 
     /** Renders the recent audit log panel fragment. */
-    public String renderAuditPanel(List<String> auditEntries) {
+    String renderAuditPanel(List<String> auditEntries) {
         StringBuilder sb = new StringBuilder();
         sb.append("<section id='audit-panel' class='panel audit-panel' ")
                 .append("hx-get='/partials/audit' hx-trigger='every 2s' hx-swap='outerHTML'>\n");
@@ -204,7 +204,7 @@ public final class HtmlRenderer {
     }
 
     /** Renders a {@link ServiceOutcome} result card fragment. */
-    public String renderOutcome(ServiceOutcome outcome) {
+    String renderOutcome(ServiceOutcome outcome) {
         String badgeClass;
         if (outcome.getStatus() == ServiceOutcome.Status.BLOCKED) {
             badgeClass = "badge badge-blocked";
@@ -353,7 +353,7 @@ public final class HtmlRenderer {
     }
 
     /** Escapes HTML special characters ({@code &}, {@code <}, {@code >}, quotes) in {@code text}. */
-    public static String escapeHtml(String text) {
+    static String escapeHtml(String text) {
         if (text == null) {
             return "";
         }

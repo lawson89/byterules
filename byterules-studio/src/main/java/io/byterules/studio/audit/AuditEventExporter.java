@@ -40,7 +40,7 @@ public final class AuditEventExporter {
      * @param events events to format
      * @return the formatted CSV string
      */
-    public static String formatCsv(List<ReceivedAuditEvent> events) {
+    static String formatCsv(List<ReceivedAuditEvent> events) {
         Objects.requireNonNull(events, "events must not be null");
         StringBuilder sb = new StringBuilder(256);
         sb.append(CSV_HEADER).append('\n');
@@ -98,7 +98,7 @@ public final class AuditEventExporter {
      * @param events events to format
      * @return the formatted JSONL string
      */
-    public static String formatJsonl(List<ReceivedAuditEvent> events) {
+    private static String formatJsonl(List<ReceivedAuditEvent> events) {
         Objects.requireNonNull(events, "events must not be null");
         StringBuilder sb = new StringBuilder(256);
         for (ReceivedAuditEvent event : events) {

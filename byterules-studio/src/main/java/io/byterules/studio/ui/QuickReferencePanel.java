@@ -30,7 +30,7 @@ import java.util.function.Consumer;
  * Toggleable Quick Reference / Cheatsheet side panel with click-to-insert snippets
  * for bundle.toml, JEXL context variables, and built-in helper namespaces.
  */
-public final class QuickReferencePanel extends JPanel {
+final class QuickReferencePanel extends JPanel {
 
     private final Consumer<String> snippetConsumer;
     private final List<JTextArea> descriptionAreas = new ArrayList<>();
@@ -43,7 +43,7 @@ public final class QuickReferencePanel extends JPanel {
      *
      * @param snippetConsumer callback invoked when the user clicks to insert a snippet
      */
-    public QuickReferencePanel(Consumer<String> snippetConsumer) {
+    QuickReferencePanel(Consumer<String> snippetConsumer) {
         this.snippetConsumer = snippetConsumer;
         setLayout(new BorderLayout(4, 4));
         setPreferredSize(new Dimension(360, 400));
@@ -147,7 +147,7 @@ public final class QuickReferencePanel extends JPanel {
     }
 
     /** Updates snippet code-block styling for the active light or dark theme. */
-    public void applyTheme(boolean darkTheme) {
+    void applyTheme(boolean darkTheme) {
         Color border = StudioThemeColors.resolveComponentBorderColor();
         Color muted = DialogFormHelper.resolveMutedForeground();
         Color codeBg;

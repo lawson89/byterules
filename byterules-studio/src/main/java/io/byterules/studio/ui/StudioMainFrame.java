@@ -2,6 +2,7 @@ package io.byterules.studio.ui;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.FlatLaf;
+import io.byterules.agent.config.BundleLoader;
 import io.byterules.studio.StudioPreferences;
 import io.byterules.studio.authoring.BundleScaffolder;
 import io.byterules.studio.authoring.ScaffoldResult;
@@ -428,7 +429,7 @@ public final class StudioMainFrame extends JFrame {
         }
         List<Path> dirtyManifests = new ArrayList<>();
         for (Path bundleDir : bundleDirs) {
-            Path manifest = bundleDir.resolve("bundle.toml");
+            Path manifest = bundleDir.resolve(BundleLoader.MANIFEST_FILE_NAME);
             if (ruleAuthoringPanel.isFileDirty(manifest)) {
                 dirtyManifests.add(manifest);
             }

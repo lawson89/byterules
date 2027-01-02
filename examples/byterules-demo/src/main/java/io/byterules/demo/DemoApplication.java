@@ -58,7 +58,7 @@ public final class DemoApplication {
         System.out.println("Agent active : " + status.isActive());
         System.out.println("Active rules : " + status.getActiveRuleCount()
                 + " across " + status.getActiveBundleCount() + " bundle(s)");
-        System.out.println("TEST mode    : " + Boolean.parseBoolean(System.getProperty("byterules.test.enabled", "false")));
+        System.out.println("TEST mode    : " + DemoServer.isTestModeEnabled());
         System.out.println("Press Ctrl+C to stop.");
         System.out.println("============================================================");
 

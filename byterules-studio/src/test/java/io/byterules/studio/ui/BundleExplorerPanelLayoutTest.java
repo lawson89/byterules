@@ -9,15 +9,19 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.ListCellRenderer;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -85,6 +89,39 @@ class BundleExplorerPanelLayoutTest {
         JComboBox<Path> rootPathsCombo = findChildOfType(controlBar, JComboBox.class);
         assertNotNull(rootPathsCombo, "Expected rootPathsCombo inside NORTH control bar");
         assertNull(rootPathsCombo.getToolTipText());
+    }
+
+    @Test
+    void treePopupMenuWiresNewBundleListener() {
+        BundleExplorerPanel panel = new BundleExplorerPanel(Collections.emptyList(), false);
+
+        JPopupMenu disabledPopup = panel.buildTreePopupMenu();
+        JMenuItem disabledItem = findMenuItem(disabledPopup, "New Bundle...");
+        assertNotNull(disabledItem);
+        assertFalse(disabledItem.isEnabled());
+
+        AtomicInteger calls = new AtomicInteger(0);
+        panel.setNewBundleListener(calls::incrementAndGet);
+
+        JPopupMenu enabledPopup = panel.buildTreePopupMenu();
+        JMenuItem enabledItem = findMenuItem(enabledPopup, "New Bundle...");
+        assertNotNull(enabledItem);
+        assertTrue(enabledItem.isEnabled());
+
+        enabledItem.doClick();
+        assertEquals(1, calls.get());
+    }
+
+    private static JMenuItem findMenuItem(JPopupMenu popup, String text) {
+        for (Component comp : popup.getComponents()) {
+            if (comp instanceof JMenuItem) {
+                JMenuItem item = (JMenuItem) comp;
+                if (text.equals(item.getText())) {
+                    return item;
+                }
+            }
+        }
+        return null;
     }
 
     private static JPanel findNorthControlBar(BundleExplorerPanel panel) {

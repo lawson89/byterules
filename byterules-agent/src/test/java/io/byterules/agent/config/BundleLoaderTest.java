@@ -474,6 +474,16 @@ class BundleLoaderTest {
     }
 
     @Test
+    void splitsBundlePathsForWindowsAndUnixSeparatorsWithoutBreakingDriveLetters() {
+        assertEquals(
+                Arrays.asList("C:\\bundles\\one", "D:\\bundles\\two"),
+                RuleFiles.splitPathTokens(" C:\\bundles\\one ; ; D:\\bundles\\two ", ';'));
+        assertEquals(
+                Arrays.asList("/opt/bundles/one", "/opt/bundles/two"),
+                RuleFiles.splitPathTokens(" /opt/bundles/one : : /opt/bundles/two ", ':'));
+    }
+
+    @Test
     void parsesParamsOverloadAndConstructorTargets(@TempDir Path tempDir) {
         String toml = String.join("\n",
                 "[bundle]",

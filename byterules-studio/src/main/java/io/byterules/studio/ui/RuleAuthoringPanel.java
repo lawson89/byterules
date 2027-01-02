@@ -28,8 +28,6 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.text.BadLocationException;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -37,8 +35,6 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -90,6 +86,18 @@ public final class RuleAuthoringPanel extends JPanel {
     private final JButton testRuleButton = new JButton("Test Rule...");
     private final JToggleButton referenceToggleButton = new JToggleButton("Reference");
     private final QuickReferencePanel quickReferencePanel;
+    private final AbstractAction saveActiveTabAction = new AbstractAction() {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            saveActiveTab();
+        }
+    };
+    private final AbstractAction showFindBarAction = new AbstractAction() {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            findBar.showBar();
+        }
+    };
     private JSplitPane contentSplitPane;
     private int defaultContentDividerSize;
     private int savedReferenceWidth = DEFAULT_REFERENCE_WIDTH;
@@ -157,7 +165,12 @@ public final class RuleAuthoringPanel extends JPanel {
 
         add(topArea, BorderLayout.NORTH);
 
-        editorCardPanel.add(buildEmptyStatePanel(), CARD_EMPTY);
+        editorCardPanel.add(
+                new AuthoringEmptyStatePanel(
+                        () -> openDirectoryCallback,
+                        () -> newBundleCallback,
+                        () -> newRuleCallback),
+                CARD_EMPTY);
         editorCardPanel.add(editorTabs, CARD_EDITOR);
 
         JPanel problemsPanel = new JPanel(new BorderLayout(4, 4));
@@ -190,66 +203,6 @@ public final class RuleAuthoringPanel extends JPanel {
         add(contentSplitPane, BorderLayout.CENTER);
 
         quickReferencePanel.setVisible(false);
-    }
-
-    private JPanel buildEmptyStatePanel() {
-        JPanel container = new JPanel(new GridBagLayout());
-        JPanel content = new JPanel();
-        content.setLayout(new javax.swing.BoxLayout(content, javax.swing.BoxLayout.Y_AXIS));
-
-        JLabel title = new JLabel("No files open in Rule Authoring");
-        title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + 3.0f));
-        title.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        JLabel subtitle = DialogFormHelper.createHintLabel(
-                "Double-click a bundle or rule in Bundle Explorer, or use a quick action below.");
-        subtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 10));
-        buttonRow.setOpaque(false);
-
-        JButton openDirBtn = new JButton("Open Bundle Directory");
-        openDirBtn.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if (openDirectoryCallback != null) {
-                    openDirectoryCallback.run();
-                }
-            }
-        });
-        JButton newBundleBtn = new JButton("New Bundle...");
-        newBundleBtn.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if (newBundleCallback != null) {
-                    newBundleCallback.run();
-                }
-            }
-        });
-        JButton newRuleBtn = new JButton("New Rule...");
-        newRuleBtn.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if (newRuleCallback != null) {
-                    newRuleCallback.run();
-                }
-            }
-        });
-
-        buttonRow.add(openDirBtn);
-        buttonRow.add(newBundleBtn);
-        buttonRow.add(newRuleBtn);
-
-        content.add(title);
-        content.add(javax.swing.Box.createVerticalStrut(6));
-        content.add(subtitle);
-        content.add(javax.swing.Box.createVerticalStrut(8));
-        content.add(buttonRow);
-
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(12, 12, 12, 12);
-        container.add(content, gbc);
-        return container;
     }
 
     private void wireEvents() {
@@ -300,28 +253,20 @@ public final class RuleAuthoringPanel extends JPanel {
             }
         });
 
-        int menuMask = StudioPlatformSupport.getMenuShortcutKeyMaskEx();
-        getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-                .put(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask), "saveActiveTab");
-        getActionMap().put("saveActiveTab", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                saveActiveTab();
-            }
-        });
-
-        getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-                .put(KeyStroke.getKeyStroke(KeyEvent.VK_F, menuMask), "showFindBar");
-        getActionMap().put("showFindBar", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                findBar.showBar();
-            }
-        });
+        bindSaveAndFindShortcuts(this, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
     }
 
-    /** Shows or hides the docked {@link QuickReferencePanel} snippet drawer. */
-    public void setReferenceVisible(boolean visible) {
+    private void bindSaveAndFindShortcuts(JComponent component, int condition) {
+        int menuMask = StudioPlatformSupport.getMenuShortcutKeyMaskEx();
+        component.getInputMap(condition)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask), "saveActiveTab");
+        component.getActionMap().put("saveActiveTab", saveActiveTabAction);
+        component.getInputMap(condition)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_F, menuMask), "showFindBar");
+        component.getActionMap().put("showFindBar", showFindBarAction);
+    }
+
+    void setReferenceVisible(boolean visible) {
         referenceToggleButton.setSelected(visible);
         if (visible) {
             quickReferencePanel.setVisible(true);
@@ -403,7 +348,7 @@ public final class RuleAuthoringPanel extends JPanel {
 
         String content;
         try {
-            content = new String(Files.readAllBytes(normalized), StandardCharsets.UTF_8);
+            content = readUtf8(normalized);
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(
                     this,
@@ -470,42 +415,20 @@ public final class RuleAuthoringPanel extends JPanel {
         textArea.discardAllEdits();
         EditorThemeSupport.applyTheme(textArea, darkTheme);
 
-        int menuMask = StudioPlatformSupport.getMenuShortcutKeyMaskEx();
-        textArea.getInputMap(JComponent.WHEN_FOCUSED)
-                .put(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask), "saveTabShortcut");
-        textArea.getActionMap().put("saveTabShortcut", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                saveActiveTab();
-            }
-        });
-        textArea.getInputMap(JComponent.WHEN_FOCUSED)
-                .put(KeyStroke.getKeyStroke(KeyEvent.VK_F, menuMask), "findTabShortcut");
-        textArea.getActionMap().put("findTabShortcut", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                findBar.showBar();
-            }
-        });
+        bindSaveAndFindShortcuts(textArea, JComponent.WHEN_FOCUSED);
 
-        textArea.getDocument().addDocumentListener(new DocumentListener() {
+        textArea.getDocument().addDocumentListener(DialogFormHelper.onTextChanged(new Runnable() {
             @Override
-            public void insertUpdate(DocumentEvent e) {
+            public void run() {
                 markDirty(textArea);
             }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                markDirty(textArea);
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                markDirty(textArea);
-            }
-        });
+        }));
 
         return textArea;
+    }
+
+    private static String readUtf8(Path path) throws IOException {
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
     }
 
     private void markDirty(RSyntaxTextArea textArea) {
@@ -571,8 +494,7 @@ public final class RuleAuthoringPanel extends JPanel {
         return true;
     }
 
-    /** Saves the currently selected editor tab. Returns {@code true} if saved or no tab is active. */
-    public boolean saveActiveTab() {
+    boolean saveActiveTab() {
         EditorTab active = getActiveTab();
         if (active == null) {
             return true;
@@ -758,7 +680,7 @@ public final class RuleAuthoringPanel extends JPanel {
     }
 
     private void reloadTabContent(EditorTab tab, Path sourcePath) throws IOException {
-        String content = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
+        String content = readUtf8(sourcePath);
         tab.textArea.setText(content);
         tab.textArea.setCaretPosition(0);
         tab.textArea.discardAllEdits();

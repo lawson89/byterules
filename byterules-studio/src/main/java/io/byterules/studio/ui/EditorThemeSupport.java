@@ -12,7 +12,7 @@ import java.util.Locale;
 /**
  * Synchronizes RSyntaxTextArea themes with FlatLaf Light/Dark mode and maps file extensions to syntax styles.
  */
-public final class EditorThemeSupport {
+final class EditorThemeSupport {
 
     private static final String LIGHT_THEME_RESOURCE = "/org/fife/ui/rsyntaxtextarea/themes/default.xml";
     private static final String DARK_THEME_RESOURCE = "/org/fife/ui/rsyntaxtextarea/themes/dark.xml";
@@ -26,7 +26,7 @@ public final class EditorThemeSupport {
      * @param textArea editor component (no-op when {@code null})
      * @param darkTheme {@code true} for dark theme, {@code false} for light theme
      */
-    public static void applyTheme(RSyntaxTextArea textArea, boolean darkTheme) {
+    static void applyTheme(RSyntaxTextArea textArea, boolean darkTheme) {
         if (textArea == null) {
             return;
         }
@@ -52,7 +52,7 @@ public final class EditorThemeSupport {
      * @param path file path (may be {@code null})
      * @return the matching syntax style constant
      */
-    public static String syntaxStyleForPath(Path path) {
+    static String syntaxStyleForPath(Path path) {
         if (path == null || path.getFileName() == null) {
             return SyntaxConstants.SYNTAX_STYLE_NONE;
         }

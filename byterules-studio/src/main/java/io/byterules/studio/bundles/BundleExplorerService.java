@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -73,65 +74,105 @@ public final class BundleExplorerService {
         }
 
         List<BundleEntry> entries = new ArrayList<>();
-        Set<Path> seenCandidates = new LinkedHashSet<>();
+        Set<Path> seenManifests = new LinkedHashSet<>();
+        boolean anyEntryInvalid = false;
+        String firstEntryError = null;
 
         for (Path root : normalizedRoots) {
             if (!Files.exists(root)) {
-                entries.add(BundleEntry.error(root, "Bundle path does not exist: " + root));
+                BundleEntry errorEntry = BundleEntry.error(root, "Bundle path does not exist: " + root);
+                entries.add(errorEntry);
+                if (!anyEntryInvalid) {
+                    anyEntryInvalid = true;
+                    firstEntryError = errorEntry.getErrorMessage();
+                }
                 continue;
             }
             if (Files.isRegularFile(root)) {
-                if (seenCandidates.add(root)) {
-                    entries.add(inspectSingleBundle(root, root, testModeEnabled));
+                if (seenManifests.add(root)) {
+                    BundleEntry entry = inspectSingleBundle(root, root, testModeEnabled);
+                    entries.add(entry);
+                    if (!entry.isValid() && !anyEntryInvalid) {
+                        anyEntryInvalid = true;
+                        firstEntryError = entry.getErrorMessage();
+                    }
                 }
             } else if (Files.isDirectory(root)) {
-                Path directManifest = root.resolve(BundleLoader.MANIFEST_FILE_NAME);
+                Path directManifest = root.resolve(BundleLoader.MANIFEST_FILE_NAME).normalize();
                 if (Files.isRegularFile(directManifest)) {
-                    if (seenCandidates.add(root)) {
-                        entries.add(inspectSingleBundle(root, directManifest, testModeEnabled));
+                    if (seenManifests.add(directManifest)) {
+                        BundleEntry entry = inspectSingleBundle(root, directManifest, testModeEnabled);
+                        entries.add(entry);
+                        if (!entry.isValid() && !anyEntryInvalid) {
+                            anyEntryInvalid = true;
+                            firstEntryError = entry.getErrorMessage();
+                        }
                     }
                 } else {
                     List<Path> children;
                     try {
                         children = BundleLoader.discoverChildBundleDirectories(root);
-                    } catch (RuleConfigException ignored) {
+                    } catch (RuleConfigException ex) {
+                        BundleEntry errorEntry = BundleEntry.error(root, ex.getMessage());
+                        entries.add(errorEntry);
+                        if (!anyEntryInvalid) {
+                            anyEntryInvalid = true;
+                            firstEntryError = errorEntry.getErrorMessage();
+                        }
                         children = Collections.emptyList();
                     }
                     for (Path child : children) {
-                        if (seenCandidates.add(child)) {
-                            entries.add(inspectSingleBundle(
-                                    child,
-                                    child.resolve(BundleLoader.MANIFEST_FILE_NAME),
-                                    testModeEnabled));
+                        Path childManifest = child.resolve(BundleLoader.MANIFEST_FILE_NAME).normalize();
+                        if (seenManifests.add(childManifest)) {
+                            BundleEntry entry = inspectSingleBundle(child, childManifest, testModeEnabled);
+                            entries.add(entry);
+                            if (!entry.isValid() && !anyEntryInvalid) {
+                                anyEntryInvalid = true;
+                                firstEntryError = entry.getErrorMessage();
+                            }
                         }
                     }
                 }
             } else {
-                entries.add(BundleEntry.error(root, "Bundle path is neither a file nor a directory: " + root));
+                BundleEntry errorEntry = BundleEntry.error(
+                        root, "Bundle path is neither a file nor a directory: " + root);
+                entries.add(errorEntry);
+                if (!anyEntryInvalid) {
+                    anyEntryInvalid = true;
+                    firstEntryError = errorEntry.getErrorMessage();
+                }
+            }
+        }
+
+        int enabledBundleCount = 0;
+        int totalCompiledRules = 0;
+        for (BundleEntry entry : entries) {
+            if (entry.isValid() && entry.getBundle() != null && entry.getBundle().getMetadata().isEnabled()) {
+                enabledBundleCount++;
+                totalCompiledRules += entry.getCompiledRuleCount();
             }
         }
 
         boolean overallValid;
-        int enabledBundleCount = 0;
-        int totalCompiledRules = 0;
         String overallError = null;
-        try {
-            BundleSet bundleSet = bundleLoader.loadBundles(normalizedRoots, testModeEnabled);
-            if (bundleSet.isEmpty()) {
-                throw new RuleConfigException(
-                        "No rule bundles found in the specified path(s): " + normalizedRoots);
-            }
-            CompiledRuleSet compiled = ruleSetCompiler.compile(bundleSet, null, testModeEnabled);
-            overallValid = true;
-            enabledBundleCount = compiled.getBundleCount();
-            totalCompiledRules = compiled.size();
-        } catch (RuleConfigException | RuleCompilationException ex) {
+        if (anyEntryInvalid) {
             overallValid = false;
-            overallError = ex.getMessage();
+            overallError = firstEntryError;
+        } else if (entries.isEmpty()) {
+            overallValid = false;
+            overallError = "No rule bundles found in configured paths: " + normalizedRoots;
+        } else {
+            overallValid = true;
+            Set<String> seenBundleIds = new HashSet<>();
             for (BundleEntry entry : entries) {
-                if (entry.isValid() && entry.getBundle() != null && entry.getBundle().getMetadata().isEnabled()) {
-                    enabledBundleCount++;
-                    totalCompiledRules += entry.getCompiledRuleCount();
+                RuleBundle bundle = entry.getBundle();
+                if (bundle != null && bundle.getMetadata() != null) {
+                    String bundleId = bundle.getMetadata().getId();
+                    if (!seenBundleIds.add(bundleId)) {
+                        overallValid = false;
+                        overallError = "Duplicate bundle id '" + bundleId + "'";
+                        break;
+                    }
                 }
             }
         }

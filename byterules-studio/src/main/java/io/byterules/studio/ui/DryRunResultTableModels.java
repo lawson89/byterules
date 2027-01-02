@@ -20,7 +20,7 @@ final class DryRunResultTableModels {
         private static final String[] COLUMNS = {"Timestamp", "Action", "Rule", "User", "Message"};
         private final List<AuditEvent> rows = new ArrayList<>();
 
-        public void setEvents(List<AuditEvent> events) {
+        void setEvents(List<AuditEvent> events) {
             rows.clear();
             if (events != null) {
                 rows.addAll(events);
@@ -66,7 +66,7 @@ final class DryRunResultTableModels {
         private static final String[] COLUMNS = {"Key", "Value"};
         private final List<Map.Entry<String, Object>> rows = new ArrayList<>();
 
-        public void setSnapshot(Map<String, Object> snapshot) {
+        void setSnapshot(Map<String, Object> snapshot) {
             rows.clear();
             if (snapshot != null) {
                 rows.addAll(snapshot.entrySet());

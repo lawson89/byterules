@@ -17,8 +17,6 @@ import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.FlowLayout;
@@ -35,7 +33,7 @@ import java.util.List;
 /**
  * Modal wizard dialog for appending a new rule to an existing ByteRules bundle.
  */
-public final class NewRuleDialog extends JDialog {
+final class NewRuleDialog extends JDialog {
 
     private final BundleScaffolder scaffolder;
     private final List<Path> bundleDirectories;
@@ -262,22 +260,12 @@ public final class NewRuleDialog extends JDialog {
     }
 
     private void wireEvents() {
-        ruleIdField.getDocument().addDocumentListener(new DocumentListener() {
+        ruleIdField.getDocument().addDocumentListener(DialogFormHelper.onTextChanged(new Runnable() {
             @Override
-            public void insertUpdate(DocumentEvent e) {
+            public void run() {
                 syncSuggestedNames();
             }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                syncSuggestedNames();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                syncSuggestedNames();
-            }
-        });
+        }));
 
         handlerClassField.addKeyListener(new java.awt.event.KeyAdapter() {
             @Override
@@ -422,7 +410,7 @@ public final class NewRuleDialog extends JDialog {
      * @param scaffolder scaffolding service
      * @return the {@link ScaffoldResult}, or {@code null} if canceled
      */
-    public static ScaffoldResult showDialog(
+    static ScaffoldResult showDialog(
             java.awt.Component parent,
             List<Path> bundleDirectories,
             Path preselectedBundleDir,

@@ -18,7 +18,7 @@ import java.util.Objects;
  * Allocation-free {@link JexlContext} backed directly by an {@link InvocationContext}.
  * Allocates a backing {@link HashMap} lazily only if a script sets local variables via {@link #set(String, Object)}.
  */
-public final class InvocationJexlContext implements JexlContext {
+final class InvocationJexlContext implements JexlContext {
 
     private final InvocationContext ctx;
     private Map<String, Object> locals;
@@ -28,7 +28,7 @@ public final class InvocationJexlContext implements JexlContext {
      *
      * @param ctx the invocation context backing built-in variables
      */
-    public InvocationJexlContext(InvocationContext ctx) {
+    InvocationJexlContext(InvocationContext ctx) {
         this.ctx = Objects.requireNonNull(ctx, "ctx must not be null");
     }
 

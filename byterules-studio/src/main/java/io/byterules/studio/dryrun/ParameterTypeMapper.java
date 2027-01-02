@@ -20,7 +20,7 @@ public final class ParameterTypeMapper {
      * @param javaType Java type name (e.g. {@code int}, {@code String}, {@code List<String>})
      * @return the mapped value type
      */
-    public static TypedValueSpec.ValueType mapJavaType(String javaType) {
+    static TypedValueSpec.ValueType mapJavaType(String javaType) {
         if (javaType == null) {
             return TypedValueSpec.ValueType.STRING;
         }
@@ -82,7 +82,7 @@ public final class ParameterTypeMapper {
      * @param javaType Java type name
      * @return a default value specification
      */
-    public static TypedValueSpec defaultSpecForJavaType(String javaType) {
+    static TypedValueSpec defaultSpecForJavaType(String javaType) {
         TypedValueSpec.ValueType valueType = mapJavaType(javaType);
         if (valueType == TypedValueSpec.ValueType.INT) {
             return TypedValueSpec.of(TypedValueSpec.ValueType.INT, "0");

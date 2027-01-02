@@ -41,7 +41,8 @@ public final class DemoServer implements AutoCloseable {
     private static final String HTMX_RESOURCE =
             "META-INF/resources/webjars/htmx.org/2.0.11/dist/htmx.min.js";
     private static final String CSS_RESOURCE = "static/demo.css";
-    private static final String TEST_MODE_PROPERTY = "byterules.test.enabled";
+    /** System property enabling {@code TEST} mode rules in the demo server and startup banner. */
+    public static final String TEST_MODE_PROPERTY = "byterules.test.enabled";
 
     private final HttpServer server;
     private final ExecutorService executor;
@@ -329,7 +330,12 @@ public final class DemoServer implements AutoCloseable {
         return RuleContext.open().withUser(user.trim()).with("role", role.trim());
     }
 
-    private static boolean isTestModeEnabled() {
+    /**
+     * Returns {@code true} when {@link #TEST_MODE_PROPERTY} is set to {@code true}.
+     *
+     * @return whether {@code TEST} mode rules are enabled
+     */
+    public static boolean isTestModeEnabled() {
         return Boolean.parseBoolean(System.getProperty(TEST_MODE_PROPERTY, "false"));
     }
 

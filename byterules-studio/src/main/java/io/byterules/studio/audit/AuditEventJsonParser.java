@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /**
- * Stateless Gson-backed parser and formatter for Phase 1 UDP audit JSON v1 envelopes.
+ * Stateless Gson-backed parser and formatter for ByteRules UDP audit JSON (schema v1) envelopes.
  */
 public final class AuditEventJsonParser {
 

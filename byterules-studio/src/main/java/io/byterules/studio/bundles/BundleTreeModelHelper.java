@@ -124,8 +124,7 @@ public final class BundleTreeModelHelper {
         return activeCount + " rules";
     }
 
-    /** Counts all rules skipped due to inactive test mode across the snapshot. */
-    public static int countSkippedTestRules(BundleWorkspaceSnapshot snapshot) {
+    private static int countSkippedTestRules(BundleWorkspaceSnapshot snapshot) {
         if (snapshot == null) {
             return 0;
         }

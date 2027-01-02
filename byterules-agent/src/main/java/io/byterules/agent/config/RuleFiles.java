@@ -123,7 +123,7 @@ public final class RuleFiles {
      * @return the normalized relative {@link Path}
      * @throws RuleConfigException if the path is invalid, absolute, or escapes {@code baseDirectory}
      */
-    public static Path validateRelativePath(
+    static Path validateRelativePath(
             String rawPath,
             String key,
             String contextSuffix,
@@ -171,7 +171,7 @@ public final class RuleFiles {
      * @return the normalized resolved or relative {@link Path}
      * @throws RuleConfigException if the path is invalid, absolute, or escapes {@code baseDirectory}
      */
-    public static Path resolveContainedPath(
+    static Path resolveContainedPath(
             String rawPath,
             String key,
             String contextSuffix,

@@ -219,9 +219,7 @@ public final class AsyncStderrAuditSink implements AuditSink, AutoCloseable {
                 }
                 batch.clear();
                 batch.add(first);
-                if (MAX_BATCH_SIZE > 1) {
-                    queue.drainTo(batch, MAX_BATCH_SIZE - 1);
-                }
+                queue.drainTo(batch, MAX_BATCH_SIZE - 1);
                 writeBatch(batch, buffer, lineSeparator);
             } catch (InterruptedException ignored) {
                 if (forceStop.get()) {

@@ -88,14 +88,8 @@ public final class BundleManager {
         }
     }
 
-    /** Returns the resolved path to the {@value #RELOAD_TRIGGER_FILENAME} trigger file. */
-    public Path getReloadTriggerFile() {
-        return bundlesDir.resolve(RELOAD_TRIGGER_FILENAME);
-    }
-
-    /** Updates the {@value #RELOAD_TRIGGER_FILENAME} marker file with a monotonically advancing timestamp. */
-    public synchronized Path touchReloadTrigger() {
-        Path triggerFile = getReloadTriggerFile();
+    private synchronized Path touchReloadTrigger() {
+        Path triggerFile = bundlesDir.resolve(RELOAD_TRIGGER_FILENAME);
         try {
             if (!Files.isDirectory(bundlesDir)) {
                 throw new IllegalStateException("Bundles directory does not exist: " + bundlesDir);

@@ -1,5 +1,7 @@
 package io.byterules.studio.bundles;
 
+import io.byterules.agent.config.BundleLoader;
+import io.byterules.agent.config.BundleMetadata;
 import io.byterules.agent.config.RuleBundle;
 
 import java.nio.file.Path;
@@ -96,5 +98,40 @@ public final class BundleEntry {
             return fileName.toString();
         }
         return sourcePath.toString();
+    }
+
+    /**
+     * Returns the human-friendly bundle display title, preferring the metadata name, then the
+     * metadata ID, and finally {@link #getDisplayName()}.
+     *
+     * @return non-null display title for UI trees and inspectors
+     */
+    public String getDisplayTitle() {
+        if (bundle != null && bundle.getMetadata() != null) {
+            BundleMetadata metadata = bundle.getMetadata();
+            if (metadata.getName() != null && !metadata.getName().trim().isEmpty()) {
+                return metadata.getName();
+            }
+            if (metadata.getId() != null && !metadata.getId().trim().isEmpty()) {
+                return metadata.getId();
+            }
+        }
+        return getDisplayName();
+    }
+
+    /**
+     * Returns the resolved manifest path when available, falling back to
+     * {@code sourcePath.resolve(BundleLoader.MANIFEST_FILE_NAME)}.
+     *
+     * @return manifest path, or {@code null} if neither manifest nor source path is available
+     */
+    public Path resolveManifestOrDefault() {
+        if (manifestPath != null) {
+            return manifestPath;
+        }
+        if (sourcePath != null) {
+            return sourcePath.resolve(BundleLoader.MANIFEST_FILE_NAME);
+        }
+        return null;
     }
 }

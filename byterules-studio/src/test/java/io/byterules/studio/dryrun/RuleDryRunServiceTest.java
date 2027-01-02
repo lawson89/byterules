@@ -3,6 +3,7 @@ package io.byterules.studio.dryrun;
 import io.byterules.bootstrap.AuditEvent;
 import io.byterules.bootstrap.AuditSink;
 import io.byterules.bootstrap.InvocationContext;
+import io.byterules.bootstrap.RuleBlockedException;
 import io.byterules.bootstrap.RuleContext;
 import io.byterules.bootstrap.RuleDispatcher;
 import io.byterules.studio.dryrun.TypedValueSpec.ValueType;
@@ -13,13 +14,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuleDryRunServiceTest {
@@ -364,5 +371,55 @@ class RuleDryRunServiceTest {
         }
         new InvocationContext("sig", null, new Object[0]).audit(afterTimeout);
         assertTrue(result.getAuditEvents().isEmpty());
+    }
+
+    @Test
+    void dryRunResultStaticFactoriesPopulateInvariantsAndDefensiveCopies() {
+        List<AuditEvent> mutableEvents = new ArrayList<>();
+        AuditEvent ev = new AuditEvent(Instant.now(), "b", "r", "AUDIT", "sig", "u", "msg");
+        mutableEvents.add(ev);
+        Map<String, Object> mutableCtx = new LinkedHashMap<>();
+        mutableCtx.put("k", "v");
+
+        DryRunResult allowed = DryRunResult.allowed(12L, "in", "in", false, mutableEvents, mutableCtx);
+        mutableEvents.clear();
+        mutableCtx.clear();
+        assertEquals(DryRunOutcome.ALLOWED, allowed.getOutcome());
+        assertFalse(allowed.isReturnValueOverridden());
+        assertNull(allowed.getErrorClassName());
+        assertEquals(1, allowed.getAuditEvents().size());
+        assertEquals("v", allowed.getContextSnapshot().get("k"));
+        assertThrows(UnsupportedOperationException.class, () -> allowed.getAuditEvents().clear());
+        assertThrows(UnsupportedOperationException.class, () -> allowed.getContextSnapshot().clear());
+
+        DryRunResult overridden = DryRunResult.allowed(5L, "in", "out", true, null, null);
+        assertEquals(DryRunOutcome.RETURN_OVERRIDDEN, overridden.getOutcome());
+        assertTrue(overridden.isReturnValueOverridden());
+        assertEquals("out", overridden.getFinalReturnValue());
+
+        DryRunResult blocked = DryRunResult.blocked(7L, "b:r", "denied", "in", "in", false, null, null);
+        assertEquals(DryRunOutcome.BLOCKED, blocked.getOutcome());
+        assertEquals("b:r", blocked.getBlockedRuleId());
+        assertEquals("denied", blocked.getBlockedMessage());
+        assertEquals(RuleBlockedException.class.getName(), blocked.getErrorClassName());
+        assertEquals("denied", blocked.getErrorMessage());
+        assertNull(blocked.getStackTrace());
+
+        DryRunResult timedOut = DryRunResult.timedOut(250L, 200L, "in", null);
+        assertEquals(DryRunOutcome.TIMED_OUT, timedOut.getOutcome());
+        assertEquals(TimeoutException.class.getName(), timedOut.getErrorClassName());
+        assertTrue(timedOut.getErrorMessage().contains("200 ms"));
+        assertEquals("in", timedOut.getFinalReturnValue());
+
+        IllegalStateException failure = new IllegalStateException("kaboom");
+        DryRunResult errored = DryRunResult.error(
+                DryRunOutcome.HANDLER_ERROR, 9L, "in", "partial", true, failure, null, null);
+        assertEquals(DryRunOutcome.HANDLER_ERROR, errored.getOutcome());
+        assertEquals(IllegalStateException.class.getName(), errored.getErrorClassName());
+        assertEquals("kaboom", errored.getErrorMessage());
+        assertNotNull(errored.getStackTrace());
+        assertTrue(errored.getStackTrace().contains("kaboom"));
+        assertTrue(errored.isReturnValueOverridden());
+        assertEquals("partial", errored.getFinalReturnValue());
     }
 }

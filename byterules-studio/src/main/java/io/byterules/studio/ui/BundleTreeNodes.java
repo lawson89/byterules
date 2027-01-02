@@ -1,7 +1,5 @@
 package io.byterules.studio.ui;
 
-import io.byterules.agent.config.BundleMetadata;
-import io.byterules.agent.config.RuleBundle;
 import io.byterules.agent.config.RuleDefinition;
 import io.byterules.studio.bundles.BundleEntry;
 
@@ -22,15 +20,7 @@ final class BundleTreeNodes {
 
         @Override
         public String toString() {
-            RuleBundle bundle = entry.getBundle();
-            if (bundle == null || bundle.getMetadata() == null) {
-                return entry.getDisplayName();
-            }
-            BundleMetadata m = bundle.getMetadata();
-            if (m.getName() != null && !m.getName().trim().isEmpty()) {
-                return m.getName();
-            }
-            return m.getId();
+            return entry.getDisplayTitle();
         }
     }
 

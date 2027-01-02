@@ -18,8 +18,7 @@ import java.util.List;
 public final class StudioAppIcon {
 
     static final String RESOURCE_PATH = "io/byterules/studio/icons/app-icon.svg";
-    /** Edge size in pixels for the rasterized application dock icon. */
-    public static final int DOCK_ICON_SIZE = 512;
+    static final int DOCK_ICON_SIZE = 512;
     private static final int[] WINDOW_ICON_SIZES = {16, 32, 64, 128, 256, 512};
 
     private StudioAppIcon() {
@@ -31,7 +30,7 @@ public final class StudioAppIcon {
      * @param size width and height in pixels (must be positive)
      * @return the rendered icon image
      */
-    public static BufferedImage loadIcon(int size) {
+    static BufferedImage loadIcon(int size) {
         if (size <= 0) {
             throw new IllegalArgumentException("Icon size must be positive: " + size);
         }
@@ -58,7 +57,7 @@ public final class StudioAppIcon {
         return Collections.unmodifiableList(icons);
     }
 
-    /** Returns the dock icon rasterized at {@link #DOCK_ICON_SIZE} pixels. */
+    /** Returns the dock icon rasterized at 512 pixels. */
     public static Image loadDockIcon() {
         return loadIcon(DOCK_ICON_SIZE);
     }

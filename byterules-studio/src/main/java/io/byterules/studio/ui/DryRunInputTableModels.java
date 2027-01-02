@@ -30,7 +30,7 @@ final class DryRunInputTableModels {
         private static final String[] COLUMNS = {"#", "Type", "Value"};
         private final List<ArgRow> rows = new ArrayList<>();
 
-        public void setRows(List<TypedValueSpec> specs) {
+        void setRows(List<TypedValueSpec> specs) {
             rows.clear();
             if (specs != null) {
                 for (TypedValueSpec spec : specs) {
@@ -42,19 +42,19 @@ final class DryRunInputTableModels {
             fireTableDataChanged();
         }
 
-        public void addRow(TypedValueSpec.ValueType type, String value) {
+        void addRow(TypedValueSpec.ValueType type, String value) {
             rows.add(new ArgRow(type, value));
             fireTableDataChanged();
         }
 
-        public void removeRow(int index) {
+        void removeRow(int index) {
             if (index >= 0 && index < rows.size()) {
                 rows.remove(index);
                 fireTableDataChanged();
             }
         }
 
-        public int moveRow(int index, int delta) {
+        int moveRow(int index, int delta) {
             int target = index + delta;
             if (index < 0 || index >= rows.size() || target < 0 || target >= rows.size()) {
                 return -1;
@@ -65,7 +65,7 @@ final class DryRunInputTableModels {
             return target;
         }
 
-        public List<TypedValueSpec> toSpecs() {
+        List<TypedValueSpec> toSpecs() {
             List<TypedValueSpec> list = new ArrayList<>(rows.size());
             for (ArgRow row : rows) {
                 list.add(new TypedValueSpec(row.type, row.value));
@@ -132,19 +132,19 @@ final class DryRunInputTableModels {
         private static final String[] COLUMNS = {"Key", "Type", "Value"};
         private final List<AttrRow> rows = new ArrayList<>();
 
-        public void addRow(String key, TypedValueSpec.ValueType type, String value) {
+        void addRow(String key, TypedValueSpec.ValueType type, String value) {
             rows.add(new AttrRow(key, type, value));
             fireTableDataChanged();
         }
 
-        public void removeRow(int index) {
+        void removeRow(int index) {
             if (index >= 0 && index < rows.size()) {
                 rows.remove(index);
                 fireTableDataChanged();
             }
         }
 
-        public Map<String, TypedValueSpec> toMap() {
+        Map<String, TypedValueSpec> toMap() {
             Map<String, TypedValueSpec> map = new LinkedHashMap<>();
             for (AttrRow row : rows) {
                 if (row.key != null && !row.key.trim().isEmpty()) {

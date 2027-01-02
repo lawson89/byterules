@@ -22,7 +22,6 @@ import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
-import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.BorderLayout;
@@ -44,7 +43,7 @@ import java.nio.file.Paths;
 /**
  * Modal wizard dialog for scaffolding a new ByteRules bundle directory.
  */
-public final class NewBundleDialog extends JDialog {
+final class NewBundleDialog extends JDialog {
 
     private final BundleScaffolder scaffolder;
     private final boolean darkTheme;
@@ -260,22 +259,12 @@ public final class NewBundleDialog extends JDialog {
     }
 
     private void wirePreviewListeners() {
-        DocumentListener listener = new DocumentListener() {
+        DocumentListener listener = DialogFormHelper.onTextChanged(new Runnable() {
             @Override
-            public void insertUpdate(DocumentEvent e) {
+            public void run() {
                 updateOutputPathPreview();
             }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                updateOutputPathPreview();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                updateOutputPathPreview();
-            }
-        };
+        });
         parentDirField.getDocument().addDocumentListener(listener);
         bundleIdField.getDocument().addDocumentListener(listener);
 
@@ -448,7 +437,7 @@ public final class NewBundleDialog extends JDialog {
      * @param darkTheme whether dark theme is active
      * @return the {@link ScaffoldResult}, or {@code null} if canceled
      */
-    public static ScaffoldResult showDialog(
+    static ScaffoldResult showDialog(
             Component parent,
             Path initialParentDir,
             BundleScaffolder scaffolder,

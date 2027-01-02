@@ -11,17 +11,11 @@ import io.byterules.agent.config.TargetMatcherSpec;
 import io.byterules.studio.bundles.BundleEntry;
 import org.junit.jupiter.api.Test;
 
-import javax.swing.JMenuItem;
-import javax.swing.JPopupMenu;
-import java.awt.Component;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BundleInspectorHtmlFormatterTest {
@@ -129,38 +123,5 @@ class BundleInspectorHtmlFormatterTest {
         assertTrue(supertypeHtml.contains("DISABLED"));
         assertTrue(supertypeHtml.contains("com.example.PaymentGateway"));
         assertTrue(supertypeHtml.contains("Supertype"));
-    }
-
-    @Test
-    void treePopupMenuWiresNewBundleListener() {
-        BundleExplorerPanel panel = new BundleExplorerPanel(Collections.emptyList(), false);
-
-        JPopupMenu disabledPopup = panel.buildTreePopupMenu();
-        JMenuItem disabledItem = findMenuItem(disabledPopup, "New Bundle...");
-        assertNotNull(disabledItem);
-        assertFalse(disabledItem.isEnabled());
-
-        AtomicInteger calls = new AtomicInteger(0);
-        panel.setNewBundleListener(calls::incrementAndGet);
-
-        JPopupMenu enabledPopup = panel.buildTreePopupMenu();
-        JMenuItem enabledItem = findMenuItem(enabledPopup, "New Bundle...");
-        assertNotNull(enabledItem);
-        assertTrue(enabledItem.isEnabled());
-
-        enabledItem.doClick();
-        assertEquals(1, calls.get());
-    }
-
-    private static JMenuItem findMenuItem(JPopupMenu popup, String text) {
-        for (Component comp : popup.getComponents()) {
-            if (comp instanceof JMenuItem) {
-                JMenuItem item = (JMenuItem) comp;
-                if (text.equals(item.getText())) {
-                    return item;
-                }
-            }
-        }
-        return null;
     }
 }

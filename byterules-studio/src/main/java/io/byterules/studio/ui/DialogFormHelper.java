@@ -7,6 +7,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.UIManager;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.text.JTextComponent;
 import java.awt.Color;
 import java.awt.Component;
@@ -117,7 +119,32 @@ final class DialogFormHelper {
         return hint;
     }
 
-    static JLabel createInfoBadge(String htmlTooltip) {
+    static DocumentListener onTextChanged(final Runnable callback) {
+        return new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                if (callback != null) {
+                    callback.run();
+                }
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                if (callback != null) {
+                    callback.run();
+                }
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                if (callback != null) {
+                    callback.run();
+                }
+            }
+        };
+    }
+
+    private static JLabel createInfoBadge(String htmlTooltip) {
         JLabel badge = new JLabel("?");
         Color muted = resolveMutedForeground();
         badge.setForeground(muted);

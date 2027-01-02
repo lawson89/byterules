@@ -26,8 +26,6 @@ import javax.swing.JToggleButton;
 import javax.swing.ListSelectionModel;
 import javax.swing.Timer;
 import javax.swing.UIManager;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -223,22 +221,12 @@ public final class LiveAuditViewerPanel extends JPanel {
         actionFilterCombo.addActionListener(filterChanged);
         appFilterCombo.addActionListener(filterChanged);
 
-        searchField.getDocument().addDocumentListener(new DocumentListener() {
+        searchField.getDocument().addDocumentListener(DialogFormHelper.onTextChanged(new Runnable() {
             @Override
-            public void insertUpdate(DocumentEvent e) {
+            public void run() {
                 applyFilterFromControls();
             }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                applyFilterFromControls();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                applyFilterFromControls();
-            }
-        });
+        }));
 
         eventTable.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
             @Override
@@ -271,8 +259,7 @@ public final class LiveAuditViewerPanel extends JPanel {
         startOnPort(port, false);
     }
 
-    /** Toggles the loopback UDP audit listener between running and stopped states. */
-    public void toggleListening() {
+    void toggleListening() {
         if (receiver.isRunning()) {
             receiver.stop();
             pollTimer.stop();
@@ -325,16 +312,14 @@ public final class LiveAuditViewerPanel extends JPanel {
         notifyStatusChanged();
     }
 
-    /** Clears all displayed and buffered audit events and resets the app filter dropdown. */
-    public void clearEvents() {
+    void clearEvents() {
         tableModel.clear();
         resetAppFilterCombo();
         updateCountLabel();
         updateInspector();
     }
 
-    /** Opens a save dialog to export the currently filtered events as CSV or JSONL. */
-    public void exportViaDialog(String defaultFormat) {
+    void exportViaDialog(String defaultFormat) {
         List<ReceivedAuditEvent> snapshot = tableModel.getFilteredEventsSnapshot();
         if (snapshot.isEmpty()) {
             JOptionPane.showMessageDialog(
